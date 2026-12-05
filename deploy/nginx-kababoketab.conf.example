@@ -1,0 +1,41 @@
+upstream kababoketab_app {
+    server unix:/run/kababoketab/gunicorn.sock;
+}
+
+server {
+    listen 80;
+    server_name example.com www.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name example.com www.example.com;
+
+    ssl_certificate /etc/letsencrypt/live/example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+    client_max_body_size 6m;
+
+    location /static/ {
+        alias /srv/kababoketab/staticfiles/;
+        access_log off;
+        expires 30d;
+    }
+
+    location ~* ^/media/.*\.(php|pl|py|sh|cgi)$ {
+        deny all;
+    }
+
+    location /media/ {
+        alias /srv/kababoketab/media/;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    location / {
+        proxy_pass http://kababoketab_app;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}

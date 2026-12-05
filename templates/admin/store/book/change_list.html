@@ -1,0 +1,5 @@
+{% extends "admin/change_list.html" %}
+{% load static %}
+{% block extrahead %}{{ block.super }}<script>window.kbBookSuggestUrl = "{% url 'admin:store-book-suggest' %}";</script><script defer src="{% static 'admin/book-search-suggest.js' %}?v=20261203"></script>{% endblock %}
+{% block object-tools-items %}<li><a href="{% url 'admin:store-book-csv-import' %}" class="addlink">بارگذاری کتاب‌ها با CSV</a></li>{{ block.super }}{% endblock %}
+{% block filters %}{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "store/base.html" %}
+{% block title %}{{ store_page.title }} | کباب و کتاب{% endblock %}
+{% block meta_description %}{{ store_page.intro|truncatechars:155|default:store_page.title }}{% endblock %}
+{% block content %}
+<header class="pagehead"><span class="shelf-kicker">کباب و کتاب</span><h1>{{ store_page.title }}</h1>{% if store_page.intro %}<p>{{ store_page.intro|linebreaksbr }}</p>{% endif %}</header>
+{% if page_books %}<section class="bookgrid" aria-label="کتاب‌های {{ store_page.title }}">{% for book in page_books %}{% include "store/_book_card.html" with book=book %}{% endfor %}</section>{% else %}<section class="empty-state"><p>هنوز کتابی برای این صفحه انتخاب نشده است.</p></section>{% endif %}
+{% endblock %}

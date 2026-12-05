@@ -1,0 +1,30 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/book-csv.css' %}?v=20261203a">{% endblock %}
+{% block content %}
+<div id="content-main" class="kb-csv-import">
+  <div class="kb-csv-panel">
+    <h1>بارگذاری مشخصات کتاب‌ها با CSV</h1>
+    <p>با یک فایل CSV می‌توان کتاب‌های موجود را با شابک یا کد کتاب به‌روزرسانی کرد و کتاب تازه ساخت.</p>
+    <ul>
+      <li>برای تطبیق ردیف با کتاب موجود، شابک یا کد کتاب را وارد کنید. اگر هر دو وارد شوند باید به یک کتاب برسند.</li>
+      <li>برای ساخت کتاب تازه، عنوان، شابک یا کد، و قیمت لازم است. نویسنده، ناشر و دسته‌ها با نامشان پیدا یا ساخته می‌شوند.</li>
+      <li>خانه‌های خالی اطلاعات فعلی را نگه می‌دارند. برای خالی‌کردن بعضی فیلدهای متنی، «پاک شود» بنویسید.</li>
+      <li>برای چند موضوع، نام‌ها را در همان سلول با ویرگول فارسی «،» جدا کنید.</li>
+      <li>عنوان لاتین زیر عنوان فارسی در کارت و صفحهٔ کتاب نمایش داده می‌شود؛ تعداد جلد، سری چاپ و اطلاعات انتشار نیز در مشخصات کتاب ثبت می‌شوند.</li>
+      <li>اگر حتی یک ردیف خطا داشته باشد، هیچ تغییری از آن فایل ذخیره نمی‌شود.</li>
+      <li>حداکثر حجم فایل {{ max_upload_mb }} مگابایت است. فایل باید CSV با جداکنندهٔ ویرگول یا نقطه‌ویرگول باشد.</li>
+    </ul>
+    <div class="kb-csv-actions"><a class="button" href="{% url 'admin:store-book-csv-template' %}">دریافت قالب CSV فارسی</a><a class="button" href="{% url 'admin:store_book_changelist' %}">بازگشت به فهرست کتاب‌ها</a></div>
+  </div>
+  {% if errors %}<div class="kb-csv-errors"><h2>فایل وارد نشد</h2><p>خطاهای زیر را اصلاح کنید و دوباره بارگذاری کنید:</p><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+  <form method="post" enctype="multipart/form-data" class="kb-csv-form">
+    {% csrf_token %}
+    <label for="csv_file">فایل CSV</label>
+    <input id="csv_file" type="file" name="csv_file" accept=".csv,text/csv" required>
+    <button class="button default" type="submit">بررسی و واردکردن فایل</button>
+  </form>
+  <p class="help">ستون‌های قابل‌شناسایی در قالب فارسی نمونه نوشته شده‌اند. عدد فارسی و لاتین پذیرفته می‌شود؛ قیمت ستون «قیمت» را بدون تخفیف و به تومان وارد کنید. تخفیف بر اساس ناشر از پنل ناشرها تعیین می‌شود.</p>
+</div>
+{% endblock %}

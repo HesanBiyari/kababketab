@@ -1,0 +1,14 @@
+.kb-csv-import{max-width:980px;margin:0 auto;color:#1d2327}
+.kb-csv-panel,.kb-csv-form,.kb-csv-errors{background:#fff!important;color:#1d2327!important;border:1px solid #c3c4c7!important;border-radius:2px!important;padding:22px;margin:0 0 18px;box-shadow:none!important}
+.kb-csv-panel h1,.kb-csv-errors h2{color:#1d2327!important;margin-top:0}
+.kb-csv-panel p,.kb-csv-panel li,.kb-csv-import .help{color:#3c434a!important}
+.kb-csv-panel ul{padding-inline-start:24px}
+.kb-csv-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.kb-csv-form{display:grid;grid-template-columns:1fr;gap:12px}
+.kb-csv-form label{color:#1d2327!important;font-weight:700}
+.kb-csv-form input[type=file]{box-sizing:border-box;width:100%;padding:12px;background:#fff!important;color:#1d2327!important;border:1px solid #8c8f94!important;border-radius:2px;max-width:100%}
+.kb-csv-form .button{justify-self:start}
+.kb-csv-errors{border-color:#e7242b!important;background:#fcf0f1!important}
+.kb-csv-errors h2,.kb-csv-errors p,.kb-csv-errors li{color:#1d2327!important}
+.kb-csv-errors li{margin:4px 0}
+@media(max-width:600px){.kb-csv-panel,.kb-csv-form,.kb-csv-errors{padding:15px}.kb-csv-actions .button{width:100%;text-align:center}}

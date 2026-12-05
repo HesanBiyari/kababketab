@@ -1,0 +1,21 @@
+[Unit]
+Description=Kabab o Ketab Django storefront
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=kababoketab
+Group=www-data
+WorkingDirectory=/srv/kababoketab
+EnvironmentFile=/etc/kababoketab/kababoketab.env
+RuntimeDirectory=kababoketab
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=/srv/kababoketab/.venv/bin/gunicorn --workers 3 --bind unix:/run/kababoketab/gunicorn.sock config.wsgi:application
+Restart=on-failure
+RestartSec=5
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

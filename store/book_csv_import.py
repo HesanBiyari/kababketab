@@ -1,0 +1,232 @@
+"""Import book catalog rows from a UTF-8 CSV upload in the admin."""
+
+import csv
+import io
+import re
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils.text import slugify
+from django.core.validators import URLValidator
+
+from .models import Author, Book, Category, Publisher
+
+
+MAX_CSV_BYTES = 5 * 1024 * 1024
+ALIASES = {
+    "title": ("title", "عنوان", "عنوان کتاب"),
+    "title_latin": ("title_latin", "عنوان لاتین", "اسم لاتین", "نام لاتین", "عنوان انگلیسی", "نام انگلیسی"),
+    "slug": ("slug", "شناسه url"),
+    "code": ("code", "کد کتاب", "شناسه کتاب"),
+    "isbn": ("isbn", "شابک"),
+    "author": ("author", "نویسنده"),
+    "translator": ("translator", "مترجم"),
+    "publisher": ("publisher", "ناشر"),
+    "categories": ("categories", "موضوع ها", "موضوع‌ها", "دسته بندی", "دسته‌بندی"),
+    "description": ("description", "معرفی", "توضیحات", "معرفی کتاب"),
+    "price": ("price", "قیمت", "قیمت اصلی", "قیمت تومان"),
+    "sale_price": ("sale_price", "قیمت با تخفیف", "قیمت تخفیف خورده"),
+    "stock": ("stock", "موجودی"),
+    "weight_grams": ("weight_grams", "وزن", "وزن گرم", "وزن (گرم)"),
+    "pages": ("pages", "تعداد صفحه", "صفحات"),
+    "volume_count": ("volume_count", "تعداد جلد", "تعداد مجلد"),
+    "publication_year": ("publication_year", "سال انتشار شمسی", "سال شمسی"),
+    "publication_year_gregorian": ("publication_year_gregorian", "سال انتشار میلادی", "سال میلادی"),
+    "format_size": ("format_size", "قطع"),
+    "cover_type": ("cover_type", "نوع جلد"),
+    "edition_number": ("edition_number", "نوبت چاپ", "سری چاپ"),
+    "cover_url": ("cover_url", "نشانی جلد", "تصویر جلد", "آدرس تصویر جلد"),
+    "is_featured": ("is_featured", "پیشنهاد ویژه"),
+    "diamonds_reward": ("diamonds_reward", "الماس خرید", "امتیاز خرید"),
+}
+HEADER_MAP = {alias.strip().casefold(): key for key, aliases in ALIASES.items() for alias in aliases}
+INTEGER_FIELDS = {
+    "price", "sale_price", "stock", "weight_grams", "pages", "volume_count", "publication_year",
+    "publication_year_gregorian", "edition_number", "diamonds_reward",
+}
+TEXT_FIELDS = {"title", "title_latin", "slug", "code", "isbn", "translator", "description", "format_size", "cover_type", "cover_url"}
+CLEAR = {"پاک شود", "حذف", "clear"}
+PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
+class BookCSVImportError(Exception):
+    def __init__(self, errors):
+        self.errors = errors
+        super().__init__("فایل وارد نشد؛ ردیف‌های دارای خطا را اصلاح کنید و دوباره بارگذاری کنید.")
+
+
+def _read_csv(uploaded_file):
+    if uploaded_file.size > MAX_CSV_BYTES:
+        raise BookCSVImportError(["حجم فایل باید کمتر از ۵ مگابایت باشد."])
+    raw = uploaded_file.read()
+    try:
+        content = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            content = raw.decode("cp1256")
+        except UnicodeDecodeError as exc:
+            raise BookCSVImportError(["رمزگذاری CSV باید UTF-8 یا Windows-1256 باشد."]) from exc
+    sample = content[:4096]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+    except csv.Error:
+        dialect = csv.excel
+    reader = csv.DictReader(io.StringIO(content), dialect=dialect)
+    if not reader.fieldnames:
+        raise BookCSVImportError(["ردیف عنوان ستون‌ها در فایل پیدا نشد."])
+    normalized_fields = {}
+    for field in reader.fieldnames:
+        if field:
+            key = HEADER_MAP.get(field.strip().lstrip("\ufeff").casefold())
+            if key:
+                normalized_fields[field] = key
+    if not normalized_fields:
+        raise BookCSVImportError(["نام ستون‌ها شناخته نشد. از فایل نمونهٔ پنل استفاده کنید."])
+    rows = []
+    for line_number, raw_row in enumerate(reader, start=2):
+        row = {normalized_fields[key]: (value or "").strip() for key, value in raw_row.items() if key in normalized_fields}
+        if any(row.values()):
+            rows.append((line_number, row))
+    if not rows:
+        raise BookCSVImportError(["فایل CSV هیچ ردیف کتابی ندارد."])
+    return rows
+
+
+def _number(value, field, line_number, nullable=False):
+    value = value.translate(PERSIAN_DIGITS).strip().replace("تومان", "").replace("٬", "").replace(",", "").replace(" ", "")
+    if value.casefold() in CLEAR and nullable:
+        return None
+    if not re.fullmatch(r"\d+", value):
+        raise ValueError(f"ستون {ALIASES[field][1]} باید عدد صحیح نامنفی باشد.")
+    return int(value)
+
+
+def _unique_slug(model, value):
+    base = slugify(value, allow_unicode=True) or "book"
+    candidate, suffix = base, 2
+    while model.objects.filter(slug=candidate).exists():
+        candidate = f"{base}-{suffix}"
+        suffix += 1
+    return candidate
+
+
+def _named_object(model, name):
+    name = name.strip()
+    existing = model.objects.filter(name__iexact=name).first()
+    if existing:
+        return existing
+    obj = model(name=name, slug=_unique_slug(model, name))
+    obj.save()
+    return obj
+
+
+def _find_book(row):
+    matches = []
+    for field in ("isbn", "code", "slug"):
+        value = row.get(field, "").strip()
+        if value:
+            found = list(Book.objects.filter(**{field: value})[:2])
+            if len(found) > 1:
+                raise ValueError(f"مقدار {field} در چند کتاب تکراری است؛ تطبیق دستی لازم است.")
+            if found and found[0] not in matches:
+                matches.append(found[0])
+    if len(matches) > 1:
+        raise ValueError("شابک، کد یا شناسهٔ این ردیف به کتاب‌های متفاوتی اشاره می‌کند.")
+    return matches[0] if matches else None
+
+
+def import_books_csv(uploaded_file):
+    """Upsert books by ISBN/code/slug. Any invalid row rolls back the full file."""
+    rows = _read_csv(uploaded_file)
+    created = updated = 0
+    errors = []
+    url_validator = URLValidator(schemes=("http", "https"))
+
+    with transaction.atomic():
+        for line_number, row in rows:
+            try:
+                book = _find_book(row)
+                is_new = book is None
+                if is_new:
+                    title = row.get("title", "").strip()
+                    if not title:
+                        raise ValueError("برای کتاب تازه، عنوان لازم است.")
+                    if not any(row.get(field, "").strip() for field in ("isbn", "code", "slug")):
+                        raise ValueError("برای تطبیق یا ساخت کتاب، شابک یا کد کتاب لازم است.")
+                    if not row.get("price", "").strip():
+                        raise ValueError("برای کتاب تازه، قیمت لازم است.")
+                    book = Book(title=title, slug=row.get("slug", "").strip() or _unique_slug(Book, title))
+
+                for field in TEXT_FIELDS:
+                    value = row.get(field, "").strip()
+                    if not value:
+                        continue
+                    if value.casefold() in CLEAR:
+                        if field in {"title", "slug", "code", "isbn"}:
+                            raise ValueError(f"ستون {field} قابل خالی‌کردن نیست.")
+                        value = ""
+                    if field == "cover_url" and value:
+                        url_validator(value)
+                    setattr(book, field, value)
+
+                for field in INTEGER_FIELDS:
+                    value = row.get(field, "").strip()
+                    if not value:
+                        continue
+                    parsed = _number(value, field, line_number, nullable=field in {"sale_price", "pages", "publication_year", "publication_year_gregorian", "edition_number"})
+                    setattr(book, field, parsed)
+
+                # The standard CSV price is the publisher's undiscounted list price.
+                # A non-empty legacy sale_price column remains an explicit per-book override.
+                if row.get("price", "").strip() and not row.get("sale_price", "").strip():
+                    book.sale_price = None
+
+                featured = row.get("is_featured", "").strip().casefold()
+                if featured:
+                    if featured in {"بله", "آری", "yes", "true", "1"}:
+                        book.is_featured = True
+                    elif featured in {"خیر", "نه", "no", "false", "0"}:
+                        book.is_featured = False
+                    else:
+                        raise ValueError("ستون پیشنهاد ویژه باید بله یا خیر باشد.")
+
+                author = row.get("author", "").strip()
+                if author:
+                    book.author = None if author.casefold() in CLEAR else _named_object(Author, author)
+                publisher = row.get("publisher", "").strip()
+                if publisher:
+                    book.publisher = None if publisher.casefold() in CLEAR else _named_object(Publisher, publisher)
+                category_value = row.get("categories", "").strip()
+                if category_value:
+                    if category_value.casefold() in CLEAR:
+                        if book.pk:
+                            book.categories.clear()
+                    else:
+                        category_names = [name.strip() for name in re.split(r"[,،|]", category_value) if name.strip()]
+                        categories = [_named_object(Category, name) for name in category_names]
+                        if book.pk:
+                            book.categories.set(categories)
+                        else:
+                            book._csv_categories = categories
+
+                if book.sale_price is not None and book.sale_price > book.price:
+                    raise ValueError("قیمت با تخفیف نمی‌تواند از قیمت اصلی بیشتر باشد.")
+                if is_new and not row.get("price", "").strip():
+                    raise ValueError("برای کتاب تازه، قیمت لازم است.")
+                book.full_clean(exclude=["categories"])
+                book.save()
+                if getattr(book, "_csv_categories", None):
+                    book.categories.set(book._csv_categories)
+                if is_new:
+                    created += 1
+                else:
+                    updated += 1
+            except (ValueError, ValidationError) as exc:
+                detail = "; ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
+                errors.append(f"ردیف {line_number}: {detail}")
+
+        if errors:
+            transaction.set_rollback(True)
+            raise BookCSVImportError(errors[:30])
+
+    return {"created": created, "updated": updated, "total": created + updated}
