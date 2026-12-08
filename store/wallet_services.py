@@ -64,7 +64,7 @@ def kebab_points_for_order(order):
 @transaction.atomic
 def award_kebab_for_order(order, actor=None):
     """اعطای سیخ کباب سفارش پرداخت‌شده (فقط یک بار برای هر سفارش)."""
-    if not order.user_id or order.status not in {"paid", "preparing", "shipped", "delivered"}:
+    if not order.user_id or order.status not in {"paid", "preparing", "ready", "shipped", "delivered"}:
         return False
     locked = Order.objects.select_for_update().get(pk=order.pk)
     points = kebab_points_for_order(locked)

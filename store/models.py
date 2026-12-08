@@ -306,7 +306,21 @@ class CouponRedemption(models.Model):
     def __str__(self): return f"{self.coupon.code} — {self.order.tracking_code}"
 
 class Order(models.Model):
-    STATUS = [("pending", "در انتظار پرداخت"), ("paid", "پرداخت‌شده"), ("preparing", "در حال آماده‌سازی"), ("shipped", "ارسال‌شده"), ("delivered", "تحویل‌شده"), ("cancelled", "لغوشده"), ("refunded", "مستردشده")]
+    STATUS = [
+        ("pending", "در انتظار پرداخت"),
+        ("in_review", "در انتظار بررسی"),
+        ("paid", "پرداخت‌شده"),
+        ("preparing", "در حال آماده‌سازی"),
+        ("ready", "آماده"),
+        ("shipped", "ارسال‌شده"),
+        ("delivered", "تکمیل‌شده"),
+        ("cancelled", "لغوشده"),
+        ("out_of_stock", "ناموجود"),
+        ("incomplete", "ناقص"),
+        ("refunded", "مستردشده"),
+    ]
+    SALES_CHANNELS = [("web", "فروشگاه اینترنتی"), ("admin", "مدیر وب")]
+    sales_channel = models.CharField("کانال فروش", max_length=12, choices=SALES_CHANNELS, blank=True)
     SHIPPING = [("tehran_express", "پیک ویژه تهران با بیمه"), ("tehran_courier", "پیک تهران (بازهٔ ۱۵ تا ۲۱)"), ("post_insured", "پست پیشتاز با بسته‌بندی ویژه و بیمه"), ("post_standard", "پست پیشتاز با بسته‌بندی معمولی"), ("freight", "باربری سفارش حجیم"), ("pickup", "تحویل حضوری تهران")]
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="orders")
     tracking_code = models.CharField("کد سفارش", max_length=24, unique=True)

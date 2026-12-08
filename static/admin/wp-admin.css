@@ -154,3 +154,72 @@ input:focus, select:focus, textarea:focus { outline: 1px solid var(--wp-green) !
   [dir="rtl"] .main > #nav-sidebar + .content, [dir="rtl"] .main > .content { width: 100% !important; max-width: 100% !important; }
   #content, .main > .content { box-sizing: border-box !important; width: 100% !important; max-width: 100% !important; margin: 0 !important; }
 }
+
+/* Keep foreground and surface colors paired under every Django theme. */
+#container {
+  --primary-fg: var(--wp-text);
+  --body-fg: var(--wp-text);
+  --body-bg: var(--wp-white);
+  --body-quiet-color: var(--wp-muted);
+  --body-loud-color: var(--wp-text);
+  --darkened-bg: #f0f5f2;
+  --selected-bg: #e7f2ed;
+  --selected-row: #e7f2ed;
+  --error-fg: #921d2b;
+}
+#content .errornote, #content .errorlist, #content .errorlist li {
+  background: #fff0f1 !important;
+  color: #921d2b !important;
+}
+#content .errornote { border: 1px solid #d88d95 !important; }
+#content .kb-table tbody td { background: #fff !important; color: var(--wp-text) !important; }
+#content .kb-table tbody tr:nth-child(even) td,
+#content .kb-table tbody td[colspan] { background: #f0f5f2 !important; }
+#content .kb-table tbody tr:hover td { background: #e7f2ed !important; }
+
+body.login #header {
+  position: static !important;
+  display: flex !important;
+  justify-content: center;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 22px 12px !important;
+}
+body.login #branding { height: auto !important; text-align: center !important; }
+body.login #site-name a { display: grid; gap: 5px; line-height: 1.4; }
+body.login #site-name small {
+  display: block !important;
+  margin: 0;
+  color: #fff !important;
+  font-size: 15px;
+  font-weight: 700;
+}
+body.login #site-name strong {
+  display: block;
+  color: #fff;
+  font-size: clamp(28px, 6vw, 42px);
+  font-weight: 900;
+}
+.kb-order-statuses { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.kb-order-statuses a {
+  display: inline-block;
+  padding: 5px 9px;
+  border: 1px solid var(--wp-line);
+  border-radius: 6px;
+  background: #fff;
+  color: #155e58 !important;
+}
+.kb-order-statuses a[aria-current="true"] { background: #155e58; color: #fff !important; }
+.kb-order-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #ecf1f5;
+  color: #204762;
+  white-space: nowrap;
+}
+.kb-order-badge[data-status="delivered"], .kb-order-badge[data-status="ready"] { background: #e5f5ec; color: #145633; }
+.kb-order-badge[data-status="cancelled"], .kb-order-badge[data-status="out_of_stock"] { background: #faebed; color: #891f31; }
+
+body.login #header { background: #ba2029 !important; }
+:root { --wp-green: #126d66; }

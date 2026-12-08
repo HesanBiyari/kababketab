@@ -7,11 +7,13 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Count, F, Q, Sum, Value
+from django.db.models.functions import Greatest
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
-from django.utils import timezone
+from django.utils import formats, timezone
+from django.utils.html import format_html
 from django.utils.dateparse import parse_date
 from django.urls import path, reverse
 from datetime import timedelta
@@ -115,13 +117,33 @@ class ArticleAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("title",)}
     filter_horizontal = ("topics",)
 
+class CustomerTypeFilter(admin.SimpleListFilter):
+    title = "نوع مشتری"
+    parameter_name = "customer_type"
+
+    def lookups(self, request, model_admin):
+        return [("member", "عضو"), ("guest", "مهمان")]
+
+    def queryset(self, request, queryset):
+        if self.value() == "member":
+            return queryset.filter(user__isnull=False)
+        if self.value() == "guest":
+            return queryset.filter(user__isnull=True)
+        return queryset
+
+
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
     change_form_template = "admin/store/order/change_form.html"
-    list_display = ("tracking_code", "customer_name", "phone", "status", "postal_tracking_code", "created_at", "received_at")
-    search_fields = ("tracking_code", "postal_tracking_code", "customer_name", "phone")
-    list_filter = ("status", "shipping_method")
+    change_list_template = "admin/store/order/change_list.html"
+    list_display = ("order_label", "created_at", "status_badge", "billing", "order_total", "row_actions", "order_source")
+    list_display_links = ("order_label",)
+    search_fields = ("tracking_code", "postal_tracking_code", "customer_name", "phone", "email")
+    search_help_text = "کد سفارش، کد رهگیری پستی، نام، موبایل یا ایمیل"
+    list_filter = ("created_at", "sales_channel", CustomerTypeFilter, "shipping_method")
+    actions = ("mark_ready", "mark_shipped")
     list_per_page = 40
+    date_hierarchy = "created_at"
     readonly_fields = ("tracking_code", "created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount")
     fieldsets = (
         ("مشتری و دریافت", {"fields": ("user", "customer_name", "phone", "email", "address", "postal_code", "customer_note")}),
@@ -131,9 +153,89 @@ class OrderAdmin(admin.ModelAdmin):
     )
     inlines = []
 
-    def save_model(self, request, obj, form, change):
-        previous = Order.objects.filter(pk=obj.pk).values_list("status", flat=True).first() if change else None
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(
+            display_total=Greatest(Value(0), F("subtotal") - F("coupon_discount")) + F("shipping_cost"),
+        )
+
+    def changelist_view(self, request, extra_context=None):
+        response = super().changelist_view(request, extra_context)
+        context = getattr(response, "context_data", None)
+        if not context or "cl" not in context:
+            return response
+        params = request.GET.copy()
+        selected = params.pop("status__exact", [""])[-1]
+        params.pop("p", None)
+        counts = dict(self.get_queryset(request).order_by().values("status").annotate(n=Count("pk")).values_list("status", "n"))
+        tabs = []
+        for value, label in [("", "همه"), *Order.STATUS]:
+            query = params.copy()
+            if value:
+                query["status__exact"] = value
+            tabs.append({
+                "label": label,
+                "count": counts.get(value, 0) if value else sum(counts.values()),
+                "url": "?" + query.urlencode(),
+                "current": value == selected,
+            })
+        context["order_status_tabs"] = tabs
+        return response
+
+    @admin.display(description="سفارش", ordering="tracking_code")
+    def order_label(self, order):
+        return f"{order.tracking_code} · {order.customer_name}"
+
+    @admin.display(description="وضعیت", ordering="status")
+    def status_badge(self, order):
+        return format_html('<span class="kb-order-badge" data-status="{}">{}</span>', order.status, order.get_status_display())
+
+    @admin.display(description="صورت‌حساب")
+    def billing(self, order):
+        details = "، ".join(part for part in (order.address, order.postal_code) if part)
+        return format_html("{}<br>{}<br>{}", order.customer_name, details or "—", order.phone)
+
+    @admin.display(description="مجموع", ordering="display_total")
+    def order_total(self, order):
+        return f"{formats.number_format(order.total, force_grouping=True)} تومان"
+
+    @admin.display(description="عملیات")
+    def row_actions(self, order):
+        return format_html(
+            '<a href="{}">جزئیات</a> · <a href="{}">چاپ</a>',
+            reverse("admin:store_order_change", args=[order.pk]),
+            reverse("admin:store-order-print", args=[order.pk]),
+        )
+
+    @admin.display(description="مبدأ", ordering="sales_channel")
+    def order_source(self, order):
+        return order.get_sales_channel_display() or "نامشخص"
+
+    def _bulk_fulfilment(self, request, queryset, status, allowed):
         with transaction.atomic():
+            orders = list(Order.objects.select_for_update().filter(
+                pk__in=queryset.values("pk"), status__in=allowed, stock_released=False,
+            ).order_by("pk"))
+            for order in orders:
+                order.status = status
+                order.save(update_fields=["status"])
+                self.log_change(request, order, f"تغییر گروهی وضعیت به {order.get_status_display()}")
+        self.message_user(request, f"وضعیت {len(orders)} سفارش واجد شرایط تغییر کرد.")
+
+    @admin.action(description="علامت‌گذاری سفارش‌های قابل آماده‌سازی به‌عنوان آماده", permissions=["change"])
+    def mark_ready(self, request, queryset):
+        self._bulk_fulfilment(request, queryset, "ready", ("paid", "preparing"))
+
+    @admin.action(description="علامت‌گذاری سفارش‌های آماده به‌عنوان ارسال‌شده", permissions=["change"])
+    def mark_shipped(self, request, queryset):
+        self._bulk_fulfilment(request, queryset, "shipped", ("ready",))
+
+    def save_model(self, request, obj, form, change):
+        with transaction.atomic():
+            previous = Order.objects.select_for_update().values_list("status", flat=True).get(pk=obj.pk) if change else None
+            if not change:
+                obj.sales_channel = "admin"
+            if obj.status == "delivered" and not obj.received_at:
+                obj.received_at = timezone.now()
             super().save_model(request, obj, form, change)
             if previous != obj.status:
                 settle_order_discounts(obj, obj.status, request.user)

@@ -1,0 +1,9 @@
+{% extends "admin/change_list.html" %}
+{% block search %}
+<nav class="kb-order-statuses" aria-label="وضعیت سفارش‌ها">
+  {% for tab in order_status_tabs %}
+  <a href="{{ tab.url }}"{% if tab.current %} aria-current="true"{% endif %}>{{ tab.label }} ({{ tab.count }})</a>
+  {% endfor %}
+</nav>
+{{ block.super }}
+{% endblock %}

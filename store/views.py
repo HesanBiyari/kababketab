@@ -26,7 +26,7 @@ SORT_OPTIONS = {
 }
 
 def home(request):
-    bestsellers = Book.objects.annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "shipped", "delivered")))).filter(sold_count__gt=0).order_by("-sold_count", "title")[:8]
+    bestsellers = Book.objects.annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered")))).filter(sold_count__gt=0).order_by("-sold_count", "title")[:8]
     publishers = (Publisher.objects.filter(books__stock__gt=0).annotate(book_count=Sum("books__stock")).distinct().order_by("-book_count", "name")[:6])
     publisher_rows = []
     for publisher in publishers:
@@ -56,38 +56,56 @@ def store_page_detail(request, slug):
     page = get_object_or_404(StorePage.objects.prefetch_related("books__author", "books__publisher"), slug=slug, is_published=True)
     return render(request, "store/custom_page.html", {"store_page": page, "page_books": page.books.filter(stock__gt=0)})
 
+def _filter_number(value, max_digits=18):
+    if len(value) <= max_digits and value.isdecimal():
+        return int(value)
+    return None
+
+
 def book_list(request):
     books = Book.objects.select_related("author", "publisher").all()
     query = request.GET.get("q", "").strip(); category = request.GET.get("category", ""); publisher = request.GET.get("publisher", "")
     if query: books = books.filter(Q(title__icontains=query) | Q(author__name__icontains=query) | Q(translator__icontains=query) | Q(publisher__name__icontains=query) | Q(isbn__icontains=query))
     selected_obj = None
     if category:
-        selected_obj = Category.objects.filter(pk=int(category)).first() if category.isdigit() else Category.objects.filter(slug=category).first()
+        category_id = _filter_number(category)
+        selected_obj = Category.objects.filter(pk=category_id).first() if category_id is not None else Category.objects.filter(slug=category).first()
         if selected_obj:
             category_ids = [selected_obj.pk] + list(selected_obj.children.values_list("pk", flat=True))
             books = books.filter(categories__id__in=category_ids)
     if publisher:
-        books = books.filter(publisher_id=int(publisher)) if publisher.isdigit() else books.filter(publisher__slug=publisher)
+        publisher_id = _filter_number(publisher)
+        books = books.filter(publisher_id=publisher_id) if publisher_id is not None else books.filter(publisher__slug=publisher)
     year = request.GET.get("year", "")
     decade = request.GET.get("decade", "")
-    if year.isdigit() and 1200 <= int(year) <= 1405:
-        books = books.filter(publication_year=int(year))
-    elif decade.isdigit() and 1200 <= int(decade) <= 1400:
-        books = books.filter(publication_year__gte=int(decade), publication_year__lte=int(decade) + 9)
+    year_num = _filter_number(year, 4)
+    decade_num = _filter_number(decade, 4)
+    if year_num is not None and 1200 <= year_num <= 1405:
+        books = books.filter(publication_year=year_num)
+    elif decade_num is not None and 1200 <= decade_num <= 1400:
+        books = books.filter(publication_year__gte=decade_num, publication_year__lte=decade_num + 9)
     price_min = request.GET.get("min_price", "")
     price_max = request.GET.get("max_price", "")
-    needs_current_price = price_min.isdigit() or price_max.isdigit() or request.GET.get("sort") in ("cheap", "expensive") or request.GET.get("discounted") == "1"
+    min_amount = _filter_number(price_min)
+    max_amount = _filter_number(price_max)
+    needs_current_price = (
+        min_amount is not None or max_amount is not None
+        or request.GET.get("sort") in ("cheap", "expensive")
+        or request.GET.get("discounted") == "1"
+    )
     if needs_current_price:
         books = books.annotate(_current_price=current_book_price_expression())
-    if price_min.isdigit(): books = books.filter(_current_price__gte=int(price_min))
-    if price_max.isdigit(): books = books.filter(_current_price__lte=int(price_max))
+    if min_amount is not None:
+        books = books.filter(_current_price__gte=min_amount)
+    if max_amount is not None:
+        books = books.filter(_current_price__lte=max_amount)
     in_stock = request.GET.get("stock", "")
     if in_stock == "1": books = books.filter(stock__gt=0)
     if request.GET.get("discounted") == "1":
         books = books.filter(_current_price__lt=F("price"))
     sort = request.GET.get("sort", "")
     if sort == "popular":
-        books = books.annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "shipped", "delivered"))))
+        books = books.annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered"))))
     elif sort == "rating":
         books = books.annotate(avg_rating=Avg("reviews__rating"))
     order_by = SORT_OPTIONS.get(sort, ("-created_at", "-pk"))
@@ -308,6 +326,7 @@ def checkout(request):
                     discount = min(discount, coupon.maximum_discount)
 
             order = form.save(commit=False)
+            order.sales_channel = "web"
             order.user = request.user if request.user.is_authenticated else None
             order.subtotal = subtotal
             order.coupon = coupon
@@ -396,7 +415,9 @@ def order_lookup(request):
 def article_list(request):
     articles=Article.objects.filter(published=True).prefetch_related("topics")
     topic=request.GET.get("topic","")
-    if topic.isdigit(): articles=articles.filter(topics__id=int(topic))
+    topic_id = _filter_number(topic)
+    if topic_id is not None:
+        articles = articles.filter(topics__id=topic_id)
     from .models import SummaryTopic
     return render(request,"store/article_list.html",{"articles":articles.distinct(),"topics":SummaryTopic.objects.all(),"selected_topic":topic})
 def _is_diamond(user): return user.is_authenticated and Membership.objects.filter(user=user,active=True,expires_at__gt=timezone.now()).exists()
