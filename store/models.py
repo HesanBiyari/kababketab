@@ -351,6 +351,18 @@ class Order(models.Model):
     def remaining_payment(self): return max(0, self.total - self.wallet_amount)
     def __str__(self): return self.tracking_code
 
+class SepPayment(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="sep_payments")
+    reservation = models.CharField(max_length=32, unique=True)
+    terminal = models.PositiveBigIntegerField()
+    amount = models.PositiveBigIntegerField(help_text="IRR")
+    token = models.CharField(max_length=128, blank=True)
+    reference = models.CharField(max_length=50, unique=True, null=True, blank=True)
+    rrn = models.CharField(max_length=32, blank=True)
+    state = models.CharField(max_length=16, default="starting", db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class ShippingRate(models.Model):
     code = models.CharField("روش ارسال", max_length=24, choices=Order.SHIPPING, unique=True)
     price = models.PositiveIntegerField("هزینه (تومان)")

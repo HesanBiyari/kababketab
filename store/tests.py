@@ -121,12 +121,17 @@ class CheckoutTests(SetupMixin, TestCase):
 
     def test_guest_order_pending(self):
         self._fill_cart()
+        self.assertContains(self.client.get(reverse("checkout")), "ثبت سفارش بدون ورود")
         r = self.client.post(reverse("checkout"), {
             "customer_name": "مشتری مهمان", "phone": "09120000000",
             "address": "تهران", "postal_code": "1234567890", "shipping_method": "post_insured", "use_wallet": "",
         })
         self.assertRedirects(r, reverse("order_confirmation"))
         order = Order.objects.get(tracking_code=Order.objects.latest("pk").tracking_code)
+        self.assertIsNone(order.user_id)
+        self.assertContains(self.client.get(reverse("order_confirmation")), order.tracking_code)
+        lookup = Client().get(reverse("order_lookup"), {"code": order.tracking_code, "phone": "۰۹۱۲۰۰۰۰۰۰۰"})
+        self.assertEqual(lookup.context["order"], order)
         self.assertEqual(order.status, "pending")
         self.assertEqual(order.items.count(), 1)
         # 2 × 90,000 + 60,000 ارسال

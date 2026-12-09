@@ -1,0 +1,9 @@
+{% extends "store/base.html" %}
+{% block title %}پرداخت با سامان{% endblock %}
+{% block content %}
+<h1>پرداخت با سامان</h1>
+<form action="{{ gateway }}" method="post">
+    <input type="hidden" name="Token" value="{{ token }}">
+    <button class="btn" type="submit">ورود به درگاه پرداخت</button>
+</form>
+{% endblock %}

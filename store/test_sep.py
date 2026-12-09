@@ -1,0 +1,76 @@
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase, override_settings
+from django.urls import reverse
+
+from .models import Order, SepPayment
+
+
+@override_settings(SEP_TERMINAL_ID="123", SEP_PUBLIC_ORIGIN="https://shop.example")
+class SepTests(TestCase):
+    def setUp(self):
+        self.order = Order.objects.create(
+            tracking_code="SEP-TEST", customer_name="Buyer", phone="09120000000",
+            shipping_method="pickup", subtotal=10000, wallet_amount=2000, sales_channel="web",
+        )
+        session = self.client.session
+        session["last_order_id"] = self.order.pk
+        session.save()
+
+    def start_payment(self):
+        self.client.force_login(get_user_model().objects.create_user(username="payer"))
+        with patch("store.sep.post_json", return_value={"status": 1, "token": "test-token"}) as api:
+            response = self.client.post(reverse("sep_start"))
+            self.assertContains(response, "test-token")
+            self.assertEqual(api.call_args.args[1]["Amount"], 80000)
+        payment = SepPayment.objects.get()
+        url = reverse("sep_callback", args=[payment.reservation])
+        payload = dict(ResNum=payment.reservation, RefNum="receipt", State="OK", Status="2",
+                       TerminalId="123", Amount="80000", Token="test-token")
+        return url, payload
+
+    def test_guest_must_register_before_token_is_requested(self):
+        with patch("store.sep.post_json") as api:
+            response = self.client.post(reverse("sep_start"))
+            self.assertRedirects(response, reverse("register") + "?next=%2Forders%2Fconfirmation%2F")
+            api.assert_not_called()
+        self.assertFalse(SepPayment.objects.exists())
+        response = self.client.post(response.url, {
+            "username": "new-payer", "password1": "Strong-Pass-99", "password2": "Strong-Pass-99",
+            "next": reverse("order_confirmation"),
+        })
+        self.assertRedirects(response, reverse("order_confirmation"))
+        self.assertEqual(self.client.session["last_order_id"], self.order.pk)
+
+    def test_guest_callback_and_repeat(self):
+        url, payload = self.start_payment()
+        guest = Client(enforce_csrf_checks=True)
+        with patch("store.sep.post_json", return_value={
+            "Success": True, "ResultCode": 0, "TransactionDetail": {
+                "RefNum": "receipt", "TerminalNumber": 123, "OrginalAmount": 80000,
+                "AffectiveAmount": 80000, "RRN": "555",
+            },
+        }) as api:
+            response = guest.post(url, payload)
+            self.assertContains(response, "555")
+            self.assertContains(response, self.order.tracking_code)
+            self.assertContains(guest.post(url, payload), "555")
+            api.assert_called_once()
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "paid")
+
+    def test_mismatch_and_timeout(self):
+        url, payload = self.start_payment()
+        with patch("store.sep.post_json", side_effect=TimeoutError):
+            self.client.post(url, payload)
+        self.assertEqual(SepPayment.objects.get().state, "verifying")
+        with patch("store.sep.post_json", return_value={
+            "Success": True, "ResultCode": 0, "TransactionDetail": {
+                "RefNum": "receipt", "TerminalNumber": 123, "OrginalAmount": 1, "AffectiveAmount": 1,
+            },
+        }):
+            self.client.post(url, payload)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "pending")
+        self.assertEqual(SepPayment.objects.get().state, "review")

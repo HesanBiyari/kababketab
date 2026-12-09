@@ -347,7 +347,7 @@ def checkout(request):
 
             if request.user.is_authenticated and extras_form.cleaned_data["use_wallet"]:
                 wallet = WalletAccount.objects.select_for_update().filter(user=request.user).first()
-            wallet_available = wallet.balance if wallet else 0
+            wallet_available = wallet.balance if wallet and extras_form.cleaned_data["use_wallet"] else 0
             order.wallet_amount = min(wallet_available, max(0, order.total))
             order.status = "paid" if order.wallet_amount == order.total else "pending"
             order.save()
@@ -377,9 +377,7 @@ def checkout(request):
 
         request.session["cart"] = {}
         request.session["last_order_id"] = order.id
-        if order.remaining_payment:
-            messages.warning(request, "سفارش ثبت شد؛ ماندهٔ سفارش تا اتصال درگاه پرداخت در وضعیت در انتظار پرداخت می‌ماند.")
-        else:
+        if not order.remaining_payment:
             messages.success(request, "سفارش با موجودی کیف پول و تخفیف ثبت و تسویه شد.")
         return redirect("order_confirmation")
     return render_checkout()
@@ -400,9 +398,10 @@ def wallet_view(request):
     return render(request, "store/wallet.html", {"wallet": wallet, "form": form, "transactions": transactions})
 
 def order_confirmation(request):
+    from .sep import configured
     order_id=request.session.get("last_order_id")
     order=Order.objects.filter(pk=order_id).prefetch_related("items").first() if order_id else None
-    return render(request,"store/order_confirmation.html",{"order":order})
+    return render(request,"store/order_confirmation.html",{"order":order, "sep_enabled": configured()})
 
 def order_lookup(request):
     order=None; error=""

@@ -1,0 +1,19 @@
+{% extends "store/base.html" %}
+{% block title %}نتیجه پرداخت{% endblock %}
+{% block content %}
+<h1>نتیجه پرداخت</h1>
+{% if state == "paid" %}
+    <p>پرداخت تأیید شد.</p>
+    {% if rrn %}<p>شماره مرجع بانکی {{ rrn }}</p>{% endif %}
+{% elif state == "verifying" or state == "review" or state == "waiting" %}
+    <p>نتیجه پرداخت هنوز قطعی نیست. وضعیت سفارش را پیگیری کنید.</p>
+{% else %}
+    <p>پرداخت تکمیل نشد. اگر مبلغی از حسابتان کسر شده، وضعیت سفارش را از پشتیبانی پیگیری کنید.</p>
+{% endif %}
+{% if order_code %}
+    <p>کد سفارش <b>{{ order_code }}</b></p>
+    <p>با این کد و شماره موبایل ثبت‌شده می‌توانید بدون ورود سفارش را پیگیری کنید.</p>
+{% endif %}
+<a class="btn" href="{% url 'order_lookup' %}{% if order_code %}?code={{ order_code|urlencode }}{% endif %}">پیگیری سفارش</a>
+<a href="{% url 'order_confirmation' %}">بازگشت به سفارش</a>
+{% endblock %}

@@ -20,6 +20,8 @@ if not SECRET_KEY:
     raise ImproperlyConfigured("DJANGO_SECRET_KEY را در محیط یا فایل محلی .env تنظیم کنید.")
 SECRET_KEY_FALLBACKS = [value.strip() for value in os.environ.get("DJANGO_SECRET_KEY_FALLBACKS", "").split(",") if value.strip()]
 DEBUG = False
+SEP_TERMINAL_ID = os.environ.get("SEP_TERMINAL_ID", "").strip()
+SEP_PUBLIC_ORIGIN = os.environ.get("SEP_PUBLIC_ORIGIN", "").strip().rstrip("/")
 ALLOWED_HOSTS = [host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if host.strip()]
 CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if origin.strip()]
 

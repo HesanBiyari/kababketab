@@ -1,7 +1,9 @@
 from django.urls import path
 from django.contrib.auth import views as auth_views
-from . import views
+from . import sep, views
 urlpatterns = [
+ path("payment/sep/start/", sep.start, name="sep_start"),
+ path("payment/sep/callback/<slug:key>/", sep.callback, name="sep_callback"),
  path("",views.home,name="home"), path("books/",views.book_list,name="book_list"), path("shop/",views.book_list,name="shop"), path("product/<str:slug>/",views.book_detail,name="book_detail"), path("page/<str:slug>/",views.store_page_detail,name="store_page_detail"),
  path("cart/",views.cart_detail,name="cart"), path("cart/add/<int:book_id>/",views.cart_add,name="cart_add"), path("cart/update/<int:book_id>/",views.cart_update,name="cart_update"), path("cart/remove/<int:book_id>/",views.cart_remove,name="cart_remove"), path("checkout/",views.checkout,name="checkout"),
  path("orders/track/",views.order_lookup,name="order_lookup"), path("orders/confirmation/",views.order_confirmation,name="order_confirmation"), path("blog/",views.article_list,name="article_list"), path("blog/<str:slug>/",views.article_detail,name="article_detail"),

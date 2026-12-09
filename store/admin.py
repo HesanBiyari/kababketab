@@ -19,6 +19,22 @@ from django.urls import path, reverse
 from datetime import timedelta
 from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Coupon, CouponRedemption, KebabAccount, KebabLedger, Membership, MembershipPlan, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction, WheelPrize
 from .wallet_services import process_wallet_transaction, settle_order_discounts
+from .models import SepPayment
+
+
+@admin.register(SepPayment)
+class SepPaymentAdmin(admin.ModelAdmin):
+    list_display = ("order", "terminal", "amount", "state", "reference", "rrn", "created_at")
+    list_filter = ("state",)
+    search_fields = ("order__tracking_code", "reference", "rrn")
+    fields = list_display
+    readonly_fields = list_display
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 from .book_csv_import import BookCSVImportError, MAX_CSV_BYTES, import_books_csv
 
 logger = logging.getLogger(__name__)
