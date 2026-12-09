@@ -7,7 +7,7 @@ from .sms import iranian_mobile
 
 class RegisterForm(UserCreationForm):
     phone = forms.CharField(label="شماره موبایل", max_length=24, widget=forms.TextInput(
-        attrs={"type": "tel", "autocomplete": "tel"},
+        attrs={"type": "tel", "autocomplete": "tel", "placeholder": "09123456789", "dir": "ltr"},
     ))
 
     def clean_phone(self):
