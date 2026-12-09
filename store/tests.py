@@ -17,6 +17,23 @@ from .models import (
 User = get_user_model()
 
 
+class LoginSessionTests(TestCase):
+    def test_session_expires_one_day_after_login_even_after_a_write(self):
+        User.objects.create_user(username="session-user", password="test-session-password")
+        login_time = timezone.now()
+        with patch("django.utils.timezone.now", return_value=login_time):
+            self.assertTrue(self.client.login(username="session-user", password="test-session-password"))
+
+        with patch("django.utils.timezone.now", return_value=login_time + timedelta(hours=12)):
+            session = self.client.session
+            session["cart"] = {"1": 1}
+            session.save()
+            self.assertEqual(session.get_expiry_date(), login_time + timedelta(days=1))
+
+        with patch("django.utils.timezone.now", return_value=login_time + timedelta(days=1)):
+            self.assertRedirects(self.client.get(reverse("account")), reverse("login") + "?next=" + reverse("account"))
+
+
 class SetupMixin:
     @classmethod
     def setUpTestData(cls):
