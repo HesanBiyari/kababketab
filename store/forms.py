@@ -63,10 +63,7 @@ class CheckoutForm(forms.ModelForm):
         labels = {"customer_name":"نام و نام خانوادگی", "phone":"شماره موبایل", "email":"ایمیل (اختیاری)", "address":"نشانی کامل", "postal_code":"کد پستی", "customer_note":"یادداشت مشتری (اختیاری)", "shipping_method":"روش دریافت"}
 
 class CheckoutExtrasForm(forms.Form):
-    coupon_code = forms.CharField(label="کد تخفیف", max_length=40, required=False, widget=forms.TextInput(attrs={"placeholder": "کد تخفیف را وارد کنید", "autocomplete": "off"}))
     use_wallet = forms.BooleanField(label="استفاده از موجودی کیف پول", required=False)
-    def clean_coupon_code(self):
-        return self.cleaned_data["coupon_code"].strip().upper()
 
 class WalletTopUpForm(forms.Form):
     amount = forms.IntegerField(label="مبلغ شارژ (تومان)", min_value=10000, max_value=50000000, widget=forms.NumberInput(attrs={"step": "10000", "placeholder": "مثلاً ۳۰۰۰۰۰"}))

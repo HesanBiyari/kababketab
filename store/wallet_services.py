@@ -2,7 +2,7 @@ from django.db.models import F
 from django.db import transaction
 from django.utils import timezone
 
-from .models import CouponRedemption, KebabAccount, KebabLedger, Order, StoreSetting, WalletAccount, WalletTransaction
+from .models import CouponRedemption, KebabAccount, KebabLedger, Order, WalletAccount, WalletTransaction
 
 
 @transaction.atomic
@@ -52,39 +52,6 @@ def refund_order_wallet(order, actor=None):
     return True
 
 
-def kebab_points_for_order(order):
-    """سیخ کباب قابل کسب برای این سفارش بر اساس مبلغ کتاب‌ها (بدون ارسال)."""
-    if not order.user_id:
-        return 0
-    rate = StoreSetting.load().kebab_per_10000
-    if rate <= 0:
-        return 0
-    return max(0, (order.subtotal - order.coupon_discount) // 10000 * rate)
-
-
-@transaction.atomic
-def award_kebab_for_order(order, actor=None):
-    """اعطای سیخ کباب سفارش پرداخت‌شده (فقط یک بار برای هر سفارش)."""
-    if not order.user_id or order.status not in {"paid", "preparing", "ready", "shipped", "delivered"}:
-        return False
-    locked = Order.objects.select_for_update().get(pk=order.pk)
-    points = kebab_points_for_order(locked)
-    if points <= 0 or KebabLedger.objects.filter(order=locked, kind="purchase").exists():
-        return False
-    account = KebabAccount.objects.select_for_update().filter(user_id=locked.user_id).first()
-    if account is None:
-        account = KebabAccount(user_id=locked.user_id)
-        account.save()
-    account.points += points
-    account.total_earned += points
-    account.save(update_fields=["points", "total_earned"])
-    KebabLedger.objects.create(
-        user_id=locked.user_id, order=locked, kind="purchase", points_change=points,
-        reason=f"خرید سفارش {locked.tracking_code}",
-    )
-    return True
-
-
 @transaction.atomic
 def revoke_kebab_for_order(order, actor=None):
     """بازگشت سیخ کباب سفارش در لغو/استرداد (فقط یک بار)."""
@@ -130,4 +97,3 @@ def settle_order_discounts(order, status, actor=None):
         CouponRedemption.objects.filter(order=order, status__in=("reserved", "used")).update(status="released")
     elif status == "paid":
         CouponRedemption.objects.filter(order=order, status="reserved").update(status="used")
-        award_kebab_for_order(order, actor)

@@ -18,7 +18,7 @@ from django.utils.html import format_html
 from django.utils.dateparse import parse_date
 from django.urls import path, reverse
 from datetime import timedelta
-from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Coupon, CouponRedemption, KebabAccount, KebabLedger, Membership, MembershipPlan, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction, WheelPrize
+from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction
 from .wallet_services import process_wallet_transaction, settle_order_discounts
 from .models import SepPayment
 from .sms import notify_order_status
@@ -59,7 +59,8 @@ def customer_order_search_query(term):
 @admin.register(Book)
 class BookAdmin(admin.ModelAdmin):
     change_list_template = "admin/store/book/change_list.html"
-    list_display = ("title", "author", "publisher", "price", "sale_price", "stock", "weight_grams", "diamonds_reward", "is_featured")
+    exclude = ("diamonds_reward",)
+    list_display = ("title", "author", "publisher", "price", "sale_price", "stock", "weight_grams", "is_featured")
     list_filter = ()
     def get_list_filter(self, request):
         return ()
@@ -166,7 +167,7 @@ class OrderAdmin(admin.ModelAdmin):
     fieldsets = (
         ("مشتری و دریافت", {"fields": ("user", "customer_name", "phone", "email", "address", "postal_code", "customer_note")}),
         ("وضعیت سفارش", {"fields": ("tracking_code", "status", "shipping_method", "postal_tracking_code", "received_at")}),
-        ("مبالغ", {"fields": ("subtotal", "coupon", "coupon_discount", "wallet_amount", "shipping_cost")}),
+        ("مبالغ", {"fields": ("subtotal", "coupon_discount", "wallet_amount", "shipping_cost")}),
         ("زمان", {"fields": ("created_at",)}),
     )
     inlines = []
@@ -290,57 +291,21 @@ class ReturnRequestAdmin(admin.ModelAdmin):
     list_editable = ("approved",)
     readonly_fields = ("order", "reason", "created_at")
 
-for model in (Review, MembershipPlan, Membership, OrderItem, SummaryTopic, KebabLedger):
+for model in (Review, OrderItem, SummaryTopic):
     admin.site.register(model)
-
-@admin.register(KebabAccount)
-class KebabAccountAdmin(admin.ModelAdmin):
-    list_display = ("user", "points", "total_earned", "last_spin_at", "created_at")
-    search_fields = ("user__username", "user__first_name", "user__last_name")
-    readonly_fields = ("points", "total_earned", "last_spin_at")
-    def has_add_permission(self, request): return False
-
-@admin.register(WheelPrize)
-class WheelPrizeAdmin(admin.ModelAdmin):
-    list_display = ("label", "kind", "amount", "weight", "active")
-    list_editable = ("amount", "weight", "active")
-    list_filter = ("kind", "active")
 
 @admin.register(StoreSetting)
 class StoreSettingAdmin(admin.ModelAdmin):
-    list_display = ("announcement", "kebab_per_10000", "wheel_cooldown_days", "free_shipping_threshold", "updated_at")
+    list_display = ("announcement", "free_shipping_threshold", "updated_at")
     fieldsets = (
         ("اعلان سایت", {"fields": ("announcement",), "description": "خالی باشد نمایش داده نمی‌شود"}),
-        ("سیخ کباب و گردونه", {"fields": ("kebab_per_10000", "wheel_cooldown_days")}),
-        ("معرفی سیخ کباب در صفحهٔ اصلی", {"fields": ("kebab_promo_enabled", "kebab_promo_kicker", "kebab_promo_title", "kebab_promo_text", "kebab_promo_button")}),
-        ("روانشناسی فروش", {"fields": ("free_shipping_threshold",), "description": "خرید بالای این مبلغ، ارسال رایگان می‌گیرد؛ ۰ یعنی غیرفعال"}),
+        ("ارسال رایگان", {"fields": ("free_shipping_threshold",), "description": "خرید بالای این مبلغ، ارسال رایگان می‌گیرد؛ ۰ یعنی غیرفعال"}),
     )
     def has_add_permission(self, request): return False
     def has_delete_permission(self, request, obj=None): return False
 
 admin.site.register(SupportTicket, SupportTicketAdmin)
 admin.site.register(ReturnRequest, ReturnRequestAdmin)
-
-@admin.register(Coupon)
-class CouponAdmin(admin.ModelAdmin):
-    list_display = ("code", "discount_type", "value", "active", "starts_at", "expires_at", "usage_limit")
-    list_filter = ("active", "discount_type")
-    search_fields = ("code",)
-    readonly_fields = ("created_at",)
-    fieldsets = (
-        ("تعریف کد", {"fields": ("code", "active", "discount_type", "value", "maximum_discount")} ),
-        ("شرایط", {"fields": ("minimum_order", "starts_at", "expires_at", "usage_limit", "per_customer_limit")} ),
-        ("زمان", {"fields": ("created_at",)}),
-    )
-
-@admin.register(CouponRedemption)
-class CouponRedemptionAdmin(admin.ModelAdmin):
-    list_display = ("coupon", "order", "user", "discount_amount", "status", "created_at")
-    list_filter = ("status", "coupon")
-    search_fields = ("coupon__code", "order__tracking_code", "phone", "email")
-    readonly_fields = tuple(f.name for f in CouponRedemption._meta.fields)
-    def has_add_permission(self, request): return False
-    def has_delete_permission(self, request, obj=None): return False
 
 @admin.register(WalletAccount)
 class WalletAccountAdmin(admin.ModelAdmin):
@@ -428,8 +393,7 @@ class KababBookAdminSite(admin.AdminSite):
         sections = {
             "کتاب‌ها و صفحهٔ اصلی": {"Book", "BookShelf", "Category", "Publisher", "Author", "StorePage"},
             "سفارش‌ها و مرجوعی‌ها": {"Order", "ReturnRequest"},
-            "مشتریان": {"WalletAccount", "WalletTransaction", "KebabAccount", "KebabLedger", "MembershipPlan", "Membership"},
-            "بازاریابی": {"Coupon", "CouponRedemption", "WheelPrize"},
+            "مشتریان": {"WalletAccount", "WalletTransaction"},
             "محتوا و پشتیبانی": {"Article", "PodcastEpisode", "SummaryTopic", "SupportTicket", "Review"},
             "انبار و تأمین‌کننده‌ها": {"SupplierSource", "SupplierOffer"},
             "تنظیمات فروشگاه": {"StoreSetting", "ShippingRate", "StoreNavLink"},
@@ -516,7 +480,7 @@ class KababBookAdminSite(admin.AdminSite):
         response["Content-Disposition"] = 'attachment; filename="kababoketab-books-template.csv"'
         response.write("\ufeff")
         writer = csv.writer(response)
-        writer.writerow(["عنوان", "اسم لاتین", "کد کتاب", "شابک", "نویسنده", "مترجم", "ناشر", "موضوع‌ها", "معرفی کتاب", "قیمت", "موجودی", "وزن (گرم)", "تعداد جلد", "تعداد صفحه", "سال انتشار شمسی", "سال انتشار میلادی", "قطع", "نوع جلد", "سری چاپ", "نشانی جلد", "پیشنهاد ویژه", "الماس خرید"])
+        writer.writerow(["عنوان", "اسم لاتین", "کد کتاب", "شابک", "نویسنده", "مترجم", "ناشر", "موضوع‌ها", "معرفی کتاب", "قیمت", "موجودی", "وزن (گرم)", "تعداد جلد", "تعداد صفحه", "سال انتشار شمسی", "سال انتشار میلادی", "قطع", "نوع جلد", "سری چاپ", "نشانی جلد", "پیشنهاد ویژه"])
         return response
 
     def _permission_denied(self, request):
@@ -730,14 +694,12 @@ class KababBookAdminSite(admin.AdminSite):
             "returns_waiting": ReturnRequest.objects.filter(approved=False).count(),
             "reviews_count": Review.objects.count(),
             "pending_topups": WalletTransaction.objects.filter(kind="topup", status="pending").count(),
-            "active_coupons": Coupon.objects.filter(active=True).count(),
             "recent_orders": Order.objects.prefetch_related("items").order_by("-created_at")[:10],
             "out_of_stock": Book.objects.filter(stock=0).count(),
             "low_stock": Book.objects.filter(stock__gt=0, stock__lte=3).count(),
             "month_orders": paid_orders.count(),
             "month_revenue": max(0, (revenue["v"] or 0) - (revenue["n"] or 0)),
             "suppliers": SupplierSource.objects.all().order_by("name"),
-            "kebab_users": KebabAccount.objects.filter(points__gt=0).count(),
         }
         return super().index(request, extra_context)
 

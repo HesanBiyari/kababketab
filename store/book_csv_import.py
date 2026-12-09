@@ -37,12 +37,11 @@ ALIASES = {
     "edition_number": ("edition_number", "نوبت چاپ", "سری چاپ"),
     "cover_url": ("cover_url", "نشانی جلد", "تصویر جلد", "آدرس تصویر جلد"),
     "is_featured": ("is_featured", "پیشنهاد ویژه"),
-    "diamonds_reward": ("diamonds_reward", "الماس خرید", "امتیاز خرید"),
 }
 HEADER_MAP = {alias.strip().casefold(): key for key, aliases in ALIASES.items() for alias in aliases}
 INTEGER_FIELDS = {
     "price", "sale_price", "stock", "weight_grams", "pages", "volume_count", "publication_year",
-    "publication_year_gregorian", "edition_number", "diamonds_reward",
+    "publication_year_gregorian", "edition_number",
 }
 TEXT_FIELDS = {"title", "title_latin", "slug", "code", "isbn", "translator", "description", "format_size", "cover_type", "cover_url"}
 CLEAR = {"پاک شود", "حذف", "clear"}

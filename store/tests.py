@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from .models import (
     Book, Category, Order, OrderItem, Publisher, Review, ShippingRate, StoreSetting,
-    KebabAccount, KebabLedger, WalletAccount, WalletTransaction, WheelPrize, Coupon,
+    KebabAccount, KebabLedger, WalletAccount, WalletTransaction, Coupon,
     Author, VerifiedMobile,
 )
 
@@ -38,8 +38,6 @@ class SetupMixin:
     @classmethod
     def setUpTestData(cls):
         cls.settings_obj = StoreSetting.load()
-        cls.settings_obj.kebab_per_10000 = 1
-        cls.settings_obj.wheel_cooldown_days = 3
         cls.settings_obj.free_shipping_threshold = 0
         cls.settings_obj.save()
         cls.publisher = Publisher.objects.create(name="نشر آزمون", slug="test-pub")
@@ -59,8 +57,6 @@ class SetupMixin:
         cls.user = User.objects.create_user(username="buyer", password="pass-123456", first_name="خریدار", last_name="تستی")
         WalletAccount.objects.create(user=cls.user, balance=500_000)
         cls.kebab = KebabAccount.objects.create(user=cls.user)
-        cls.prize_points = WheelPrize.objects.create(label="۵ سیخ", kind="points", amount=5, weight=100, active=True)
-        cls.prize_none = WheelPrize.objects.create(label="شانس بعد", kind="none", amount=0, weight=1, active=True)
 
     def setUp(self):
         self.client = Client()
@@ -96,7 +92,7 @@ class PublicPagesTests(SetupMixin, TestCase):
         self.assertContains(r, "قیمت فعلی")
 
     def test_static_pages_ok(self):
-        for name in ("kebab", "pledge", "bank_accounts", "faq", "about", "terms", "privacy", "shipping_info", "return_policy", "postal_tracking"):
+        for name in ("pledge", "bank_accounts", "faq", "about", "terms", "privacy", "shipping_info", "return_policy", "postal_tracking"):
             r = self.client.get(reverse(name))
             self.assertEqual(r.status_code, 200, name)
 
@@ -182,7 +178,7 @@ class CheckoutTests(SetupMixin, TestCase):
         VerifiedMobile.objects.create(user=self.user, phone="+989120000000")
         self.client.force_login(self.user)
 
-    def test_wallet_paid_order_awards_kebab(self):
+    def test_wallet_pays_order_without_reward(self):
         self._verified_login()
         self._fill_cart()
         r = self._submit({
@@ -192,14 +188,11 @@ class CheckoutTests(SetupMixin, TestCase):
         order = Order.objects.latest("pk")
         self.assertEqual(order.status, "paid")
         self.assertEqual(order.wallet_amount, order.total)
-        self.kebab.refresh_from_db()
         wallet = WalletAccount.objects.get(user=self.user)
-        # ۱۸۰٬۰۰۰ تومان → ۱۸ سیخ
-        self.assertEqual(self.kebab.points, 18)
-        self.assertTrue(KebabLedger.objects.filter(order=order, kind="purchase").exists())
+        self.assertFalse(KebabLedger.objects.filter(order=order, kind="purchase").exists())
         self.assertEqual(wallet.balance, 500_000 - order.total)
 
-    def test_percent_coupon_with_cap(self):
+    def test_legacy_coupon_is_ignored_at_checkout(self):
         Coupon.objects.create(code="SAVE10", discount_type="percent", value=50, maximum_discount=20_000, per_customer_limit=1)
         self._verified_login()
         self._fill_cart()
@@ -208,7 +201,8 @@ class CheckoutTests(SetupMixin, TestCase):
             "shipping_method": "pickup", "coupon_code": "SAVE10", "use_wallet": False,
         })
         order = Order.objects.latest("pk")
-        self.assertEqual(order.coupon_discount, 20_000)  # سقف اعمال شد نه ۹۰٬۰۰۰
+        self.assertEqual(order.coupon_discount, 0)
+        self.assertIsNone(order.coupon_id)
 
     def test_free_shipping_threshold(self):
         self.settings_obj.free_shipping_threshold = 150_000
@@ -223,37 +217,18 @@ class CheckoutTests(SetupMixin, TestCase):
         self.assertEqual(order.shipping_cost, 0)
 
 
-class KebabWheelTests(SetupMixin, TestCase):
-    def test_wheel_awards_points(self):
-        self.client.force_login(self.user)
-        r = self.client.post(reverse("wheel_spin"))
-        self.assertRedirects(r, reverse("kebab"))
-        self.kebab.refresh_from_db()
-        self.assertEqual(self.kebab.points, 5)
-        self.assertTrue(KebabLedger.objects.filter(kind="wheel").exists())
-
-    def test_wheel_cooldown(self):
-        self.client.force_login(self.user)
-        self.client.post(reverse("wheel_spin"))
-        self.kebab.refresh_from_db()
-        self.kebab.last_spin_at = timezone.now()
-        self.kebab.save()
-        r = self.client.post(reverse("wheel_spin"), follow=True)
-        messages = [str(m) for m in r.context["messages"]]
-        self.assertTrue(any("نرسیده" in m for m in messages))
-
-    def test_leaderboard_page(self):
-        self.kebab.total_earned = 42
-        self.kebab.save()
-        r = self.client.get(reverse("kebab"))
-        self.assertContains(r, "فعال‌ترین کاربران")
+class HistoricalOrderTests(SetupMixin, TestCase):
+    def test_retired_public_pages_are_unavailable(self):
+        for route in ("/kebab/", "/kebab/wheel/", "/diamond/", "/diamond-membership/", "/diamond/buy/1/", "/my-account/diamond/"):
+            with self.subTest(route=route):
+                self.assertEqual(self.client.get(route).status_code, 404)
 
     def test_kebab_revoked_on_cancel(self):
         from .wallet_services import settle_order_discounts
         order = Order.objects.create(user=self.user, tracking_code="KEBAB1", customer_name="م", phone="09120000000", shipping_method="pickup", subtotal=100_000, status="paid")
-        settle_order_discounts(order, "paid")
-        self.kebab.refresh_from_db()
-        self.assertEqual(self.kebab.points, 10)
+        self.kebab.points = self.kebab.total_earned = 10
+        self.kebab.save()
+        KebabLedger.objects.create(user=self.user, order=order, kind="purchase", points_change=10)
         settle_order_discounts(order, "cancelled")
         self.kebab.refresh_from_db()
         self.assertEqual(self.kebab.points, 0)

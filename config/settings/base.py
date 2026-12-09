@@ -108,7 +108,6 @@ RATELIMIT_RULES = {
     "admin:login": {"POST": (10, 300)},
     "mobile_login": {"POST": (20, 300)},
     "register": {"POST": (10, 3600)},
-    "wheel_spin": {"POST": (6, 300)},
     "order_lookup": {"POST": (40, 300)},
     "postal_tracking": {"GET": (40, 300)},
     "return_request": {"POST": (10, 3600)},

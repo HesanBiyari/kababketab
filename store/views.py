@@ -12,13 +12,10 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 from .forms import CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
-from .models import Article, Book, BookShelf, BookShelfItem, Category, Coupon, CouponRedemption, KebabAccount, KebabLedger, Membership, MembershipPlan, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, WheelPrize, current_book_price_expression
+from .models import Article, Book, BookShelf, BookShelfItem, Category, Membership, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
 from .sms import notify_order_status
-from .wallet_services import award_kebab_for_order
 import secrets
-import random
-from datetime import timedelta
 
 MAX_CART_LINES = 40
 MAX_LINE_QUANTITY = 20
@@ -39,7 +36,6 @@ def home(request):
         if rows:
             publisher_rows.append({"publisher": publisher, "books": rows})
     topics = SummaryTopic.objects.all()[:12]
-    kebab_leaders = (KebabAccount.objects.select_related("user").filter(total_earned__gt=0).order_by("-total_earned", "-points")[:10])
     custom_shelves = BookShelf.objects.filter(is_active=True).prefetch_related(
         Prefetch("items", queryset=BookShelfItem.objects.select_related("book", "book__author", "book__publisher").order_by("position", "pk"))
     )
@@ -53,7 +49,6 @@ def home(request):
         "categories": Category.objects.filter(parent__isnull=True)[:8],
         "publisher_rows": publisher_rows,
         "topics": topics,
-        "kebab_leaders": kebab_leaders,
         "settings": StoreSetting.load(),
     })
 
@@ -139,9 +134,7 @@ def book_detail(request, slug):
     rating_avg = book.reviews.aggregate(v=Sum("rating"), n=Sum("rating", filter=Q(rating__gt=0)))
     rating_count = Review.objects.filter(book=book).count()
     rating_value = (rating_avg["v"] / rating_count) if rating_count and rating_avg["v"] else 0
-    kebab_rate = StoreSetting.load().kebab_per_10000
-    kebab_earn = book.current_price // 10000 * kebab_rate if kebab_rate else 0
-    return render(request, "store/book_detail.html", {"book": book, "form": form, "related": related, "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count, "kebab_earn": kebab_earn, "canonical_url": request.build_absolute_uri(book.get_absolute_url())})
+    return render(request, "store/book_detail.html", {"book": book, "form": form, "related": related, "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count, "canonical_url": request.build_absolute_uri(book.get_absolute_url())})
 
 def _cart_lines(request):
     cart = request.session.get("cart", {})
@@ -286,11 +279,11 @@ def checkout(request):
     extras_form = CheckoutExtrasForm(request.POST or None, initial={"use_wallet": request.user.is_authenticated})
     wallet = WalletAccount.objects.filter(user=request.user).first() if request.user.is_authenticated else None
 
-    def render_checkout(discount=0):
+    def render_checkout():
         return render(request, "store/checkout.html", {
             "form": form, "extras_form": extras_form, "lines": lines, "subtotal": subtotal,
             "checkout_key": request.session["checkout_key"],
-            "wallet_balance": wallet.balance if wallet else 0, "coupon_discount": discount,
+            "wallet_balance": wallet.balance if wallet else 0,
         })
 
     if notice and request.method == "POST":
@@ -300,7 +293,6 @@ def checkout(request):
         form.add_error(None, "این فرم منقضی شده است. لطفاً سفارش را دوباره بررسی کنید.")
         return render_checkout()
     if request.method == "POST" and form.is_valid() and extras_form.is_valid():
-        discount = 0
         with transaction.atomic():
             get_user_model().objects.select_for_update().get(pk=request.user.pk)
             existing_id = Order.objects.filter(user=request.user, checkout_key=checkout_key).values_list("pk", flat=True).first()
@@ -332,54 +324,19 @@ def checkout(request):
                 return render_checkout()
 
             subtotal = sum(line["quantity"] * line["book"].current_price for line in locked_lines)
-            coupon = None
-            code = extras_form.cleaned_data["coupon_code"]
-            if code:
-                coupon = Coupon.objects.select_for_update().filter(code=code).first()
-                now = timezone.now()
-                coupon_error = None
-                if not coupon or not coupon.active:
-                    coupon_error = "این کد تخفیف معتبر یا فعال نیست."
-                elif coupon.starts_at and now < coupon.starts_at:
-                    coupon_error = "زمان استفاده از این کد تخفیف هنوز شروع نشده است."
-                elif coupon.expires_at and now > coupon.expires_at:
-                    coupon_error = "مهلت استفاده از این کد تخفیف تمام شده است."
-                elif subtotal < coupon.minimum_order:
-                    coupon_error = f"حداقل مبلغ کتاب‌ها برای این کد {coupon.minimum_order:,} تومان است."
-                else:
-                    redemptions = CouponRedemption.objects.filter(coupon=coupon, status__in=("reserved", "used"))
-                    if coupon.usage_limit and redemptions.count() >= coupon.usage_limit:
-                        coupon_error = "ظرفیت استفاده از این کد تخفیف تمام شده است."
-                    else:
-                        customer_uses = redemptions.filter(user=request.user).count() if request.user.is_authenticated else redemptions.filter(phone=form.cleaned_data["phone"]).count()
-                        if customer_uses >= coupon.per_customer_limit:
-                            coupon_error = "سقف استفادهٔ شما از این کد تخفیف تمام شده است."
-                if coupon_error:
-                    extras_form.add_error("coupon_code", coupon_error)
-                    return render_checkout()
-                if coupon.discount_type == "percent":
-                    discount = subtotal * min(coupon.value, 100) // 100
-                else:
-                    discount = min(subtotal, coupon.value)
-                if coupon.maximum_discount:
-                    discount = min(discount, coupon.maximum_discount)
-
             order = form.save(commit=False)
             order.sales_channel = "web"
             order.user = request.user if request.user.is_authenticated else None
             order.subtotal = subtotal
-            order.coupon = coupon
-            order.coupon_discount = discount
             order.tracking_code = secrets.token_hex(8).upper()
             rate = ShippingRate.objects.filter(code=order.shipping_method, active=True).first()
             if not rate:
                 form.add_error("shipping_method", "هزینه این روش ارسال هنوز در سامانه تنظیم نشده است؛ لطفاً روش دیگری انتخاب کنید یا با پشتیبانی تماس بگیرید.")
-                return render_checkout(discount)
+                return render_checkout()
             weight_grams = sum(line["book"].weight_grams * line["quantity"] for line in locked_lines)
             extra_kilos = max(0, (weight_grams - 1000 + 999) // 1000) if order.shipping_method in ("post_insured", "post_standard") else 0
             shipping_cost = rate.price + extra_kilos * rate.per_kg_cost
-            discount_after = subtotal - discount
-            if discount_after >= store_settings.free_shipping_threshold and store_settings.free_shipping_threshold > 0:
+            if subtotal >= store_settings.free_shipping_threshold and store_settings.free_shipping_threshold > 0:
                 shipping_cost = 0
                 order.customer_note = (order.customer_note + "\n" if order.customer_note else "") + "ارسال رایگان (خرید بالای سقف تعیین‌شده)"
             order.shipping_cost = shipping_cost
@@ -409,14 +366,6 @@ def checkout(request):
                     amount=order.wallet_amount, status="posted", note=f"پرداخت سفارش {order.tracking_code}",
                     processed_at=timezone.now(),
                 )
-            if coupon:
-                CouponRedemption.objects.create(
-                    coupon=coupon, order=order, user=order.user, phone=order.phone,
-                    email=order.email, discount_amount=discount,
-                    status="used" if order.status == "paid" else "reserved",
-                )
-            if order.status == "paid":
-                award_kebab_for_order(order)
             # کسر موجودی رزروشدهٔ هر کتاب هنگام ثبت سفارش تا فروش بی‌از رخ ندهد
             for line in locked_lines:
                 book = line["book"]
@@ -428,7 +377,7 @@ def checkout(request):
         request.session.pop("checkout_key", None)
         request.session["last_order_id"] = order.id
         if not order.remaining_payment:
-            messages.success(request, "سفارش با موجودی کیف پول و تخفیف ثبت و تسویه شد.")
+            messages.success(request, "سفارش ثبت و تسویه شد.")
         return redirect("order_confirmation")
     return render_checkout()
 
@@ -471,6 +420,8 @@ def order_lookup(request):
 
 def article_list(request):
     articles=Article.objects.filter(published=True).prefetch_related("topics")
+    if not _is_diamond(request.user):
+        articles = articles.filter(premium=False)
     topic=request.GET.get("topic","")
     topic_id = _filter_number(topic)
     if topic_id is not None:
@@ -479,10 +430,11 @@ def article_list(request):
     return render(request,"store/article_list.html",{"articles":articles.distinct(),"topics":SummaryTopic.objects.all(),"selected_topic":topic})
 def _is_diamond(user): return user.is_authenticated and Membership.objects.filter(user=user,active=True,expires_at__gt=timezone.now()).exists()
 def article_detail(request,slug):
-    article=get_object_or_404(Article,slug=slug,published=True); locked=article.premium and not _is_diamond(request.user)
-    return render(request,"store/article_detail.html",{"article":article,"locked":locked})
-
-def diamond(request): return render(request,"store/diamond.html",{"plans":MembershipPlan.objects.filter(active=True)})
+    articles = Article.objects.filter(published=True)
+    if not _is_diamond(request.user):
+        articles = articles.filter(premium=False)
+    article = get_object_or_404(articles, slug=slug)
+    return render(request, "store/article_detail.html", {"article": article})
 
 def faq(request):
     questions = [
@@ -508,13 +460,6 @@ def postal_tracking(request):
     if code:
         order = Order.objects.filter(postal_tracking_code__iexact=code).first()
     return render(request, "store/postal_tracking.html", {"order": order, "code": code})
-
-@login_required
-def buy_membership(request,plan_id):
-    if request.method!="POST": return redirect("diamond")
-    plan=get_object_or_404(MembershipPlan,pk=plan_id,active=True)
-    messages.info(request,f"پلن {plan.title} انتخاب شد. برای فعال‌سازی، درگاه پرداخت فروشگاه باید پیکربندی شود.")
-    return redirect("diamond")
 
 @login_required
 def ticket_list(request):
@@ -546,81 +491,8 @@ def contact(request): return render(request,"store/contact.html")
 @login_required
 def account(request):
     orders=Order.objects.filter(user=request.user).prefetch_related("items")
-    memberships=Membership.objects.filter(user=request.user).select_related("plan").order_by("-expires_at")
     wallet, _ = WalletAccount.objects.get_or_create(user=request.user)
-    return render(request,"store/account.html",{"orders":orders,"memberships":memberships,"wallet":wallet,"now":timezone.now()})
-def _kebab_context(request):
-    settings_obj = StoreSetting.load()
-    account = None
-    if request.user.is_authenticated:
-        account, _ = KebabAccount.objects.get_or_create(user=request.user)
-    prizes = list(WheelPrize.objects.filter(active=True))
-    cooldown_ok = True
-    next_spin_at = None
-    if account and account.last_spin_at and settings_obj.wheel_cooldown_days > 0:
-        next_spin_at = account.last_spin_at + timedelta(days=settings_obj.wheel_cooldown_days)
-        cooldown_ok = timezone.now() >= next_spin_at
-    leaders = KebabAccount.objects.select_related("user").filter(total_earned__gt=0).order_by("-total_earned", "-points")[:20]
-    ledger = KebabLedger.objects.filter(user=request.user).select_related("order")[:20] if request.user.is_authenticated else KebabLedger.objects.none()
-    return {
-        "kebab_account": account, "prizes": prizes, "cooldown_ok": cooldown_ok,
-        "next_spin_at": next_spin_at, "kebab_settings": settings_obj,
-        "leaders": leaders, "ledger": ledger,
-    }
-
-
-def kebab(request):
-    """صفحهٔ «سیخ کباب‌های من»: امتیاز، گردونهٔ شانس و فعال‌ترین کاربران."""
-    return render(request, "store/kebab.html", _kebab_context(request))
-
-
-@login_required
-@require_POST
-@transaction.atomic
-def wheel_spin(request):
-    """چرخش گردونهٔ شانس با کنترل فاصلهٔ زمانی و جایزهٔ وزنی."""
-    context = _kebab_context(request)
-    if not context["prizes"]:
-        messages.info(request, "فعلاً جایزه‌ای برای گردونه تعریف نشده است؛ بعداً دوباره سر بزنید.")
-        return redirect("kebab")
-    wallet, _ = WalletAccount.objects.select_for_update().get_or_create(user=request.user)
-    account = KebabAccount.objects.select_for_update().get(user=request.user)
-    days = context["kebab_settings"].wheel_cooldown_days
-    if days > 0 and account.last_spin_at and timezone.now() < account.last_spin_at + timedelta(days=days):
-        messages.warning(request, "هنوز زمان چرخش بعدی شما نرسیده است؛ کمی صبر کنید.")
-        return redirect("kebab")
-    prizes = context["prizes"]
-    total_weight = sum(prize.weight for prize in prizes) or 1
-    ticket = random.randrange(1, total_weight + 1)
-    chosen = None
-    for prize in prizes:
-        ticket -= prize.weight
-        if ticket <= 0:
-            chosen = prize
-            break
-    chosen = chosen or prizes[-1]
-    account.last_spin_at = timezone.now()
-    result_text = ""
-    if chosen.kind == "points" and chosen.amount > 0:
-        account.points += chosen.amount
-        account.total_earned += chosen.amount
-        KebabLedger.objects.create(user=request.user, kind="wheel", points_change=chosen.amount, reason=f"جایزهٔ گردونهٔ شانس: {chosen.label}")
-        result_text = f"تبریک! {chosen.amount:,} سیخ کباب بردید."
-    elif chosen.kind == "wallet" and chosen.amount > 0:
-        wallet.balance += chosen.amount
-        wallet.save(update_fields=["balance", "updated_at"])
-        WalletTransaction.objects.create(
-            user=request.user, kind="wheel_prize", direction="credit", amount=chosen.amount,
-            status="posted", note=f"جایزهٔ گردونهٔ شانس: {chosen.label}", processed_at=timezone.now(),
-        )
-        result_text = f"تبریک! {chosen.amount:,} تومان اعتبار کیف پول بردید."
-    else:
-        result_text = "این بار جایزه‌ای نصیبتان نشد؛ دفعهٔ بعد شانس با شماست!"
-    account.save()
-    messages.success(request, result_text)
-    return redirect("kebab")
-
-
+    return render(request,"store/account.html",{"orders":orders,"wallet":wallet})
 def pledge(request):
     return render(request, "store/pledge.html")
 

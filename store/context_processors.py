@@ -1,3 +1,5 @@
+from urllib.parse import urlsplit
+
 from django.conf import settings
 
 from .models import Book, Category, StoreNavLink, StorePage, StoreSetting, SummaryTopic
@@ -17,10 +19,15 @@ def cart_summary(request):
 def site_context(request):
     """داده‌های مشترک هدر/فوتر و تنظیمات فروشگاه."""
     settings_obj = StoreSetting.load()
+    retired_paths = ("/kebab/", "/diamond/", "/diamond-membership/", "/my-account/diamond/")
+    nav_links = [
+        link for link in StoreNavLink.objects.filter(is_active=True)
+        if not (urlsplit(link.url).path.rstrip("/") + "/").startswith(retired_paths)
+    ]
     return {
         "footer_categories": Category.objects.filter(parent__isnull=True).order_by("name")[:8],
         "footer_topics": SummaryTopic.objects.all()[:8],
-        "main_nav_links": StoreNavLink.objects.filter(is_active=True),
+        "main_nav_links": nav_links,
         "main_nav_pages": StorePage.objects.filter(is_published=True, show_in_nav=True),
         "store_settings": settings_obj,
         "sms_login_enabled": configured(settings.IPPANEL_LOGIN_PATTERN),

@@ -8,7 +8,7 @@ PRODUCTS = [
         "translator": "پدیده الماسی", "isbn": "978-6220113546",
         "pages": 166, "publication_year": 1405, "publication_year_gregorian": 2015,
         "format_size": "رقعی", "cover_type": "شومیز", "edition_number": 3,
-        "price": 540000, "sale_price": 375300, "diamonds_reward": 375,
+        "price": 540000, "sale_price": 375300,
         "cover_url": "https://kababoketab.ir/wp-content/uploads/2026/10/36df8182a4f0497eb6a0daef3d196b6f.jpg",
         "is_featured": True,
     },
