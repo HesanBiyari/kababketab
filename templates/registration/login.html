@@ -1,1 +1,17 @@
-{% extends 'store/base.html' %}{% block title %}ورود | کباب و کتاب{% endblock %}{% block content %}<div class="authbox"><h1>ورود به حساب</h1><form method="post" class="formbox">{% csrf_token %}{{ form.as_p }}<input type="hidden" name="next" value="{{ next }}"><button class="btn full">ورود</button></form><p>حساب ندارید؟ <a href="{% url 'register' %}">ثبت‌نام رایگان</a></p></div>{% endblock %}
+{% extends 'store/base.html' %}
+{% block title %}ورود | کباب و کتاب{% endblock %}
+{% block content %}
+<div class="authbox">
+  <h1>ورود به حساب</h1>
+  <form method="post" class="formbox">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="btn full">ورود</button>
+  </form>
+  {% if sms_login_enabled %}
+    <p><a href="{% url 'mobile_login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">ورود با کد پیامکی</a></p>
+  {% endif %}
+  <p>حساب ندارید؟ <a href="{% url 'register' %}">ثبت‌نام رایگان</a></p>
+</div>
+{% endblock %}

@@ -351,6 +351,20 @@ class Order(models.Model):
     def remaining_payment(self): return max(0, self.total - self.wallet_amount)
     def __str__(self): return self.tracking_code
 
+class VerifiedMobile(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    phone = models.CharField(max_length=13, unique=True)
+
+
+class MobileChallenge(models.Model):
+    phone = models.CharField(max_length=13, primary_key=True)
+    nonce = models.CharField(max_length=48)
+    digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    resend_after = models.DateTimeField()
+    attempts_left = models.PositiveSmallIntegerField()
+
+
 class SepPayment(models.Model):
     order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="sep_payments")
     reservation = models.CharField(max_length=32, unique=True)

@@ -20,6 +20,7 @@ from datetime import timedelta
 from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Coupon, CouponRedemption, KebabAccount, KebabLedger, Membership, MembershipPlan, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction, WheelPrize
 from .wallet_services import process_wallet_transaction, settle_order_discounts
 from .models import SepPayment
+from .sms import notify_order_status
 
 
 @admin.register(SepPayment)
@@ -234,6 +235,7 @@ class OrderAdmin(admin.ModelAdmin):
             for order in orders:
                 order.status = status
                 order.save(update_fields=["status"])
+                notify_order_status(order)
                 self.log_change(request, order, f"تغییر گروهی وضعیت به {order.get_status_display()}")
         self.message_user(request, f"وضعیت {len(orders)} سفارش واجد شرایط تغییر کرد.")
 
@@ -255,6 +257,7 @@ class OrderAdmin(admin.ModelAdmin):
             super().save_model(request, obj, form, change)
             if previous != obj.status:
                 settle_order_discounts(obj, obj.status, request.user)
+                notify_order_status(obj)
 
 class OrderItemInline(admin.TabularInline):
     model = OrderItem

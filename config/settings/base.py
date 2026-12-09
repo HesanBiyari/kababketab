@@ -21,6 +21,12 @@ if not SECRET_KEY:
 SECRET_KEY_FALLBACKS = [value.strip() for value in os.environ.get("DJANGO_SECRET_KEY_FALLBACKS", "").split(",") if value.strip()]
 DEBUG = False
 SEP_TERMINAL_ID = os.environ.get("SEP_TERMINAL_ID", "").strip()
+IPPANEL_ENABLED = env_bool("IPPANEL_ENABLED", False)
+IPPANEL_API_KEY = os.environ.get("IPPANEL_API_KEY", "").strip()
+IPPANEL_SENDER = os.environ.get("IPPANEL_SENDER", "").strip()
+IPPANEL_LOGIN_PATTERN = os.environ.get("IPPANEL_LOGIN_PATTERN", "").strip()
+IPPANEL_ORDER_PATTERN = os.environ.get("IPPANEL_ORDER_PATTERN", "").strip()
+IPPANEL_SHIPPED_PATTERN = os.environ.get("IPPANEL_SHIPPED_PATTERN", "").strip()
 SEP_PUBLIC_ORIGIN = os.environ.get("SEP_PUBLIC_ORIGIN", "").strip().rstrip("/")
 ALLOWED_HOSTS = [host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if host.strip()]
 CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if origin.strip()]
@@ -96,6 +102,7 @@ CSRF_COOKIE_HTTPONLY = True
 CSRF_COOKIE_SAMESITE = "Lax"
 RATELIMIT_RULES = {
     "/accounts/login/": (15, 300),
+    "/accounts/sms/": (20, 300),
     "/accounts/register/": (10, 3600),
     "/kebab/wheel/": (6, 300),
     "/orders/track/": (40, 300),

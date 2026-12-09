@@ -1,0 +1,128 @@
+import re
+import secrets
+from datetime import timedelta
+
+from django.conf import settings
+from django.contrib.auth import get_user_model, login
+from django.db import IntegrityError, transaction
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
+
+from .models import MobileChallenge, VerifiedMobile
+from .sms import SMSDeliveryError, configured, iranian_mobile, send_pattern
+from .utils import normalize_phone
+
+
+SESSION_KEY = "store_mobile_challenge"
+INVALID_CODE = "کد معتبر نیست یا منقضی شده است. در صورت نیاز کد تازه بگیرید."
+
+
+def _digest(nonce, code):
+    return salted_hmac("store.mobile-login", nonce + code, algorithm="sha256").hexdigest()
+
+
+def _issue(request, phone, owner, binding):
+    now = timezone.now()
+    nonce = secrets.token_hex(24)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    with transaction.atomic():
+        challenge, _ = MobileChallenge.objects.select_for_update().get_or_create(
+            phone=phone,
+            defaults={"nonce": "", "digest": "", "expires_at": now, "resend_after": now, "attempts_left": 0},
+        )
+        if challenge.resend_after > now:
+            return
+        challenge.nonce = nonce
+        challenge.digest = _digest(nonce, code)
+        challenge.expires_at = now + timedelta(minutes=5)
+        challenge.resend_after = now + timedelta(minutes=1)
+        challenge.attempts_left = 5
+        challenge.save(update_fields=["nonce", "digest", "expires_at", "resend_after", "attempts_left"])
+
+    try:
+        send_pattern(settings.IPPANEL_LOGIN_PATTERN, phone, {"code": code})
+    except SMSDeliveryError:
+        MobileChallenge.objects.filter(phone=phone, digest=challenge.digest).update(attempts_left=0)
+        return "ارسال پیامک فعلاً ممکن نیست. کمی بعد دوباره تلاش کنید."
+    request.session[SESSION_KEY] = {"phone": phone, "nonce": nonce, "owner": owner, "binding": binding}
+
+
+def _verify(request, binding):
+    state = request.session.get(SESSION_KEY)
+    code = normalize_phone(request.POST.get("code", ""))
+    if not state or state["binding"] != binding or not re.fullmatch(r"[0-9]{6}", code):
+        return None
+    with transaction.atomic():
+        challenge = MobileChallenge.objects.select_for_update().filter(phone=state["phone"]).first()
+        if not challenge or challenge.nonce != state["nonce"] or not challenge.attempts_left or challenge.expires_at <= timezone.now():
+            return None
+        if not constant_time_compare(challenge.digest, _digest(state["nonce"], code)):
+            challenge.attempts_left -= 1
+            challenge.save(update_fields=["attempts_left"])
+            return None
+        challenge.attempts_left = 0
+        challenge.save(update_fields=["attempts_left"])
+        request.session.pop(SESSION_KEY, None)
+        if binding:
+            if request.user.pk != state["owner"]:
+                return None
+            try:
+                with transaction.atomic():
+                    VerifiedMobile.objects.update_or_create(user=request.user, defaults={"phone": state["phone"]})
+            except IntegrityError:
+                return None
+            return request.user
+        return get_user_model().objects.filter(
+            pk=state["owner"], verifiedmobile__phone=state["phone"], is_active=True,
+            is_staff=False, is_superuser=False,
+        ).first()
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def mobile_login(request):
+    binding = request.user.is_authenticated
+    available = configured(settings.IPPANEL_LOGIN_PATTERN) and not (
+        binding and (request.user.is_staff or request.user.is_superuser)
+    )
+    next_url = request.POST.get("next") or request.GET.get("next", "")
+    submitted = False
+    error = None
+    if available and request.method == "POST":
+        if request.POST.get("action") == "verify":
+            submitted = True
+            user = _verify(request, binding)
+            if user:
+                if binding:
+                    return redirect("account")
+                login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+                if url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
+                    return redirect(next_url)
+                return redirect("home")
+            error = INVALID_CODE
+        else:
+            phone = iranian_mobile(request.POST.get("phone"))
+            if not phone:
+                error = "شماره موبایل ایران را وارد کنید."
+            elif binding and not request.user.check_password(request.POST.get("password", "")):
+                error = "رمز فعلی حساب درست نیست."
+            else:
+                submitted = True
+                if binding:
+                    if VerifiedMobile.objects.filter(phone=phone).exclude(user=request.user).exists():
+                        error = "این شماره قبلاً برای حساب دیگری تأیید شده است."
+                    else:
+                        error = _issue(request, phone, request.user.pk, binding=True)
+                else:
+                    owner = VerifiedMobile.objects.filter(
+                        phone=phone, user__is_active=True, user__is_staff=False, user__is_superuser=False,
+                    ).values_list("user_id", flat=True).first()
+                    if owner:
+                        _issue(request, phone, owner, binding=False)
+    return render(request, "registration/mobile_login.html", {
+        "available": available, "binding": binding, "submitted": submitted, "error": error, "next": next_url,
+    })

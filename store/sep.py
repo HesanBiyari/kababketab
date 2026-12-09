@@ -16,6 +16,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from .models import Order, SepPayment
+from .sms import notify_order_status
 from .wallet_services import settle_order_discounts
 
 
@@ -144,6 +145,7 @@ def verify(payment_id):
         order.status = "paid"
         order.save(update_fields=["status"])
         settle_order_discounts(order, "paid")
+        notify_order_status(order)
     else:
         # A duplicate verification or inconsistent reply needs reconciliation.
         payment.state = "review"

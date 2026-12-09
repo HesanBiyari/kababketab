@@ -1,4 +1,7 @@
+from django.conf import settings
+
 from .models import Book, Category, StoreNavLink, StorePage, StoreSetting, SummaryTopic
+from .sms import configured
 
 
 def cart_summary(request):
@@ -20,4 +23,5 @@ def site_context(request):
         "main_nav_links": StoreNavLink.objects.filter(is_active=True),
         "main_nav_pages": StorePage.objects.filter(is_published=True, show_in_nav=True),
         "store_settings": settings_obj,
+        "sms_login_enabled": configured(settings.IPPANEL_LOGIN_PATTERN),
     }

@@ -13,6 +13,7 @@ from django.views.decorators.http import require_POST
 from .forms import CheckoutExtrasForm, CheckoutForm, RegisterForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Article, Book, BookShelf, BookShelfItem, Category, Coupon, CouponRedemption, KebabAccount, KebabLedger, Membership, MembershipPlan, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, WheelPrize, current_book_price_expression
 from .utils import normalize_phone
+from .sms import notify_order_status
 from .wallet_services import award_kebab_for_order
 import secrets
 import random
@@ -374,6 +375,7 @@ def checkout(request):
                 book = line["book"]
                 book.stock = max(0, book.stock - line["quantity"])
             Book.objects.bulk_update([line["book"] for line in locked_lines], ["stock"], batch_size=100)
+            notify_order_status(order)
 
         request.session["cart"] = {}
         request.session["last_order_id"] = order.id
