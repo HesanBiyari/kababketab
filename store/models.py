@@ -363,6 +363,7 @@ class MobileChallenge(models.Model):
     expires_at = models.DateTimeField()
     resend_after = models.DateTimeField()
     attempts_left = models.PositiveSmallIntegerField()
+    send_attempts = models.JSONField(default=list, blank=True)
 
 
 class SepPayment(models.Model):

@@ -5,12 +5,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib import messages
-from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from .forms import CheckoutExtrasForm, CheckoutForm, RegisterForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
+from .forms import CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Article, Book, BookShelf, BookShelfItem, Category, Coupon, CouponRedemption, KebabAccount, KebabLedger, Membership, MembershipPlan, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, WheelPrize, current_book_price_expression
 from .utils import normalize_phone
 from .sms import notify_order_status
@@ -490,17 +489,6 @@ def account(request):
     memberships=Membership.objects.filter(user=request.user).select_related("plan").order_by("-expires_at")
     wallet, _ = WalletAccount.objects.get_or_create(user=request.user)
     return render(request,"store/account.html",{"orders":orders,"memberships":memberships,"wallet":wallet,"now":timezone.now()})
-def register(request):
-    form=RegisterForm(request.POST or None)
-    if request.method=="POST" and form.is_valid():
-        user=form.save(); login(request,user); messages.success(request,"حساب شما ساخته شد.")
-        next_url = request.POST.get("next") or request.GET.get("next", "")
-        if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
-            return redirect(next_url)
-        return redirect("home")
-    return render(request,"registration/register.html",{"form":form,"next":request.GET.get("next", "")})
-
-
 def _kebab_context(request):
     settings_obj = StoreSetting.load()
     account = None

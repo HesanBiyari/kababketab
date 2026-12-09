@@ -1,5 +1,6 @@
 """تست‌های فروشگاه کباب و کتاب — هر بخش پس از تغییر باید سبز بماند."""
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, Client
@@ -233,9 +234,18 @@ class KebabWheelTests(SetupMixin, TestCase):
 
 class AuthTests(SetupMixin, TestCase):
     def test_register_login(self):
-        r = self.client.post(reverse("register"), {"username": "newuser", "password1": "Strong-Pass-99", "password2": "Strong-Pass-99"})
+        with patch("store.mobile_login.configured", return_value=True), patch("store.mobile_login.send_pattern") as send:
+            self.client.post(reverse("register"), {
+                "phone": "09123456789", "username": "newuser",
+                "password1": "Strong-Pass-99", "password2": "Strong-Pass-99",
+            })
+            self.assertFalse(User.objects.filter(username="newuser").exists())
+            code = send.call_args.args[2]["code"]
+            r = self.client.post(reverse("register"), {"action": "verify", "code": code})
         self.assertRedirects(r, reverse("home"))
-        self.assertTrue(User.objects.filter(username="newuser").exists())
+        user = User.objects.get(username="newuser")
+        self.assertEqual(user.verifiedmobile.phone, "+989123456789")
+        self.assertTrue(user.check_password("Strong-Pass-99"))
 
     def test_review_requires_login_and_upsert(self):
         r = self.client.post(self.book.get_absolute_url(), {"rating": 5, "body": "عالی بود"})

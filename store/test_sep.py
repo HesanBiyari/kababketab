@@ -36,10 +36,14 @@ class SepTests(TestCase):
             self.assertRedirects(response, reverse("register") + "?next=%2Forders%2Fconfirmation%2F")
             api.assert_not_called()
         self.assertFalse(SepPayment.objects.exists())
-        response = self.client.post(response.url, {
-            "username": "new-payer", "password1": "Strong-Pass-99", "password2": "Strong-Pass-99",
-            "next": reverse("order_confirmation"),
-        })
+        with patch("store.mobile_login.configured", return_value=True), patch("store.mobile_login.send_pattern") as send:
+            self.client.post(response.url, {
+                "phone": "09123456789", "username": "new-payer",
+                "password1": "Strong-Pass-99", "password2": "Strong-Pass-99",
+            })
+            response = self.client.post(response.url, {
+                "action": "verify", "code": send.call_args.args[2]["code"], "next": reverse("order_confirmation"),
+            })
         self.assertRedirects(response, reverse("order_confirmation"))
         self.assertEqual(self.client.session["last_order_id"], self.order.pk)
 

@@ -1,1 +1,34 @@
-{% extends 'store/base.html' %}{% block title %}ثبت‌نام | کباب و کتاب{% endblock %}{% block content %}<div class="authbox"><h1>ساخت حساب رایگان</h1><form method="post" class="formbox">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}">{{ form.as_p }}<button class="btn full">ثبت‌نام</button></form><p>قبلاً عضو شده‌اید؟ <a href="{% url 'login' %}?next={{ next|urlencode }}">ورود</a></p></div>{% endblock %}
+{% extends 'store/base.html' %}
+{% block title %}ثبت‌نام | کباب و کتاب{% endblock %}
+{% block content %}
+<div class="authbox">
+  <h1>ساخت حساب رایگان</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if not available %}
+    <p>ثبت‌نام پیامکی فعلاً در دسترس نیست. لطفاً بعداً دوباره تلاش کنید.</p>
+  {% elif pending_phone %}
+    <p>کد ارسال‌شده به <b dir="ltr">{{ pending_phone }}</b> را وارد کنید.</p>
+    <form method="post" class="formbox">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <label for="register-code">کد تأیید</label>
+      <input id="register-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+      <button class="btn full" name="action" value="verify">تأیید شماره و ساخت حساب</button>
+    </form>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <button name="action" value="resend">ارسال دوبارهٔ کد</button>
+      <button name="action" value="restart">تغییر شماره موبایل</button>
+    </form>
+  {% else %}
+    <form method="post" class="formbox">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      {{ form.as_p }}
+      <button class="btn full">دریافت کد تأیید</button>
+    </form>
+  {% endif %}
+  <p>قبلاً عضو شده‌اید؟ <a href="{% url 'login' %}?next={{ next|urlencode }}">ورود</a></p>
+</div>
+{% endblock %}

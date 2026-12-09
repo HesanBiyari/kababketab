@@ -1,9 +1,11 @@
 from types import SimpleNamespace
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from .models import MobileChallenge, Order, VerifiedMobile
 from .sms import notify_order_status
@@ -18,6 +20,25 @@ from .sms import notify_order_status
     IPPANEL_SHIPPED_PATTERN="shipped",
 )
 class SMSTests(TestCase):
+    def test_registration_sms_limits_are_shared_across_sessions(self):
+        route = reverse("register")
+        data = {"phone": "09123456789", "username": "customer", "password1": "Long-Test-Pass99",
+                "password2": "Long-Test-Pass99"}
+        with patch("store.mobile_login.send_pattern") as send:
+            missing_phone = self.client.post(route, {**data, "phone": ""})
+            self.assertIn("phone", missing_phone.context["form"].errors)
+            send.assert_not_called()
+            self.client.post(route, data)
+            response = Client().post(route, {**data, "phone": "+989123456789"})
+            self.assertContains(response, "دو دقیقه")
+            now = timezone.now()
+            MobileChallenge.objects.update(resend_after=now, send_attempts=[
+                (now - timedelta(minutes=3 * i)).timestamp() for i in range(1, 11)
+            ])
+            response = Client().post(route, data)
+            self.assertContains(response, "سقف ۱۰ درخواست")
+            send.assert_called_once()
+
     def test_mobile_binding_then_one_time_login_in_requesting_session(self):
         user = get_user_model().objects.create_user(username="customer", password="old-password")
         route = reverse("mobile_login")

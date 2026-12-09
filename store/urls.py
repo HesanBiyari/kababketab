@@ -1,7 +1,7 @@
 from django.urls import path
 from django.contrib.auth import views as auth_views
 from . import sep, views
-from .mobile_login import mobile_login
+from .mobile_login import mobile_login, register
 urlpatterns = [
  path("accounts/sms/", mobile_login, name="mobile_login"),
  path("payment/sep/start/", sep.start, name="sep_start"),
@@ -14,7 +14,7 @@ urlpatterns = [
  path("kebab/",views.kebab,name="kebab"), path("kebab/wheel/",views.wheel_spin,name="wheel_spin"),
  path("pledge/",views.pledge,name="pledge"), path("bank-accounts/",views.bank_accounts,name="bank_accounts"),
  path("shipping/",views.shipping_info,name="shipping_info"), path("returns/",views.return_policy,name="return_policy"), path("returns/request/",views.return_request,name="return_request"), path("contact/",views.contact,name="contact"),
- path("wallet/",views.wallet_view,name="wallet"), path("accounts/me/",views.account,name="account"), path("my-account/",views.account,name="my_account"), path("my-account/orders/",views.account,name="my_orders"), path("my-account/tickets/",views.ticket_list,name="my_tickets"), path("my-account/diamond/",views.account,name="my_diamond"), path("accounts/register/",views.register,name="register"), path("accounts/login/",auth_views.LoginView.as_view(template_name="registration/login.html"),name="login"), path("accounts/logout/",auth_views.LogoutView.as_view(),name="logout"),
+ path("wallet/",views.wallet_view,name="wallet"), path("accounts/me/",views.account,name="account"), path("my-account/",views.account,name="my_account"), path("my-account/orders/",views.account,name="my_orders"), path("my-account/tickets/",views.ticket_list,name="my_tickets"), path("my-account/diamond/",views.account,name="my_diamond"), path("accounts/register/",register,name="register"), path("accounts/login/",auth_views.LoginView.as_view(template_name="registration/login.html"),name="login"), path("accounts/logout/",auth_views.LogoutView.as_view(),name="logout"),
 ]
 
 
