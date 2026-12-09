@@ -13,6 +13,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from .middleware import reserve_quota
 from .models import MobileChallenge, VerifiedMobile
 from .forms import RegisterForm
 from .sms import SMSDeliveryError, configured, iranian_mobile, send_pattern
@@ -42,6 +43,12 @@ def _issue(request, phone, owner, binding):
         recent = [sent for sent in challenge.send_attempts if sent > cutoff]
         if len(recent) >= 10:
             return "سقف ۱۰ درخواست پیامک در ۲۴ ساعت برای این شماره پر شده است."
+        state = request.session.get(SESSION_KEY, {})
+        if challenge.attempts_left and challenge.expires_at > now and state.get("nonce") != challenge.nonce:
+            return "برای دریافت کد تازه حداقل دو دقیقه صبر کنید."
+        allowed, _ = reserve_quota("otp", "global", settings.OTP_GLOBAL_HOURLY_LIMIT, 3600)
+        if not allowed:
+            return "ارسال پیامک فعلاً ممکن نیست. کمی بعد دوباره تلاش کنید."
         challenge.nonce = nonce
         challenge.digest = _digest(nonce, code)
         challenge.expires_at = now + timedelta(minutes=5)
@@ -166,12 +173,11 @@ def mobile_login(request):
             submitted = True
             user = _verify(request, binding)
             if user:
-                if binding:
-                    return redirect("account")
-                login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+                if not binding:
+                    login(request, user, backend="django.contrib.auth.backends.ModelBackend")
                 if url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
                     return redirect(next_url)
-                return redirect("home")
+                return redirect("account" if binding else "home")
             error = INVALID_CODE
         else:
             phone = iranian_mobile(request.POST.get("phone"))

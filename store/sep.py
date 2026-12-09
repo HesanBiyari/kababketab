@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -22,6 +23,9 @@ from .wallet_services import settle_order_discounts
 
 GATEWAY = "https://sep.shaparak.ir/OnlinePG/OnlinePG"
 VERIFY = "https://sep.shaparak.ir/verifyTxnRandomSessionkey/ipg/VerifyTransaction"
+RESERVATION_AGE = timedelta(minutes=60)
+PAYMENT_GRACE = timedelta(minutes=55)
+VERIFY_LEASE = timedelta(minutes=2)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -77,6 +81,8 @@ def start(request):
             )
         ):
             return result_page(request, "waiting")
+        if order.checkout_key and order.created_at <= timezone.now() - RESERVATION_AGE:
+            return result_page(request, "failed")
         payment = SepPayment.objects.create(
             order=order, reservation=secrets.token_hex(16),
             terminal=int(settings.SEP_TERMINAL_ID), amount=order.remaining_payment * 10,
@@ -114,19 +120,31 @@ def result_page(request, state, rrn="", order_code=""):
     return render(request, "store/sep_result.html", {"state": state, "rrn": rrn, "order_code": order_code})
 
 
-@transaction.atomic
 def verify(payment_id):
-    payment = SepPayment.objects.select_for_update().get(pk=payment_id)
-    if payment.state != "verifying":
+    started = timezone.now()
+    claimed = SepPayment.objects.filter(pk=payment_id, state="verifying").filter(
+        Q(verification_started_at__isnull=True) | Q(verification_started_at__lt=started - VERIFY_LEASE)
+    ).update(verification_started_at=started)
+    payment = SepPayment.objects.get(pk=payment_id)
+    if not claimed:
         return payment
-    order = Order.objects.select_for_update().get(pk=payment.order_id)
     try:
         reply = post_json(VERIFY, {
             "RefNum": payment.reference, "TerminalNumber": payment.terminal,
             "TxnRandomSessionKey": session_key(payment),
         })
     except (OSError, ValueError):
+        SepPayment.objects.filter(pk=payment.pk, verification_started_at=started).update(verification_started_at=None)
         return payment
+    return finish_verification(payment_id, started, reply)
+
+
+@transaction.atomic
+def finish_verification(payment_id, started, reply):
+    payment = SepPayment.objects.select_for_update().get(pk=payment_id)
+    if payment.state != "verifying" or payment.verification_started_at != started:
+        return payment
+    order = Order.objects.select_for_update().get(pk=payment.order_id)
     details = reply.get("TransactionDetail")
     if (
         reply.get("Success") is True
@@ -176,7 +194,8 @@ def callback(request, key):
                 ):
                     return result_page(request, "failed")
                 payment.reference = ref
-                payment.state = "verifying"
+                order = Order.objects.select_for_update().get(pk=payment.order_id)
+                payment.state = "verifying" if order.status == "pending" and not order.stock_released else "review"
                 payment.save(update_fields=["reference", "state"])
             elif not payment.reference or payment.reference != ref:
                 return result_page(request, "failed")

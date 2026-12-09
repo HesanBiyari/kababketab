@@ -306,6 +306,8 @@ class CouponRedemption(models.Model):
     def __str__(self): return f"{self.coupon.code} — {self.order.tracking_code}"
 
 class Order(models.Model):
+    checkout_key = models.CharField(max_length=64, null=True, blank=True, unique=True, editable=False)
+
     STATUS = [
         ("pending", "در انتظار پرداخت"),
         ("in_review", "در انتظار بررسی"),
@@ -351,6 +353,12 @@ class Order(models.Model):
     def remaining_payment(self): return max(0, self.total - self.wallet_amount)
     def __str__(self): return self.tracking_code
 
+class RequestQuota(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    count = models.PositiveIntegerField(default=0)
+    expires_at = models.DateTimeField(db_index=True)
+
+
 class VerifiedMobile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     phone = models.CharField(max_length=13, unique=True)
@@ -372,6 +380,7 @@ class SepPayment(models.Model):
     terminal = models.PositiveBigIntegerField()
     amount = models.PositiveBigIntegerField(help_text="IRR")
     token = models.CharField(max_length=128, blank=True)
+    verification_started_at = models.DateTimeField(null=True, blank=True)
     reference = models.CharField(max_length=50, unique=True, null=True, blank=True)
     rrn = models.CharField(max_length=32, blank=True)
     state = models.CharField(max_length=16, default="starting", db_index=True)

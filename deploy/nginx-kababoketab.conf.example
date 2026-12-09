@@ -1,3 +1,5 @@
+limit_req_zone $binary_remote_addr zone=store_requests:10m rate=10r/s;
+
 upstream kababoketab_app {
     server unix:/run/kababoketab/gunicorn.sock;
 }
@@ -32,10 +34,12 @@ server {
     }
 
     location / {
+        limit_req zone=store_requests burst=30 nodelay;
+        limit_req_status 429;
         proxy_pass http://kababoketab_app;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
     }
 }

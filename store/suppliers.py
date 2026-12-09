@@ -24,10 +24,53 @@ USER_AGENT = "Mozilla/5.0 (compatible; KababBookSupplierSync/2.0; +kababoketab.i
 FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 
+MAX_FEED_BYTES = 15 * 1024 * 1024
+OFFICIAL_HOSTS = frozenset({"qoqnoosp.com", "www.qoqnoosp.com", "gbook.ir", "server.cheshmehdis.com"})
+
+
+class NoFeedRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def read_remote(url, allowed_hosts, headers, timeout):
+    target = urlparse(url)
+    if (target.scheme != "https" or target.hostname not in allowed_hosts
+            or target.username or target.password or target.port not in (None, 443)):
+        raise ValueError("نشانی فید در فهرست مقصدهای مجاز نیست")
+    request = urllib.request.Request(url, headers=headers)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoFeedRedirect())
+    with opener.open(request, timeout=timeout) as response:
+        body = response.read(MAX_FEED_BYTES + 1)
+        if len(body) > MAX_FEED_BYTES:
+            raise ValueError("حجم فید از حد ۱۵ مگابایت بیشتر است")
+        return body, response.headers.get_content_charset() or "utf-8-sig"
+
+
 def http_get(url, timeout=30, accept="*/*"):
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read()
+    return read_remote(url, OFFICIAL_HOSTS, {"User-Agent": USER_AGENT, "Accept": accept}, timeout)[0]
+
+
+def download_feed(source):
+    import os
+    from django.conf import settings
+
+    host = urlparse(source.feed_url).hostname
+    if source.format == "qoqnoosp_xlsx":
+        allowed_hosts = {"qoqnoosp.com", "www.qoqnoosp.com"}
+    else:
+        allowed_hosts = settings.SUPPLIER_FEED_HOSTS
+    headers = {"User-Agent": USER_AGENT}
+    if source.token_env_var:
+        token_name = settings.SUPPLIER_FEED_TOKENS.get(host)
+        if (not token_name or token_name != source.token_env_var
+                or not re.fullmatch(r"SUPPLIER_FEED_TOKEN_[A-Z0-9_]+", token_name)):
+            raise ValueError("توکن برای این دامنه مجاز نیست")
+        token = os.environ.get(token_name)
+        if not token:
+            raise ValueError("توکن فید تنظیم نشده است")
+        headers["Authorization"] = f"Bearer {token}"
+    return read_remote(source.feed_url, allowed_hosts, headers, 25)
 
 
 def rial_to_toman(amount):

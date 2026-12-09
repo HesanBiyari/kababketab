@@ -1,3 +1,4 @@
+from django.db.models import F
 from django.db import transaction
 from django.utils import timezone
 
@@ -113,10 +114,8 @@ def restock_order_items(order):
     from .models import Book, OrderItem
 
     items = list(OrderItem.objects.filter(order=locked, book__isnull=False).select_related("book"))
-    for item in items:
-        item.book.stock += item.quantity
-    if items:
-        Book.objects.bulk_update([item.book for item in items], ["stock"], batch_size=100)
+    for item in sorted(items, key=lambda item: item.book_id):
+        Book.objects.filter(pk=item.book_id).update(stock=F("stock") + item.quantity)
     locked.stock_released = True
     locked.save(update_fields=["stock_released"])
     return True

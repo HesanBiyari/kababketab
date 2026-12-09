@@ -1,22 +1,27 @@
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Avg, F, Prefetch, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods, require_POST
 from .forms import CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
-from .models import Article, Book, BookShelf, BookShelfItem, Category, Coupon, CouponRedemption, KebabAccount, KebabLedger, Membership, MembershipPlan, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, WheelPrize, current_book_price_expression
+from .models import Article, Book, BookShelf, BookShelfItem, Category, Coupon, CouponRedemption, KebabAccount, KebabLedger, Membership, MembershipPlan, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, WheelPrize, current_book_price_expression
 from .utils import normalize_phone
 from .sms import notify_order_status
 from .wallet_services import award_kebab_for_order
 import secrets
 import random
 from datetime import timedelta
+
+MAX_CART_LINES = 40
+MAX_LINE_QUANTITY = 20
 
 SORT_OPTIONS = {
     "newest": ("-created_at", "-pk"),
@@ -64,7 +69,7 @@ def _filter_number(value, max_digits=18):
 
 def book_list(request):
     books = Book.objects.select_related("author", "publisher").all()
-    query = request.GET.get("q", "").strip(); category = request.GET.get("category", ""); publisher = request.GET.get("publisher", "")
+    query = request.GET.get("q", "").strip()[:100]; category = request.GET.get("category", ""); publisher = request.GET.get("publisher", "")
     if query: books = books.filter(Q(title__icontains=query) | Q(author__name__icontains=query) | Q(translator__icontains=query) | Q(publisher__name__icontains=query) | Q(isbn__icontains=query))
     selected_obj = None
     if category:
@@ -143,7 +148,7 @@ def _cart_lines(request):
     if not isinstance(cart, dict):
         cart = {}
         request.session["cart_notice"] = "سبد خرید نامعتبر بود و پاک شد."
-    ids = [int(key) for key in cart if str(key).isdigit()]
+    ids = [int(key) for key in list(cart)[:MAX_CART_LINES] if str(key).isdigit()]
     books = {book.pk: book for book in Book.objects.filter(pk__in=ids)}
     lines, total, clean_cart = [], 0, {}
     changed = False
@@ -160,7 +165,7 @@ def _cart_lines(request):
         if book.stock < 1:
             changed = True
             continue
-        quantity = min(max(1, requested), book.stock)
+        quantity = min(max(1, requested), book.stock, MAX_LINE_QUANTITY)
         if str(quantity) != str(amount):
             changed = True
         clean_cart[str(book.pk)] = quantity
@@ -169,7 +174,7 @@ def _cart_lines(request):
         total += line_total
     if clean_cart != cart:
         changed = True
-    request.session["cart"] = clean_cart
+        request.session["cart"] = clean_cart
     if changed and "cart_notice" not in request.session:
         request.session["cart_notice"] = "تعداد سبد با موجودی فعلی هماهنگ شد؛ کتاب ناموجود از سبد کنار گذاشته شد."
     return lines, total
@@ -195,6 +200,9 @@ def cart_add(request, book_id):
     cart = request.session.get("cart", {})
     if not isinstance(cart, dict):
         cart = {}
+    if str(book_id) not in cart and len(cart) >= MAX_CART_LINES:
+        messages.warning(request, "سبد خرید به سقف تعداد اقلام رسیده است.")
+        return redirect("cart")
     if book.stock < 1:
         messages.error(request, "این کتاب فعلاً موجود نیست.")
     else:
@@ -203,13 +211,13 @@ def cart_add(request, book_id):
             existing = max(0, int(cart.get(str(book.pk), 0)))
         except (TypeError, ValueError):
             requested, existing = 1, 0
-        cart[str(book.pk)] = min(existing + requested, book.stock)
+        cart[str(book.pk)] = min(existing + requested, book.stock, MAX_LINE_QUANTITY)
         request.session["cart"] = cart
         messages.success(request, "کتاب به سبد خرید اضافه شد.")
     next_url = request.POST.get("next", "")
     if not request.user.is_authenticated:
         return redirect(f"{reverse('register')}?next=/cart/")
-    if next_url.startswith("/") and not next_url.startswith("//"):
+    if next_url.startswith("/") and url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
         return redirect(next_url)
     return redirect("cart")
 
@@ -223,12 +231,15 @@ def cart_update(request, book_id):
         quantity = int(request.POST.get("quantity", 1))
     except (TypeError, ValueError):
         quantity = 1
+    if quantity > 0 and str(book_id) not in cart and len(cart) >= MAX_CART_LINES:
+        messages.warning(request, "سبد خرید به سقف تعداد اقلام رسیده است.")
+        return redirect("cart")
     if quantity < 1 or book.stock < 1:
         cart.pop(str(book_id), None)
         if book.stock < 1 and quantity > 0:
             messages.warning(request, "این کتاب ناموجود شده و از سبد خرید حذف شد.")
     else:
-        cart[str(book_id)] = min(quantity, book.stock)
+        cart[str(book_id)] = min(quantity, book.stock, MAX_LINE_QUANTITY)
         if quantity > book.stock:
             messages.warning(request, f"تعداد «{book.title}» با موجودی فعلی به {book.stock} کاهش یافت.")
     request.session["cart"] = cart
@@ -242,7 +253,19 @@ def cart_remove(request, book_id):
     request.session["cart"] = cart
     return redirect("cart")
 
+@never_cache
+@require_http_methods(["GET", "POST"])
+@login_required(login_url="register")
 def checkout(request):
+    mobile = VerifiedMobile.objects.filter(user=request.user).first()
+    if not mobile:
+        return redirect(f"{reverse('mobile_login')}?next={reverse('checkout')}")
+    checkout_key = request.POST.get("checkout_key", "")
+    if request.method == "POST" and len(checkout_key) == 64:
+        existing_id = Order.objects.filter(user=request.user, checkout_key=checkout_key).values_list("pk", flat=True).first()
+        if existing_id:
+            request.session["last_order_id"] = existing_id
+            return redirect("order_confirmation")
     lines, subtotal = _cart_lines(request)
     notice = request.session.pop("cart_notice", None)
     if notice:
@@ -251,29 +274,45 @@ def checkout(request):
         messages.info(request, "سبد خرید شما خالی است.")
         return redirect("book_list")
     store_settings = StoreSetting.load()
+    if not request.session.get("checkout_key"):
+        request.session["checkout_key"] = secrets.token_hex(32)
     initial = {
+        "phone": "0" + mobile.phone[-10:],
         "customer_name": request.user.get_full_name() if request.user.is_authenticated else "",
         "email": request.user.email if request.user.is_authenticated else "",
     }
     form = CheckoutForm(request.POST or None, initial=initial)
+    form.fields["phone"].disabled = True
     extras_form = CheckoutExtrasForm(request.POST or None, initial={"use_wallet": request.user.is_authenticated})
     wallet = WalletAccount.objects.filter(user=request.user).first() if request.user.is_authenticated else None
 
     def render_checkout(discount=0):
         return render(request, "store/checkout.html", {
             "form": form, "extras_form": extras_form, "lines": lines, "subtotal": subtotal,
+            "checkout_key": request.session["checkout_key"],
             "wallet_balance": wallet.balance if wallet else 0, "coupon_discount": discount,
         })
 
     if notice and request.method == "POST":
         form.add_error(None, "موجودی سبد به‌روز شد؛ لطفاً تعداد و مبلغ جدید را بررسی و دوباره ثبت سفارش را بزنید.")
         return render_checkout()
+    if request.method == "POST" and checkout_key != request.session["checkout_key"]:
+        form.add_error(None, "این فرم منقضی شده است. لطفاً سفارش را دوباره بررسی کنید.")
+        return render_checkout()
     if request.method == "POST" and form.is_valid() and extras_form.is_valid():
         discount = 0
         with transaction.atomic():
+            get_user_model().objects.select_for_update().get(pk=request.user.pk)
+            existing_id = Order.objects.filter(user=request.user, checkout_key=checkout_key).values_list("pk", flat=True).first()
+            if existing_id:
+                request.session["last_order_id"] = existing_id
+                return redirect("order_confirmation")
+            if Order.objects.filter(user=request.user, status="pending", checkout_key__isnull=False).count() >= 3:
+                form.add_error(None, "حداکثر سه سفارش پرداخت‌نشده می‌توانید داشته باشید.")
+                return render_checkout()
             cart = request.session.get("cart", {})
             cart_ids = [int(key) for key in cart if str(key).isdigit()]
-            locked_books = {book.pk: book for book in Book.objects.select_for_update().filter(pk__in=cart_ids)}
+            locked_books = {book.pk: book for book in Book.objects.select_for_update().filter(pk__in=cart_ids).order_by("pk")}
             locked_lines, unavailable = [], []
             for key, raw_quantity in cart.items():
                 if not str(key).isdigit() or int(key) not in locked_books:
@@ -350,7 +389,16 @@ def checkout(request):
             wallet_available = wallet.balance if wallet and extras_form.cleaned_data["use_wallet"] else 0
             order.wallet_amount = min(wallet_available, max(0, order.total))
             order.status = "paid" if order.wallet_amount == order.total else "pending"
-            order.save()
+            order.checkout_key = checkout_key
+            try:
+                with transaction.atomic():
+                    order.save()
+            except IntegrityError:
+                existing = Order.objects.filter(user=request.user, checkout_key=checkout_key).first()
+                if not existing:
+                    raise
+                request.session["last_order_id"] = existing.pk
+                return redirect("order_confirmation")
             for line in locked_lines:
                 OrderItem.objects.create(order=order, book=line["book"], title_snapshot=line["book"].title, unit_price=line["book"].current_price, quantity=line["quantity"])
             if order.wallet_amount and wallet:
@@ -377,6 +425,7 @@ def checkout(request):
             notify_order_status(order)
 
         request.session["cart"] = {}
+        request.session.pop("checkout_key", None)
         request.session["last_order_id"] = order.id
         if not order.remaining_payment:
             messages.success(request, "سفارش با موجودی کیف پول و تخفیف ثبت و تسویه شد.")
@@ -389,24 +438,32 @@ def wallet_view(request):
     form = WalletTopUpForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         amount = form.cleaned_data["amount"]
-        WalletTransaction.objects.create(
-            user=request.user, kind="topup", direction="credit", amount=amount,
-            status="pending", note="درخواست شارژ؛ پس از اتصال درگاه یا تأیید واریز ثبت می‌شود.",
-        )
+        with transaction.atomic():
+            WalletAccount.objects.select_for_update().get(pk=wallet.pk)
+            if WalletTransaction.objects.filter(user=request.user, kind="topup", status="pending").exists():
+                messages.info(request, "یک درخواست شارژ در انتظار بررسی دارید.")
+                return redirect("wallet")
+            WalletTransaction.objects.create(
+                user=request.user, kind="topup", direction="credit", amount=amount,
+                status="pending", note="درخواست شارژ؛ پس از اتصال درگاه یا تأیید واریز ثبت می‌شود.",
+            )
         messages.info(request, "درخواست شارژ ثبت شد و پس از اتصال درگاه یا تأیید واریز توسط فروشگاه به موجودی اضافه می‌شود.")
         return redirect("wallet")
     transactions = WalletTransaction.objects.filter(user=request.user).select_related("order", "processed_by")[:30]
     return render(request, "store/wallet.html", {"wallet": wallet, "form": form, "transactions": transactions})
 
+@never_cache
 def order_confirmation(request):
     from .sep import configured
     order_id=request.session.get("last_order_id")
-    order=Order.objects.filter(pk=order_id).prefetch_related("items").first() if order_id else None
+    order=Order.objects.filter(pk=order_id).filter(Q(user_id=request.user.pk) | Q(user__isnull=True)).prefetch_related("items").first() if order_id else None
     return render(request,"store/order_confirmation.html",{"order":order, "sep_enabled": configured()})
 
+@never_cache
+@require_http_methods(["GET", "POST"])
 def order_lookup(request):
     order=None; error=""
-    code=request.GET.get("code","").strip().upper(); phone=normalize_phone(request.GET.get("phone", ""))
+    code=request.POST.get("code", "")[:64].strip().upper(); phone=normalize_phone(request.POST.get("phone", "")[:40])
     if code and phone:
         order=Order.objects.filter(tracking_code=code,phone=phone).prefetch_related("items").first()
         if not order: error="سفارشی با این کد و شماره تماس پیدا نشد."
@@ -447,7 +504,7 @@ def podcast(request):
 
 def postal_tracking(request):
     order = None
-    code = request.GET.get("code", "").strip()
+    code = request.GET.get("code", "")[:40].strip()
     if code:
         order = Order.objects.filter(postal_tracking_code__iexact=code).first()
     return render(request, "store/postal_tracking.html", {"order": order, "code": code})
@@ -464,17 +521,20 @@ def ticket_list(request):
     form=TicketForm(request.POST or None)
     if request.method=="POST" and form.is_valid():
         ticket=form.save(commit=False); ticket.user=request.user; ticket.save(); messages.success(request,"تیکت شما ثبت شد."); return redirect("tickets")
-    return render(request,"store/tickets.html",{"tickets":SupportTicket.objects.filter(user=request.user),"form":form})
+    return render(request,"store/tickets.html",{"tickets":SupportTicket.objects.filter(user=request.user).order_by("-pk")[:50],"form":form})
 
 def return_policy(request): return render(request,"store/return_policy.html")
+@transaction.atomic
 def return_request(request):
     form=ReturnRequestForm(request.POST or None)
     if request.method=="POST" and form.is_valid():
-        order=Order.objects.filter(tracking_code=form.cleaned_data["tracking_code"].strip().upper(),phone=normalize_phone(form.cleaned_data["phone"])).first()
+        order=Order.objects.select_for_update().filter(tracking_code=form.cleaned_data["tracking_code"].strip().upper(),phone=normalize_phone(form.cleaned_data["phone"])).first()
         if not order:
             form.add_error(None,"سفارشی با این کد و شماره موبایل پیدا نشد.")
         elif order.received_at and (timezone.now()-order.received_at).days>10:
             form.add_error(None,"مهلت ثبت درخواست مرجوعی (۱۰ روز پس از ثبت) گذشته است.")
+        elif ReturnRequest.objects.filter(order=order, approved=False).exists():
+            form.add_error(None, "درخواست مرجوعی این سفارش در حال بررسی است.")
         else:
             ReturnRequest.objects.create(order=order,reason=form.cleaned_data["reason"])
             messages.success(request,"درخواست مرجوعی ثبت شد تا پشتیبانی بررسی کند.")
@@ -516,13 +576,17 @@ def kebab(request):
 
 @login_required
 @require_POST
+@transaction.atomic
 def wheel_spin(request):
     """چرخش گردونهٔ شانس با کنترل فاصلهٔ زمانی و جایزهٔ وزنی."""
     context = _kebab_context(request)
     if not context["prizes"]:
         messages.info(request, "فعلاً جایزه‌ای برای گردونه تعریف نشده است؛ بعداً دوباره سر بزنید.")
         return redirect("kebab")
-    if not context["cooldown_ok"]:
+    wallet, _ = WalletAccount.objects.select_for_update().get_or_create(user=request.user)
+    account = KebabAccount.objects.select_for_update().get(user=request.user)
+    days = context["kebab_settings"].wheel_cooldown_days
+    if days > 0 and account.last_spin_at and timezone.now() < account.last_spin_at + timedelta(days=days):
         messages.warning(request, "هنوز زمان چرخش بعدی شما نرسیده است؛ کمی صبر کنید.")
         return redirect("kebab")
     prizes = context["prizes"]
@@ -535,10 +599,6 @@ def wheel_spin(request):
             chosen = prize
             break
     chosen = chosen or prizes[-1]
-    account = KebabAccount.objects.select_for_update().filter(user=request.user).first()
-    if account is None:
-        account = KebabAccount(user=request.user)
-        account.save()
     account.last_spin_at = timezone.now()
     result_text = ""
     if chosen.kind == "points" and chosen.amount > 0:
@@ -547,7 +607,6 @@ def wheel_spin(request):
         KebabLedger.objects.create(user=request.user, kind="wheel", points_change=chosen.amount, reason=f"جایزهٔ گردونهٔ شانس: {chosen.label}")
         result_text = f"تبریک! {chosen.amount:,} سیخ کباب بردید."
     elif chosen.kind == "wallet" and chosen.amount > 0:
-        wallet, _ = WalletAccount.objects.get_or_create(user=request.user)
         wallet.balance += chosen.amount
         wallet.save(update_fields=["balance", "updated_at"])
         WalletTransaction.objects.create(

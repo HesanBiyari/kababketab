@@ -10,7 +10,8 @@ from django.db import transaction
 from django.db.models import Count, F, Q, Sum, Value
 from django.db.models.functions import Greatest
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import redirect
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.utils import formats, timezone
 from django.utils.html import format_html
@@ -348,12 +349,12 @@ class WalletAccountAdmin(admin.ModelAdmin):
     readonly_fields = ("user", "balance", "created_at", "updated_at")
     def has_add_permission(self, request): return False
 
-@admin.action(description="تأیید درخواست شارژ انتخاب‌شده")
+@admin.action(description="تأیید درخواست شارژ انتخاب‌شده", permissions=["change"])
 def approve_wallet_topups(modeladmin, request, queryset):
     count = sum(bool(process_wallet_transaction(entry.pk, request.user, approve=True)) for entry in queryset.filter(status="pending", kind="topup"))
     modeladmin.message_user(request, f"{count} درخواست شارژ تأیید شد.")
 
-@admin.action(description="رد درخواست شارژ انتخاب‌شده")
+@admin.action(description="رد درخواست شارژ انتخاب‌شده", permissions=["change"])
 def reject_wallet_topups(modeladmin, request, queryset):
     count = sum(bool(process_wallet_transaction(entry.pk, request.user, approve=False)) for entry in queryset.filter(status="pending", kind="topup"))
     modeladmin.message_user(request, f"{count} درخواست شارژ رد شد.")
@@ -523,7 +524,8 @@ class KababBookAdminSite(admin.AdminSite):
         return redirect("admin:index")
 
     def supplier_sync_view(self, request):
-        """اجرای همگام‌سازی منبع از داخل پنل (صفحهٔ مدیریت قیمت)."""
+        if not request.user.has_perm("store.view_suppliersource"):
+            raise PermissionDenied
         from django.core.management import call_command
         from .models import SupplierSource as SS
 
@@ -545,6 +547,8 @@ class KababBookAdminSite(admin.AdminSite):
         return TemplateResponse(request, "admin/store_suppliers.html", context)
 
     def book_suggestions_view(self, request):
+        if not request.user.has_perm("store.view_book"):
+            raise PermissionDenied
         term = request.GET.get("q", "").strip()
         suggestions = []
         if term:
@@ -565,6 +569,8 @@ class KababBookAdminSite(admin.AdminSite):
         return JsonResponse({"suggestions": suggestions})
 
     def customer_suggestions_view(self, request):
+        if not request.user.has_perm("store.view_order"):
+            raise PermissionDenied
         term = request.GET.get("q", "").strip()
         suggestions = []
         if term:
@@ -610,6 +616,8 @@ class KababBookAdminSite(admin.AdminSite):
         return JsonResponse({"suggestions": unique[:20]})
 
     def customer_list_view(self, request):
+        if not request.user.has_perm("store.view_order"):
+            raise PermissionDenied
         term = request.GET.get("q", "").strip()
         orders = Order.objects.select_related("user").order_by("-created_at")
         if term:
@@ -657,6 +665,8 @@ class KababBookAdminSite(admin.AdminSite):
         return TemplateResponse(request, "admin/store_customers.html", context)
 
     def order_search_view(self, request):
+        if not request.user.has_perm("store.view_order"):
+            raise PermissionDenied
         term = request.GET.get("q", "").strip()
         start = parse_date(request.GET.get("from", ""))
         end = parse_date(request.GET.get("to", ""))
@@ -676,7 +686,9 @@ class KababBookAdminSite(admin.AdminSite):
         return TemplateResponse(request, "admin/store_orders.html", context)
 
     def print_order_view(self, request, order_id):
-        order = Order.objects.prefetch_related("items").get(pk=order_id)
+        if not request.user.has_perm("store.view_order"):
+            raise PermissionDenied
+        order = get_object_or_404(Order.objects.prefetch_related("items"), pk=order_id)
         context = {
             **self.each_context(request), "title": f"چاپ سفارش {order.tracking_code}",
             "order": order, "items": order.items.all(),
@@ -684,6 +696,8 @@ class KababBookAdminSite(admin.AdminSite):
         return TemplateResponse(request, "admin/store_order_print.html", context)
 
     def customer_detail_view(self, request):
+        if not request.user.has_perm("store.view_order"):
+            raise PermissionDenied
         phone = request.GET.get("phone", "").strip()
         user_id = request.GET.get("user_id", "").strip()
         account = User.objects.filter(pk=user_id, is_staff=False).first() if user_id.isdigit() else None
@@ -691,7 +705,8 @@ class KababBookAdminSite(admin.AdminSite):
         first_order = orders.first()
         user = account or (first_order.user if first_order else None)
         emails = sorted({email for email in orders.values_list("email", flat=True) if email})
-        tickets = user.tickets.order_by("-created_at") if user else SupportTicket.objects.none()
+        tickets = (user.tickets.order_by("-created_at")
+                   if user and request.user.has_perm("store.view_supportticket") else SupportTicket.objects.none())
         context = {
             **self.each_context(request), "title": "پرونده مشتری",
             "phone": phone, "first_order": first_order, "orders": orders,
@@ -702,6 +717,8 @@ class KababBookAdminSite(admin.AdminSite):
 
     def index(self, request, extra_context=None):
         extra_context = extra_context or {}
+        if not request.user.is_superuser:
+            return super().index(request, extra_context)
         now = timezone.now()
         month_ago = now - timedelta(days=30)
         paid_statuses = ("paid", "preparing", "shipped", "delivered")

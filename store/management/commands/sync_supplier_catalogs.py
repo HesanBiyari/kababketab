@@ -2,14 +2,11 @@ import csv
 import hashlib
 import io
 import json
-import os
 import re
 import zipfile
 from collections import defaultdict
 from datetime import timedelta
 import urllib.error
-import urllib.request
-from urllib.parse import urlparse
 
 import openpyxl
 
@@ -18,9 +15,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from store.models import Book, SupplierOffer, SupplierSource
-from store.suppliers import iter_source_rows, normalize_isbn
-
-MAX_FEED_BYTES = 15 * 1024 * 1024
+from store.suppliers import download_feed, iter_source_rows, normalize_isbn
 
 
 def normalize_isbn(value):
@@ -44,24 +39,7 @@ def as_toman(value, unit):
 
 
 def read_feed(source):
-    parsed = urlparse(source.feed_url)
-    if parsed.scheme != "https" or not parsed.netloc:
-        raise ValueError("نشانی فید باید HTTPS باشد")
-    if source.format == "qoqnoosp_xlsx" and parsed.hostname not in {"qoqnoosp.com", "www.qoqnoosp.com"}:
-        raise ValueError("قالب ZIP/XLSX ققنوس فقط برای دامنه رسمی qoqnoosp.com مجاز است")
-    accept = "application/x-zip-compressed, application/zip, */*" if source.format == "qoqnoosp_xlsx" else "application/json, text/csv"
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; KababBookSupplierSync/1.0)", "Accept": accept}
-    if source.token_env_var:
-        token = os.environ.get(source.token_env_var)
-        if not token:
-            raise ValueError(f"متغیر محیطی {source.token_env_var} تنظیم نشده است")
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(source.feed_url, headers=headers)
-    with urllib.request.urlopen(request, timeout=25) as response:
-        body = response.read(MAX_FEED_BYTES + 1)
-        if len(body) > MAX_FEED_BYTES:
-            raise ValueError("حجم فید از حد ۱۵ مگابایت بیشتر است")
-        charset = response.headers.get_content_charset() or "utf-8-sig"
+    body, charset = download_feed(source)
     if source.format == "qoqnoosp_xlsx":
         try:
             archive_context = zipfile.ZipFile(io.BytesIO(body))
@@ -73,7 +51,12 @@ def read_feed(source):
                 raise ValueError("فایل کتب موجود.xlsx در ZIP پیدا نشد")
             if archive.getinfo(member).file_size > 40 * 1024 * 1024:
                 raise ValueError("فایل فهرست محصولات از حد ۴۰ مگابایت بیشتر است")
-            workbook = openpyxl.load_workbook(io.BytesIO(archive.read(member)), read_only=True, data_only=True)
+            workbook_data = io.BytesIO(archive.read(member))
+            with zipfile.ZipFile(workbook_data) as workbook_archive:
+                if sum(entry.file_size for entry in workbook_archive.infolist()) > 100 * 1024 * 1024:
+                    raise ValueError("حجم بازشدهٔ فایل فهرست محصولات بیش از حد مجاز است")
+            workbook_data.seek(0)
+            workbook = openpyxl.load_workbook(workbook_data, read_only=True, data_only=True)
             try:
                 sheet = workbook.active
                 iterator = sheet.iter_rows(values_only=True)
@@ -267,7 +250,7 @@ class Command(BaseCommand):
             source.save(update_fields=["last_sync_at", "last_sync_status", "last_sync_message"])
             self.stdout.write(self.style.SUCCESS(f"{source.name}: {message}"))
             return True
-        except (ValueError, urllib.error.URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        except (ValueError, urllib.error.URLError, TimeoutError, zipfile.BadZipFile) as exc:
             source.last_sync_at = timezone.now()
             source.last_sync_status = "خطا"
             source.last_sync_message = str(exc)[:2000]

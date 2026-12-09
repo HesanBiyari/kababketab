@@ -1,4 +1,4 @@
-Django==6.1.2
+Django==6.1.4
 openpyxl==3.1.5
 psycopg[binary]==3.3.9
 python-dotenv==1.2.4

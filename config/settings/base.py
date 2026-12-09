@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -44,11 +45,11 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    "store.middleware.RateLimitMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "store.middleware.RateLimitMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -101,16 +102,32 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_HTTPONLY = True
 CSRF_COOKIE_SAMESITE = "Lax"
+# Rules are keyed by URL name and HTTP method. Limits are per IP and per signed-in account.
 RATELIMIT_RULES = {
-    "/accounts/login/": (15, 300),
-    "/accounts/sms/": (20, 300),
-    "/accounts/register/": (10, 3600),
-    "/kebab/wheel/": (6, 300),
-    "/orders/track/": (40, 300),
-    "/returns/request/": (10, 3600),
-    "/checkout/": (30, 600),
-    "/cart/add/": (90, 300),
+    "login": {"POST": (15, 300)},
+    "admin:login": {"POST": (10, 300)},
+    "mobile_login": {"POST": (20, 300)},
+    "register": {"POST": (10, 3600)},
+    "wheel_spin": {"POST": (6, 300)},
+    "order_lookup": {"POST": (40, 300)},
+    "postal_tracking": {"GET": (40, 300)},
+    "return_request": {"POST": (10, 3600)},
+    "checkout": {"POST": (12, 600)},
+    "cart_add": {"POST": (90, 300)},
+    "cart_update": {"POST": (90, 300)},
+    "cart_remove": {"POST": (90, 300)},
+    "cart": {"GET": (120, 300)},
+    "wallet": {"POST": (6, 3600)},
+    "tickets": {"POST": (10, 3600)},
+    "my_tickets": {"POST": (10, 3600)},
+    "book_detail": {"POST": (15, 3600)},
+    "book_list": {"GET": (120, 300)},
+    "shop": {"GET": (120, 300)},
+    "sep_start": {"POST": (12, 300)},
+    "sep_callback": {"POST": (120, 60)},
 }
+TRUSTED_PROXY_IPS = frozenset(os.environ.get("DJANGO_TRUSTED_PROXY_IPS", "").split())
+OTP_GLOBAL_HOURLY_LIMIT = int(os.environ.get("OTP_GLOBAL_HOURLY_LIMIT", "100"))
 
 STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
@@ -132,3 +149,6 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": os.environ.get("DJANGO_LOG_LEVEL", "INFO")},
     "loggers": {"django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False}},
 }
+
+SUPPLIER_FEED_HOSTS = frozenset(os.environ.get("SUPPLIER_FEED_HOSTS", "").split())
+SUPPLIER_FEED_TOKENS = json.loads(os.environ.get("SUPPLIER_FEED_TOKENS", "{}"))

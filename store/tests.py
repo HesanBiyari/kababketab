@@ -11,7 +11,7 @@ from datetime import timedelta
 from .models import (
     Book, Category, Order, OrderItem, Publisher, Review, ShippingRate, StoreSetting,
     KebabAccount, KebabLedger, WalletAccount, WalletTransaction, WheelPrize, Coupon,
-    Author,
+    Author, VerifiedMobile,
 )
 
 User = get_user_model()
@@ -102,7 +102,7 @@ class PublicPagesTests(SetupMixin, TestCase):
 
     def test_order_lookup_finds_order(self):
         Order.objects.create(tracking_code="ABC123", customer_name="م", phone="09120000000", shipping_method="pickup", subtotal=10_000)
-        r = self.client.get(reverse("order_lookup"), {"code": "ABC123", "phone": "09120000000"})
+        r = self.client.post(reverse("order_lookup"), {"code": "ABC123", "phone": "09120000000"})
         self.assertContains(r, "ABC123")
 
 
@@ -137,31 +137,55 @@ class CheckoutTests(SetupMixin, TestCase):
         s["cart"] = {str(self.book.pk): 2}
         s.save()
 
-    def test_guest_order_pending(self):
-        self._fill_cart()
-        self.assertContains(self.client.get(reverse("checkout")), "ثبت سفارش بدون ورود")
-        r = self.client.post(reverse("checkout"), {
-            "customer_name": "مشتری مهمان", "phone": "09120000000",
-            "address": "تهران", "postal_code": "1234567890", "shipping_method": "post_insured", "use_wallet": "",
+    def _submit(self, data):
+        if not self.client.session.get("checkout_key"):
+            self.client.get(reverse("checkout"))
+        return self.client.post(reverse("checkout"), {
+            **data, "checkout_key": self.client.session.get("checkout_key", ""),
         })
-        self.assertRedirects(r, reverse("order_confirmation"))
-        order = Order.objects.get(tracking_code=Order.objects.latest("pk").tracking_code)
-        self.assertIsNone(order.user_id)
-        self.assertContains(self.client.get(reverse("order_confirmation")), order.tracking_code)
-        lookup = Client().get(reverse("order_lookup"), {"code": order.tracking_code, "phone": "۰۹۱۲۰۰۰۰۰۰۰"})
-        self.assertEqual(lookup.context["order"], order)
-        self.assertEqual(order.status, "pending")
-        self.assertEqual(order.items.count(), 1)
-        # 2 × 90,000 + 60,000 ارسال
-        self.assertEqual(order.subtotal, 180_000)
-        self.assertEqual(order.shipping_cost, 60_000)
+
+    def test_guest_cannot_reserve_stock(self):
+        self._fill_cart()
+        self.assertRedirects(
+            self.client.post(reverse("checkout")), reverse("register") + "?next=/checkout/",
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(Order.objects.exists())
         self.book.refresh_from_db()
-        self.assertEqual(self.book.stock, 3)  # موجودی رزروشده هنگام ثبت سفارش کم می‌شود
+        self.assertEqual(self.book.stock, 5)
+
+    def test_duplicate_checkout_and_expiry(self):
+        from django.core.management import call_command
+
+        self._verified_login()
+        self._fill_cart()
+        self.client.get(reverse("checkout"))
+        data = {
+            "customer_name": "مشتری", "phone": "09129999999", "shipping_method": "pickup",
+            "checkout_key": self.client.session["checkout_key"],
+        }
+        for _ in range(2):
+            self.assertRedirects(self.client.post(reverse("checkout"), data), reverse("order_confirmation"))
+        order = Order.objects.get()
+        self.assertEqual(order.phone, "09120000000")
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.stock, 3)
+        Order.objects.filter(pk=order.pk).update(created_at=timezone.now() - timedelta(hours=2))
+        call_command("maintain_store_security")
+        call_command("maintain_store_security")
+        order.refresh_from_db()
+        self.book.refresh_from_db()
+        self.assertEqual(order.status, "cancelled")
+        self.assertEqual(self.book.stock, 5)
+
+    def _verified_login(self):
+        VerifiedMobile.objects.create(user=self.user, phone="+989120000000")
+        self.client.force_login(self.user)
 
     def test_wallet_paid_order_awards_kebab(self):
-        self.client.force_login(self.user)
+        self._verified_login()
         self._fill_cart()
-        r = self.client.post(reverse("checkout"), {
+        r = self._submit({
             "customer_name": "خریدار تستی", "phone": "09120000000",
             "address": "تهران", "shipping_method": "pickup", "use_wallet": "on",
         })
@@ -177,8 +201,9 @@ class CheckoutTests(SetupMixin, TestCase):
 
     def test_percent_coupon_with_cap(self):
         Coupon.objects.create(code="SAVE10", discount_type="percent", value=50, maximum_discount=20_000, per_customer_limit=1)
+        self._verified_login()
         self._fill_cart()
-        r = self.client.post(reverse("checkout"), {
+        r = self._submit({
             "customer_name": "م", "phone": "09120000000", "address": "تهران",
             "shipping_method": "pickup", "coupon_code": "SAVE10", "use_wallet": False,
         })
@@ -188,8 +213,9 @@ class CheckoutTests(SetupMixin, TestCase):
     def test_free_shipping_threshold(self):
         self.settings_obj.free_shipping_threshold = 150_000
         self.settings_obj.save()
+        self._verified_login()
         self._fill_cart()
-        self.client.post(reverse("checkout"), {
+        self._submit({
             "customer_name": "م", "phone": "09120000000", "address": "تهران",
             "postal_code": "1234567890", "shipping_method": "post_insured", "use_wallet": "",
         })
@@ -292,7 +318,7 @@ class SecurityBaselineTests(SetupMixin, TestCase):
         self.assertEqual(r.status_code, 200)
 
     def test_order_lookup_without_match_shows_error(self):
-        r = self.client.get(reverse("order_lookup"), {"code": "NOPE", "phone": "09120000000"})
+        r = self.client.post(reverse("order_lookup"), {"code": "NOPE", "phone": "09120000000"})
         self.assertContains(r, "پیدا نشد")
 
 
@@ -304,6 +330,20 @@ class RateLimitAndSecurityTests(SetupMixin, TestCase):
             r = self.client.post(reverse("login"), {"username": "x", "password": "y"})
         r = self.client.post(reverse("login"), {"username": "x", "password": "y"})
         self.assertEqual(r.status_code, 429)
+
+    def test_cart_limit_uses_route_and_ignores_untrusted_forwarded_header(self):
+        from django.test import override_settings
+
+        rules = {"cart_add": {"POST": (1, 300)}}
+        with override_settings(RATELIMIT_RULES=rules):
+            self.client.post(reverse("cart_add", args=[self.book.pk]), HTTP_X_FORWARDED_FOR="192.0.2.1")
+            response = self.client.post(reverse("cart_add", args=[self.out.pk]), HTTP_X_FORWARDED_FOR="192.0.2.2")
+        self.assertEqual(response.status_code, 429)
+
+    def test_staff_without_order_access_cannot_print(self):
+        staff = User.objects.create_user(username="limited-staff", is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(reverse("admin:store-order-print", args=[1])).status_code, 403)
 
     def test_rate_limit_not_applied_to_public_pages(self):
         from django.core.cache import cache
