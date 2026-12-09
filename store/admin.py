@@ -249,7 +249,10 @@ class OrderAdmin(admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         with transaction.atomic():
-            previous = Order.objects.select_for_update().values_list("status", flat=True).get(pk=obj.pk) if change else None
+            previous, previous_tracking = (
+                Order.objects.select_for_update().values_list("status", "postal_tracking_code").get(pk=obj.pk)
+                if change else (None, "")
+            )
             if not change:
                 obj.sales_channel = "admin"
             if obj.status == "delivered" and not obj.received_at:
@@ -257,6 +260,10 @@ class OrderAdmin(admin.ModelAdmin):
             super().save_model(request, obj, form, change)
             if previous != obj.status:
                 settle_order_discounts(obj, obj.status, request.user)
+                notify_order_status(obj)
+            elif obj.status == "shipped" and obj.postal_tracking_code.strip() and (
+                obj.postal_tracking_code.strip() != previous_tracking.strip()
+            ):
                 notify_order_status(obj)
 
 class OrderItemInline(admin.TabularInline):

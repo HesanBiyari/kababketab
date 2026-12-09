@@ -61,11 +61,11 @@ class SMSTests(TestCase):
         self.assertFalse(MobileChallenge.objects.exists())
 
     def test_status_uses_one_pattern_after_commit(self):
-        order = SimpleNamespace(pk=123, tracking_code="KB-123", phone="09123456789")
+        order = SimpleNamespace(pk=123, tracking_code="KB-123", phone="09123456789", postal_tracking_code="123456789")
         with patch("store.sms.send_pattern") as send:
             for status, pattern, params in (
                 ("preparing", "status", {"order_code": "KB-123", "order_status": dict(Order.STATUS)["preparing"]}),
-                ("shipped", "shipped", {"order_code": "KB-123"}),
+                ("shipped", "shipped", {"order_code": "KB-123", "postal_tracking_code": "123456789"}),
             ):
                 order.status = status
                 order.get_status_display = lambda: dict(Order.STATUS)[order.status]

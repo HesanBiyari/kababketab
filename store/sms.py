@@ -66,7 +66,9 @@ def notify_order_status(order):
     if not configured(pattern) or not phone:
         return
     params = {"order_code": order.tracking_code}
-    if not shipped:
+    if shipped:
+        params["postal_tracking_code"] = (order.postal_tracking_code or "").strip() or "ثبت نشده"
+    else:
         params["order_status"] = order.get_status_display()
 
     def send():
