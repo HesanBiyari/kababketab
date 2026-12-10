@@ -45,13 +45,24 @@ body { direction: rtl; }
 #nav-filter { width: calc(100% - 16px) !important; margin: 2px 8px 10px !important; padding: 6px 8px !important; border: 1px solid #43847d !important; border-radius: 2px !important; background: #104c47 !important; color: #fff !important; font-size: 12px !important; }
 #nav-sidebar .module, #nav-sidebar table { width: 100% !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
 #nav-sidebar .module thead, #nav-sidebar .module td { display: none !important; }
-#nav-sidebar .module th[scope="row"] { width: 100% !important; box-sizing: border-box; }
+#nav-sidebar .module th[scope="row"] { width: 100%; box-sizing: border-box; }
 #nav-sidebar .module tbody tr, #nav-sidebar .module tbody tr:nth-child(odd), #nav-sidebar .module tbody tr:nth-child(even), #nav-sidebar .module tbody tr:hover { background: transparent !important; }
-#nav-sidebar .module caption, #nav-sidebar .module th, #nav-sidebar .module td { padding: 0 !important; border: 0 !important; background: transparent !important; color: #c3c4c7 !important; text-align: right !important; }
-#nav-sidebar .module caption, #nav-sidebar .module th { padding: 8px 12px 4px !important; color: #d5e9e4 !important; font-size: 10px !important; font-weight: 700 !important; }
-#nav-sidebar .module td a { display: block; padding: 6px 14px !important; color: #f0f0f1 !important; font-size: 12px !important; font-weight: 400 !important; text-decoration: none !important; }
-#nav-sidebar .module td a:hover, #nav-sidebar .module td a:focus-visible { background: var(--wp-black-soft) !important; color: #fff !important; }
-#nav-sidebar .current-app .section:link, #nav-sidebar .current-app .section:visited, #nav-sidebar .current-model { border: 0 !important; border-right: 3px solid var(--wp-red) !important; border-radius: 0 !important; background: #237d74 !important; color: #fff !important; }
+#nav-sidebar .module caption, #nav-sidebar .module th {
+  padding: 8px 12px 4px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: #d5e9e4 !important;
+  text-align: right !important;
+  font: 700 10px/1.8 "Vazirmatn Admin", Tahoma, Arial, sans-serif !important;
+}
+#nav-sidebar .module caption a, #nav-sidebar .module th a {
+  display: block;
+  background: transparent !important;
+  color: inherit !important;
+  font: inherit !important;
+  text-decoration: none !important;
+}
+#nav-sidebar .module a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .main > .content { min-width: 0; background: var(--wp-gray) !important; }
 #content, .dashboard #content { width: auto !important; max-width: none !important; margin: 0 !important; padding: 22px 24px 48px !important; color: var(--wp-text) !important; animation: none !important; }
 #content h1, #content h2, #content h3, #content label, .aligned label, .form-row label { color: var(--wp-text) !important; }

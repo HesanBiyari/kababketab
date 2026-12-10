@@ -43,11 +43,6 @@ a:hover { color: #ff8589 !important; }
 #content h1, #content h2, #content h3, #content label, .aligned label, .form-row label { color: var(--kb-text) !important; }
 #content h1 { margin: 0 0 18px !important; font-size: 24px; font-weight: 800; }
 #content p, #content li, #content td, #content th, #content .help, #content .helptext { color: var(--kb-text); }
-#nav-sidebar { background: #252f31 !important; border-left: 1px solid var(--kb-line) !important; border-radius: 9px !important; padding: 10px 8px; box-shadow: 0 3px 12px #0003; }
-#nav-sidebar * { color: #eef3f2 !important; }
-#nav-sidebar a { background: transparent !important; color: #eef3f2 !important; }
-#nav-sidebar a:hover { background: #374548 !important; color: #fff !important; }
-#nav-sidebar .current-app .section, #nav-sidebar .current-model { background: #3b494b !important; color: #fff !important; border-right: 3px solid var(--kb-red) !important; }
 .toggle-nav-sidebar { background: var(--kb-teal) !important; border-color: var(--kb-teal) !important; color: white !important; }
 .module, .inline-group, #changelist-filter, .form-row, .submit-row, .paginator, #content-related .module { background: var(--kb-surface) !important; border: 1px solid var(--kb-line) !important; border-radius: 9px !important; color: var(--kb-text) !important; box-shadow: 0 3px 12px #0002 !important; }
 .module h2, .module caption, .inline-group h2, #changelist-filter h2, .selector-chosen h2, .selector-available h2 { background: var(--kb-surface-alt) !important; color: #fff !important; border-bottom: 2px solid var(--kb-teal) !important; font-size: 14px !important; font-weight: 800; padding: 11px 15px !important; }
