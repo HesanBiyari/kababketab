@@ -1,0 +1,4 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+  {% include "admin/app_list.html" with app_list=section_apps show_changelinks=True %}
+{% endblock %}

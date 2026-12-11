@@ -11,7 +11,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, F, Q, Sum, Value
 from django.db.models.functions import Greatest
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
@@ -429,46 +429,64 @@ class KababBookAdminSite(admin.AdminSite):
     site_title = "مدیریت فروشگاه"
     index_title = "داشبورد فروشگاه"
 
+    sections = (
+        ("catalog", "کتاب‌ها و صفحهٔ اصلی", {"Book", "BookShelf", "Category", "Publisher", "Author", "StorePage"}),
+        ("orders", "سفارش‌ها و مرجوعی‌ها", {"Order", "ReturnRequest"}),
+        ("customers", "مشتریان", {"WalletAccount", "WalletTransaction"}),
+        ("content", "محتوا و پشتیبانی", {"Article", "PodcastEpisode", "SummaryTopic", "SupportTicket", "Review", "PostalDispatchPage"}),
+        ("inventory", "انبار و تأمین‌کننده‌ها", {"SupplierSource", "SupplierOffer"}),
+        ("settings", "تنظیمات فروشگاه", {"StoreSetting", "ShippingRate", "StoreNavLink"}),
+    )
+
     def get_app_list(self, request, app_label=None):
         apps = super().get_app_list(request, app_label)
-        sections = {
-            "کتاب‌ها و صفحهٔ اصلی": {"Book", "BookShelf", "Category", "Publisher", "Author", "StorePage"},
-            "سفارش‌ها و مرجوعی‌ها": {"Order", "ReturnRequest"},
-            "مشتریان": {"WalletAccount", "WalletTransaction"},
-            "محتوا و پشتیبانی": {"Article", "PodcastEpisode", "SummaryTopic", "SupportTicket", "Review", "PostalDispatchPage"},
-            "انبار و تأمین‌کننده‌ها": {"SupplierSource", "SupplierOffer"},
-            "تنظیمات فروشگاه": {"StoreSetting", "ShippingRate", "StoreNavLink"},
+        store_models = next((app["models"] for app in apps if app["app_label"] == "store"), [])
+        extra_links = {
+            "orders": ("OrderSearch", "جست‌وجوی سفارش‌ها", "store-orders", "store.view_order"),
+            "customers": ("CustomerSearch", "جست‌وجوی مشتریان", "store-customers", "store.view_order"),
+            "inventory": ("SupplierSync", "همگام‌سازی تأمین‌کننده‌ها", "store-supplier-sync", "store.view_suppliersource"),
+            "catalog": ("BookImport", "بارگذاری کتاب‌ها با CSV", "store-book-csv-import", "store.change_book"),
         }
-        sectioned = []
+        grouped = []
         used = set()
-        for title, model_names in sections.items():
-            models = []
-            for app in apps:
-                if app["app_label"] != "store":
-                    continue
-                for model in app["models"]:
-                    if model["object_name"] in model_names:
-                        models.append(model)
-                        used.add(model["object_name"])
+        for slug, title, model_names in self.sections:
+            models = [model for model in store_models if model["object_name"] in model_names]
+            used.update(model_names)
+            link = extra_links.get(slug)
+            if link and app_label in (None, "store") and request.user.has_perm(link[3]):
+                name, label, route, _ = link
+                models.insert(0, {"object_name": name, "name": label, "admin_url": reverse(f"admin:{route}")})
             if models:
-                sectioned.append({"name": title, "app_label": "store", "app_url": "/admin/store/", "has_module_perms": True, "models": models})
-        leftovers = []
-        for app in apps:
-            if app["app_label"] != "store":
-                continue
-            models = [m for m in app["models"] if m["object_name"] not in used]
-            leftovers.extend(models)
-        if leftovers:
-            sectioned.append({"name": "سایر", "app_label": "store", "app_url": "/admin/store/", "has_module_perms": True, "models": leftovers})
+                grouped.append(self.store_section(slug, title, models))
+        remaining = [model for model in store_models if model["object_name"] not in used]
+        if remaining:
+            grouped.append(self.store_section("other", "سایر", remaining))
         for app in apps:
             if app["app_label"] == "auth":
                 app["name"] = "مدیران پنل"
-                sectioned.append(app)
-        return sectioned
+            if app["app_label"] != "store":
+                grouped.append(app)
+        return grouped
+
+    def store_section(self, slug, title, models):
+        return {
+            "name": title, "app_label": "store", "has_module_perms": True, "models": models,
+            "app_url": reverse("admin:store-section", args=[slug]),
+        }
+
+    def section_view(self, request, section):
+        url = reverse("admin:store-section", args=[section])
+        group = next((app for app in self.get_app_list(request, "store") if app["app_url"] == url), None)
+        if group is None:
+            raise Http404
+        return TemplateResponse(request, "admin/store_section.html", {
+            **self.each_context(request), "title": group["name"], "section_apps": [group],
+        })
 
     def get_urls(self):
         custom_urls = [
             path("store/", self.admin_view(self.index), name="store-dashboard"),
+            path("store/section/<slug:section>/", self.admin_view(self.section_view), name="store-section"),
             path("store/customers/", self.admin_view(self.customer_list_view), name="store-customers"),
             path("store/customers/suggest/", self.admin_view(self.customer_suggestions_view), name="store-customer-suggest"),
             path("store/orders/", self.admin_view(self.order_search_view), name="store-orders"),

@@ -131,30 +131,21 @@ input:focus, select:focus, textarea:focus { outline: 1px solid var(--wp-green) !
   #content, .dashboard #content { padding: 16px 12px 36px !important; }
 }
 
-/* Dashboard shortcuts form the compact vertical rail requested for the admin home. */
-.dashboard #content .kb { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 12px; align-items: start; }
-.dashboard #content .kb-hero, .dashboard #content .kb-panel { grid-column: 2; }
-.dashboard #content .kb-hero { grid-row: 1; }
-.dashboard #content .kb-actions { grid-column: 1; grid-row: 1 / span 20; position: sticky; top: 12px; display: flex; flex-direction: column; gap: 4px; max-height: calc(100vh - 24px); overflow-y: auto; margin: 0; padding: 6px; border: 1px solid var(--wp-line); border-radius: 8px; background: #f0f5f2; }
-.dashboard #content .kb-action { min-height: 0; gap: 0; padding: 9px 10px; border: 0 !important; border-right: 3px solid transparent !important; border-radius: 5px !important; text-align: right; }
-.dashboard #content .kb-action:hover { border-right-color: var(--wp-red) !important; background: #fff !important; }
-.dashboard #content .kb-action b { font-size: 12px !important; line-height: 1.7; }
-.dashboard #content .kb-action span { display: none; }
+.dashboard #content .kb-actions {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  margin-block: 0 18px;
+}
+.dashboard #content .kb-action {
+  border-top: 3px solid var(--wp-green) !important;
+  padding: 14px;
+}
+.dashboard #content .kb-action:focus-visible {
+  outline: 2px solid var(--wp-green);
+  outline-offset: 3px;
+}
 .kb-admin-nav { scrollbar-width: none; }
 .kb-admin-nav::-webkit-scrollbar { display: none; }
-@media (max-width: 950px) {
-  .dashboard #content .kb { grid-template-columns: 140px minmax(0, 1fr); gap: 8px; }
-  .dashboard #content .kb-actions { padding: 4px; }
-  .dashboard #content .kb-action { padding: 8px 7px; }
-  .dashboard #content .kb-action b { font-size: 11px !important; }
-}
-@media (max-width: 700px) {
-  .dashboard #content .kb { grid-template-columns: 122px minmax(0, 1fr); gap: 7px; }
-  .dashboard #content .kb-action { padding: 7px 5px; }
-  .dashboard #content .kb-action b { font-size: 10px !important; }
-  .dashboard #content .kb-hero { padding: 14px !important; }
-  .dashboard #content .kb-panel { padding: 10px !important; }
-}
+
 @media (max-width: 850px) {
   #header { display: grid !important; grid-template-columns: minmax(0, 1fr); grid-template-rows: 34px 34px 34px; height: auto !important; min-height: 102px !important; padding: 0 10px !important; gap: 0 !important; }
   #branding { position: static !important; grid-column: 1; grid-row: 1; justify-self: center; height: 34px !important; }
@@ -234,3 +225,9 @@ body.login #site-name strong {
 
 body.login #header { background: #ba2029 !important; }
 :root { --wp-green: #126d66; }
+
+.kb-section-links { display: none; }
+@media (max-width: 850px) {
+  .kb-section-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-block: 0 18px; }
+  .kb-section-links a { text-decoration: underline; }
+}
