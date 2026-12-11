@@ -12,9 +12,9 @@ from django.core.validators import URLValidator
 from .models import Author, Book, Category, Publisher
 
 
-MAX_CSV_BYTES = 5 * 1024 * 1024
+MAX_CSV_BYTES = 20 * 1024 * 1024
 ALIASES = {
-    "title": ("title", "عنوان", "عنوان کتاب"),
+    "title": ("title", "عنوان", "عنوان کتاب", "نام کتاب"),
     "title_latin": ("title_latin", "عنوان لاتین", "اسم لاتین", "نام لاتین", "عنوان انگلیسی", "نام انگلیسی"),
     "slug": ("slug", "شناسه url"),
     "code": ("code", "کد کتاب", "شناسه کتاب"),
@@ -22,13 +22,13 @@ ALIASES = {
     "author": ("author", "نویسنده"),
     "translator": ("translator", "مترجم"),
     "publisher": ("publisher", "ناشر"),
-    "categories": ("categories", "موضوع ها", "موضوع‌ها", "دسته بندی", "دسته‌بندی"),
+    "categories": ("categories", "موضوع ها", "موضوع‌ها", "دسته بندی", "دسته‌بندی", "ژانر / دسته‌بندی"),
     "description": ("description", "معرفی", "توضیحات", "معرفی کتاب"),
-    "price": ("price", "قیمت", "قیمت اصلی", "قیمت تومان"),
+    "price": ("price", "قیمت", "قیمت اصلی", "قیمت تومان", "قیمت پشت جلد (تومان)"),
     "sale_price": ("sale_price", "قیمت با تخفیف", "قیمت تخفیف خورده"),
     "stock": ("stock", "موجودی"),
     "weight_grams": ("weight_grams", "وزن", "وزن گرم", "وزن (گرم)"),
-    "pages": ("pages", "تعداد صفحه", "صفحات"),
+    "pages": ("pages", "تعداد صفحه", "صفحات", "تعداد صفحات"),
     "volume_count": ("volume_count", "تعداد جلد", "تعداد مجلد"),
     "publication_year": ("publication_year", "سال انتشار شمسی", "سال شمسی"),
     "publication_year_gregorian": ("publication_year_gregorian", "سال انتشار میلادی", "سال میلادی"),
@@ -37,6 +37,7 @@ ALIASES = {
     "edition_number": ("edition_number", "نوبت چاپ", "سری چاپ"),
     "cover_url": ("cover_url", "نشانی جلد", "تصویر جلد", "آدرس تصویر جلد"),
     "is_featured": ("is_featured", "پیشنهاد ویژه"),
+    "source_availability": ("source_availability", "وضعیت موجودی",),
 }
 HEADER_MAP = {alias.strip().casefold(): key for key, aliases in ALIASES.items() for alias in aliases}
 INTEGER_FIELDS = {
@@ -56,7 +57,7 @@ class BookCSVImportError(Exception):
 
 def _read_csv(uploaded_file):
     if uploaded_file.size > MAX_CSV_BYTES:
-        raise BookCSVImportError(["حجم فایل باید کمتر از ۵ مگابایت باشد."])
+        raise BookCSVImportError([f"سقف فایل CSV برابر {MAX_CSV_BYTES // (1024 * 1024)} مگابایت است."])
     raw = uploaded_file.read()
     try:
         content = raw.decode("utf-8-sig")
@@ -96,15 +97,23 @@ def _number(value, field, line_number, nullable=False):
     if value.casefold() in CLEAR and nullable:
         return None
     if not re.fullmatch(r"\d+", value):
+        if field == "stock":
+            raise ValueError(
+                "موجودی باید تعداد نسخه‌های قابل فروش در انبار خودتان به‌شکل عدد صحیح باشد؛ "
+                "عبارت‌هایی مثل «موجود» تعداد را مشخص نمی‌کنند. اگر تعداد را نمی‌دانید، "
+                "خانه را خالی بگذارید تا موجودی قبلی حفظ شود؛ برای کتاب تازه موجودی صفر می‌ماند."
+            )
         raise ValueError(f"ستون {ALIASES[field][1]} باید عدد صحیح نامنفی باشد.")
     return int(value)
 
 
 def _unique_slug(model, value):
     base = slugify(value, allow_unicode=True) or "book"
-    candidate, suffix = base, 2
+    max_length = model._meta.get_field("slug").max_length
+    candidate, suffix = base[:max_length], 2
     while model.objects.filter(slug=candidate).exists():
-        candidate = f"{base}-{suffix}"
+        ending = f"-{suffix}"
+        candidate = base[:max_length - len(ending)] + ending
         suffix += 1
     return candidate
 
@@ -120,11 +129,21 @@ def _named_object(model, name):
 
 
 def _find_book(row):
+    books = Book.objects.select_for_update()
+    if "source_availability" in row and row.get("code"):
+        # A source code identifies one edition. Different source codes can share an ISBN.
+        matches = list(books.filter(code=row["code"])[:2])
+        if not matches and row.get("isbn"):
+            matches = list(books.filter(code="", isbn=row["isbn"])[:2])
+        if len(matches) > 1:
+            raise ValueError("کد کتاب یا شابک به چند کتاب اشاره می‌کند؛ تطبیق دستی لازم است.")
+        return matches[0] if matches else None
+
     matches = []
     for field in ("isbn", "code", "slug"):
         value = row.get(field, "").strip()
         if value:
-            found = list(Book.objects.filter(**{field: value})[:2])
+            found = list(books.filter(**{field: value})[:2])
             if len(found) > 1:
                 raise ValueError(f"مقدار {field} در چند کتاب تکراری است؛ تطبیق دستی لازم است.")
             if found and found[0] not in matches:
@@ -134,29 +153,39 @@ def _find_book(row):
     return matches[0] if matches else None
 
 
-def import_books_csv(uploaded_file):
+def import_books_csv(uploaded_file, *, price_stock_only=False):
     """Upsert books by ISBN/code/slug. Any invalid row rolls back the full file."""
     rows = _read_csv(uploaded_file)
-    created = updated = 0
+    created = updated = skipped = 0
     errors = []
     url_validator = URLValidator(schemes=("http", "https"))
 
     with transaction.atomic():
         for line_number, row in rows:
             try:
+                if price_stock_only:
+                    if not any(row.get(field) for field in ("isbn", "code", "slug")):
+                        raise ValueError("برای به‌روزرسانی قیمت و موجودی، شابک یا کد کتاب لازم است.")
+                    row = {field: row[field] for field in (
+                        "isbn", "code", "slug", "price", "sale_price", "stock", "source_availability",
+                    ) if field in row}
                 book = _find_book(row)
                 is_new = book is None
+                if is_new and price_stock_only:
+                    skipped += 1
+                    continue
+                price_missing = not row.get("price")
                 if is_new:
                     title = row.get("title", "").strip()
                     if not title:
                         raise ValueError("برای کتاب تازه، عنوان لازم است.")
                     if not any(row.get(field, "").strip() for field in ("isbn", "code", "slug")):
                         raise ValueError("برای تطبیق یا ساخت کتاب، شابک یا کد کتاب لازم است.")
-                    if not row.get("price", "").strip():
-                        raise ValueError("برای کتاب تازه، قیمت لازم است.")
+                    if price_missing:
+                        raise ValueError("برای کتاب تازه، قیمت پشت جلد لازم است.")
                     book = Book(title=title, slug=row.get("slug", "").strip() or _unique_slug(Book, title))
 
-                for field in TEXT_FIELDS:
+                for field in (() if price_stock_only else TEXT_FIELDS):
                     value = row.get(field, "").strip()
                     if not value:
                         continue
@@ -179,6 +208,13 @@ def import_books_csv(uploaded_file):
                 # A non-empty legacy sale_price column remains an explicit per-book override.
                 if row.get("price", "").strip() and not row.get("sale_price", "").strip():
                     book.sale_price = None
+
+                source_availability = row.get("source_availability")
+                if not row.get("stock"):
+                    if source_availability == "ناموجود" or (source_availability == "موجود" and price_missing and "price" in row):
+                        book.stock = 0
+                    elif source_availability == "موجود" and book.price > 0:
+                        book.stock = max(1, book.stock)
 
                 featured = row.get("is_featured", "").strip().casefold()
                 if featured:
@@ -210,10 +246,11 @@ def import_books_csv(uploaded_file):
 
                 if book.sale_price is not None and book.sale_price > book.price:
                     raise ValueError("قیمت با تخفیف نمی‌تواند از قیمت اصلی بیشتر باشد.")
-                if is_new and not row.get("price", "").strip():
-                    raise ValueError("برای کتاب تازه، قیمت لازم است.")
                 book.full_clean(exclude=["categories"])
-                book.save()
+                if price_stock_only:
+                    book.save(update_fields=["price", "sale_price", "stock"])
+                else:
+                    book.save()
                 if getattr(book, "_csv_categories", None):
                     book.categories.set(book._csv_categories)
                 if is_new:
@@ -228,4 +265,4 @@ def import_books_csv(uploaded_file):
             transaction.set_rollback(True)
             raise BookCSVImportError(errors[:30])
 
-    return {"created": created, "updated": updated, "total": created + updated}
+    return {"created": created, "updated": updated, "skipped": skipped, "total": created + updated}

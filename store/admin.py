@@ -41,6 +41,7 @@ class SepPaymentAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 from .book_csv_import import BookCSVImportError, MAX_CSV_BYTES, import_books_csv
+from .book_cover_import import MAX_COVER_ZIP_BYTES, import_book_covers
 
 logger = logging.getLogger(__name__)
 
@@ -505,22 +506,34 @@ class KababBookAdminSite(admin.AdminSite):
         errors = []
         if request.method == "POST":
             uploaded_file = request.FILES.get("csv_file")
-            if not uploaded_file:
-                errors = ["یک فایل CSV انتخاب کنید."]
-            elif not uploaded_file.name.lower().endswith(".csv"):
+            cover_zip = request.FILES.get("cover_zip")
+            price_stock_only = request.POST.get("import_mode") == "price_stock"
+            if not uploaded_file and not cover_zip:
+                errors = ["فایل CSV یا ZIP جلدها را انتخاب کنید."]
+            elif uploaded_file and not uploaded_file.name.lower().endswith(".csv"):
                 errors = ["فقط فایل با پسوند CSV پذیرفته می‌شود."]
-            elif uploaded_file.size > MAX_CSV_BYTES:
-                errors = ["حجم فایل باید کمتر از ۵ مگابایت باشد."]
+            elif cover_zip and not cover_zip.name.lower().endswith(".zip"):
+                errors = ["بستهٔ جلدها باید فایل ZIP باشد."]
+            elif price_stock_only and (not uploaded_file or cover_zip):
+                errors = ["برای به‌روزرسانی قیمت و موجودی فقط فایل CSV انتخاب کنید."]
             else:
                 try:
-                    result = import_books_csv(uploaded_file)
+                    with transaction.atomic():
+                        result = import_books_csv(uploaded_file, price_stock_only=price_stock_only) if uploaded_file else None
+                        covers = import_book_covers(cover_zip) if cover_zip else None
                 except BookCSVImportError as exc:
                     errors = exc.errors
                 except Exception as exc:
                     logger.error("Book CSV import failed (%s).", type(exc).__name__)
                     errors = ["ورود فایل انجام نشد. ساختار فایل و مقادیر را بررسی کنید؛ جزئیات فنی بدون داده‌های محرمانه در گزارش برنامه ثبت شد."]
                 else:
-                    messages.success(request, f"ورود CSV انجام شد؛ {result['created']} کتاب تازه و {result['updated']} کتاب به‌روزشده.")
+                    if result is not None:
+                        messages.success(request, f"ورود CSV انجام شد؛ {result['created']} کتاب تازه و {result['updated']} کتاب به‌روزشده.")
+                        if result["skipped"]:
+                            messages.info(request, f"{result['skipped']} ردیف کتاب منطبق نداشت.")
+                    if covers is not None:
+                        linked, unmatched = covers
+                        messages.info(request, f"{linked} جلد به کتاب‌ها وصل شد. {unmatched} عکس کد منطبق نداشت.")
                     return redirect("admin:store-book-csv-import")
         context = {
             **self.each_context(request),
@@ -529,6 +542,7 @@ class KababBookAdminSite(admin.AdminSite):
             "has_permission": True,
             "errors": errors,
             "max_upload_mb": MAX_CSV_BYTES // (1024 * 1024),
+            "max_cover_zip_mb": MAX_COVER_ZIP_BYTES // (1024 * 1024),
         }
         return TemplateResponse(request, "admin/store/book_csv_import.html", context)
 
@@ -539,7 +553,7 @@ class KababBookAdminSite(admin.AdminSite):
         response["Content-Disposition"] = 'attachment; filename="kababoketab-books-template.csv"'
         response.write("\ufeff")
         writer = csv.writer(response)
-        writer.writerow(["عنوان", "اسم لاتین", "کد کتاب", "شابک", "نویسنده", "مترجم", "ناشر", "موضوع‌ها", "معرفی کتاب", "قیمت", "موجودی", "وزن (گرم)", "تعداد جلد", "تعداد صفحه", "سال انتشار شمسی", "سال انتشار میلادی", "قطع", "نوع جلد", "سری چاپ", "نشانی جلد", "پیشنهاد ویژه"])
+        writer.writerow(["عنوان", "اسم لاتین", "کد کتاب", "شابک", "نویسنده", "مترجم", "ناشر", "موضوع‌ها", "معرفی کتاب", "قیمت", "موجودی", "وضعیت موجودی", "وزن (گرم)", "تعداد جلد", "تعداد صفحه", "سال انتشار شمسی", "سال انتشار میلادی", "قطع", "نوع جلد", "سری چاپ", "نشانی جلد", "پیشنهاد ویژه"])
         return response
 
     def _permission_denied(self, request):

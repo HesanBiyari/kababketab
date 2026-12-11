@@ -7,7 +7,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
-from .book_csv_import import BookCSVImportError, import_books_csv
+from .book_csv_import import BookCSVImportError, MAX_CSV_BYTES, import_books_csv
 from .models import Author, Book, Category, Publisher
 
 
@@ -37,7 +37,7 @@ class BookCSVImportTests(TestCase):
 
         result = import_books_csv(uploaded)
 
-        self.assertEqual(result, {"created": 1, "updated": 1, "total": 2})
+        self.assertEqual(result, {"created": 1, "updated": 1, "skipped": 0, "total": 2})
         self.book.refresh_from_db()
         self.assertEqual(self.book.stock, 7)
         self.assertEqual(self.book.price, 200_000)  # empty cells preserve current values
@@ -77,7 +77,7 @@ class BookCSVImportTests(TestCase):
         response = self.client.get(reverse("admin:store-book-csv-import"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "بارگذاری مشخصات کتاب‌ها با CSV")
+        self.assertContains(response, "بارگذاری گروهی اطلاعات و جلد کتاب‌ها")
 
     def test_admin_csv_post_imports_uploaded_file(self):
         manager = get_user_model().objects.create_user(username="csv-manager", password="safe-password-123", is_staff=True)
@@ -100,10 +100,34 @@ class BookCSVImportTests(TestCase):
         response = self.client.post(url, {"csv_file": wrong_type})
         self.assertContains(response, "پسوند CSV")
 
-        too_large = SimpleUploadedFile("books.csv", b"x" * (5 * 1024 * 1024 + 1), content_type="text/csv")
+        too_large = SimpleUploadedFile("books.csv", b"x" * (MAX_CSV_BYTES + 1), content_type="text/csv")
         response = self.client.post(url, {"csv_file": too_large})
-        self.assertContains(response, "۵ مگابایت")
+        self.assertContains(response, "20 مگابایت")
         self.assertEqual(Book.objects.count(), 1)
+
+    def test_textual_stock_status_is_rejected_with_actionable_message(self):
+        uploaded = self.csv_file([
+            ["کتاب آزمایشی", "TEST-STATUS", "9780000000010", "", "", "", "", "", "180000", "", "موجود", "", "", "", "", ""],
+        ])
+
+        with self.assertRaises(BookCSVImportError) as caught:
+            import_books_csv(uploaded)
+
+        self.assertIn("عبارت‌هایی مثل «موجود» تعداد را مشخص نمی‌کنند", caught.exception.errors[0])
+        self.assertFalse(Book.objects.filter(isbn="9780000000010").exists())
+
+    def test_supplier_price_and_availability_update_preserves_metadata(self):
+        header = "کد کتاب,نام کتاب,قیمت پشت جلد (تومان),وضعیت موجودی\n"
+        for price, availability, expected_price, expected_stock in [
+            ("", "ناموجود", 200_000, 0), ("250000", "موجود", 250_000, 1),
+        ]:
+            data = header + f"OLD-1,عنوان دیگری,{price},{availability}\n"
+            uploaded = SimpleUploadedFile("books.csv", data.encode(), content_type="text/csv")
+            result = import_books_csv(uploaded, price_stock_only=True)
+            self.assertEqual(result["updated"], 1)
+            self.book.refresh_from_db()
+            self.assertEqual((self.book.price, self.book.stock), (expected_price, expected_stock))
+            self.assertEqual(self.book.title, "کتاب پیشین")
 
     def test_unauthorized_staff_cannot_open_csv_import(self):
         manager = get_user_model().objects.create_user(username="limited-manager", password="safe-password-123", is_staff=True)

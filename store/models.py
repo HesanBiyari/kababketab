@@ -2,7 +2,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import re
 
 from django.conf import settings
-from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
+from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator, URLValidator
 from django.db import models
 from django.db.models import Case, When, F, Value, IntegerField, DecimalField, ExpressionWrapper
 from django.db.models.functions import Round
@@ -45,6 +45,12 @@ class Author(models.Model):
         verbose_name_plural = "نویسنده‌ها"
     def __str__(self): return self.name
 
+def validate_book_cover_url(value):
+    prefix = settings.MEDIA_URL.rstrip("/") + "/book-covers/"
+    if value.startswith(prefix) and re.fullmatch(r"[a-f0-9]{64}(?:_[A-Za-z0-9]{7})?\.(jpg|webp)", value[len(prefix):]):
+        return
+    URLValidator(schemes=("http", "https"))(value)
+
 class Book(models.Model):
     title = models.CharField("عنوان", max_length=240)
     title_latin = models.CharField("عنوان لاتین", max_length=240, blank=True)
@@ -67,7 +73,7 @@ class Book(models.Model):
     format_size = models.CharField("قطع", max_length=60, blank=True)
     cover_type = models.CharField("نوع جلد", max_length=60, blank=True)
     edition_number = models.PositiveSmallIntegerField("سری چاپ", null=True, blank=True)
-    cover_url = models.URLField("نشانی تصویر جلد", blank=True)
+    cover_url = models.CharField("نشانی تصویر جلد", max_length=200, blank=True, validators=[validate_book_cover_url])
     is_featured = models.BooleanField("پیشنهاد ویژه", default=False)
     diamonds_reward = models.PositiveSmallIntegerField("الماس خرید", default=0)
     created_at = models.DateTimeField(auto_now_add=True)

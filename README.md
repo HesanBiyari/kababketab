@@ -60,7 +60,7 @@
 - متغیرهای محیطی می‌توانند از `.env` خوانده شوند. فایل واقعی `.env`، فایل‌های محیطی، لاگ و نسخه‌های پشتیبان در `.gitignore` هستند؛ فقط `.env.example` بدون رمز نمونه در مخزن نگه داشته می‌شود.
 - برای تولید، متغیرهای `DJANGO_SECRET_KEY`، `DJANGO_ALLOWED_HOSTS`، `DJANGO_CSRF_TRUSTED_ORIGINS` و `DB_*` را در محیط سرویس یا فایل محیطی خارج از مخزن تنظیم کنید. کاربر پایگاه داده فقط باید دسترسی لازم برنامه را داشته باشد.
 - نشست ورود ۲۴ ساعت پس از ورود منقضی می‌شود. در سرور تولید، فرمان `python manage.py clearsessions` را روزانه با محیط و کاربر سرویس سایت اجرا کنید تا رکوردهای نشست منقضی از پایگاه داده پاک شوند.
-- Static در `static/` توسعه و `staticfiles/` تولید نگهداری می‌شود؛ `collectstatic` خروجی را برای Nginx یا WhiteNoise آماده می‌کند. Media جدا از کد در `media/` قرار می‌گیرد و فایل CSV در زمان پردازش ذخیره نمی‌شود.
+- Static در `static/` توسعه و `staticfiles/` تولید نگهداری می‌شود؛ `collectstatic` خروجی را برای Nginx یا WhiteNoise آماده می‌کند. Media جدا از کد در `media/` قرار می‌گیرد؛ فایل CSV فقط هنگام پردازش خوانده می‌شود و جلدهای بارگذاری‌شده در `media/book-covers/` ذخیره می‌شوند.
 - برای Linux VPS نمونه‌های Nginx و systemd در `deploy/` قرار دارند. پس از نصب وابستگی‌ها، اجرای migrationها و `collectstatic`، سرویس را با Gunicorn بالا بیاورید و Nginx را برای HTTPS، فایل‌های استاتیک و پراکسی تنظیم کنید. در هاست‌های Django نیز کافی است محیط تولید، PostgreSQL و مسیرهای static/media را متناسب با میزبان فراهم کنید.
 - پیش از انتشار، این بررسی را با متغیرهای تولید معتبر اجرا کنید: `python manage.py check --deploy --settings=config.settings.production`.
 
