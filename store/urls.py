@@ -3,6 +3,8 @@ from django.contrib.auth import views as auth_views
 from . import sep, views
 from .mobile_login import mobile_login, register
 urlpatterns = [
+ path("publishers/", views.publisher_list, name="publisher_list"),
+ path("publishers/<str:slug>/", views.publisher_detail, name="publisher_detail"),
  path("tracking/dispatch/<int:pk>/", views.postal_dispatch_image, name="postal_dispatch_image"),
  path("accounts/sms/", mobile_login, name="mobile_login"),
  path("payment/sep/start/", sep.start, name="sep_start"),

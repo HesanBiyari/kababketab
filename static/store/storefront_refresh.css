@@ -104,3 +104,6 @@
 @media(max-width:700px){.why-kabab{margin-top:30px;padding-bottom:15px}.why-kabab>h2{min-height:92px;padding:18px 14px;font-size:20px}.why-kabab-card{margin-top:18px;padding:16px 18px}.why-kabab-card li{font-size:15px;line-height:1.9}}
 @media(max-width:760px){.brand-logo{width:250px}}
 @media(max-width:480px){.brand-logo{width:235px}}
+
+.publisher-strip.publisher-carousel{display:flex;overflow-x:auto;scroll-snap-type:inline mandatory;padding-bottom:12px}
+.publisher-carousel>a{flex:0 0 clamp(130px,18%,180px);scroll-snap-align:start}

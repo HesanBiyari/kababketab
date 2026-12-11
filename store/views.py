@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, F, Prefetch, Q, Sum
+from django.db.models import Avg, Case, F, Prefetch, Q, Sum, When
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -32,14 +32,33 @@ SORT_OPTIONS = {
     "rating": ("-avg_rating", "-created_at", "-pk"),
 }
 
+def available_first(books):
+    return books.order_by(Case(When(stock__gt=0, then=0), default=1), "-created_at", "-pk")
+
+
+def publisher_list(request):
+    query = request.GET.get("q", "").strip()[:100]
+    publishers = Publisher.objects.filter(name__icontains=query)
+    page = Paginator(publishers, 48).get_page(request.GET.get("page"))
+    return render(request, "store/publisher_list.html", {"page_obj": page, "query": query})
+
+
+def publisher_detail(request, slug):
+    publisher = get_object_or_404(Publisher, slug=slug)
+    books = available_first(publisher.books.select_related("author", "publisher"))
+    page = Paginator(books, 24).get_page(request.GET.get("page"))
+    return render(request, "store/publisher_detail.html", {"publisher": publisher, "page_obj": page})
+
+
 def home(request):
     bestsellers = Book.objects.annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered")))).filter(sold_count__gt=0).order_by("-sold_count", "title")[:8]
-    publishers = (Publisher.objects.filter(books__stock__gt=0).annotate(book_count=Sum("books__stock")).distinct().order_by("-book_count", "name")[:6])
+    publishers = Publisher.objects.filter(homepage_position__isnull=False).order_by("homepage_position", "name", "pk")
+    publisher_links = list(publishers[:12])
     publisher_rows = []
-    for publisher in publishers:
-        rows = (Book.objects.filter(publisher=publisher, stock__gt=0).order_by("-created_at")[:8])
-        if rows:
-            publisher_rows.append({"publisher": publisher, "books": rows})
+    for publisher in publisher_links:
+        books = list(available_first(publisher.books.select_related("author", "publisher"))[:8])
+        if books:
+            publisher_rows.append({"publisher": publisher, "books": books})
     topics = SummaryTopic.objects.all()[:12]
     custom_shelves = BookShelf.objects.filter(is_active=True).prefetch_related(
         Prefetch("items", queryset=BookShelfItem.objects.select_related("book", "book__author", "book__publisher").order_by("position", "pk"))
@@ -53,6 +72,7 @@ def home(request):
         "free_summary": Article.objects.filter(published=True, premium=False).first(),
         "categories": Category.objects.filter(parent__isnull=True)[:8],
         "publisher_rows": publisher_rows,
+        "publisher_links": publisher_links,
         "topics": topics,
         "settings": StoreSetting.load(),
     })
@@ -113,8 +133,8 @@ def book_list(request):
         books = books.annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered"))))
     elif sort == "rating":
         books = books.annotate(avg_rating=Avg("reviews__rating"))
-    order_by = SORT_OPTIONS.get(sort, ("-created_at", "-pk"))
-    books = books.order_by(*order_by)
+    order_by = SORT_OPTIONS.get(sort)
+    books = books.order_by(*order_by) if order_by else available_first(books)
     page_obj = Paginator(books.distinct(), 24).get_page(request.GET.get("page"))
     query_params = request.GET.copy()
     query_params.pop("page", None)

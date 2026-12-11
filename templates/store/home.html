@@ -19,7 +19,32 @@
 
 {% for shelf in custom_shelves %}{% if shelf.items.all %}<section class="section book-shelf-section"><div class="sectionhead"><div>{% if shelf.kicker %}<span class="shelf-kicker">{{ shelf.kicker }}</span>{% endif %}<h2>{{ shelf.title }}</h2></div></div><div class="book-shelf">{% for item in shelf.items.all %}{% include 'store/_book_card.html' with book=item.book %}{% endfor %}</div></section>{% endif %}{% endfor %}
 
-{% if publisher_rows %}<section class="section publisher-shelves"><div class="sectionhead"><div><span class="shelf-kicker">از ناشرهای محبوب</span><h2>تازه‌های ناشران</h2></div><a href="{% url 'book_list' %}">همهٔ کتاب‌ها ←</a></div><div class="publisher-strip">{% for row in publisher_rows %}<a href="{% url 'book_list' %}?publisher={{ row.publisher.slug }}"><span class="plogo">{{ row.publisher.name|slice:":1" }}</span>{{ row.publisher.name }}</a>{% endfor %}</div>{% for row in publisher_rows|slice:":3" %}<section class="publisher-shelf"><div class="sectionhead"><h3>{{ row.publisher.name }}</h3><a href="{% url 'book_list' %}?publisher={{ row.publisher.slug }}">همهٔ آثار این ناشر ←</a></div><div class="book-shelf">{% for book in row.books %}{% include 'store/_book_card.html' with book=book %}{% endfor %}</div></section>{% endfor %}</section>{% endif %}
+<section class="section">
+  <div class="sectionhead"><h2>ناشران</h2><a class="btn" href="{% url 'publisher_list' %}">تمام ناشران</a></div>
+  {% if publisher_links %}<div class="publisher-strip publisher-carousel" tabindex="0" aria-label="ناشران منتخب">
+    {% for publisher in publisher_links %}<a href="{% url 'publisher_detail' publisher.slug %}">{{ publisher.name }}</a>{% endfor %}
+  </div>{% endif %}
+</section>
+<section class="section">
+  <h2>خرید کتاب از میان رمان، ادبیات، الهیات و کتاب کودک</h2>
+  <p>در فروشگاه اینترنتی کباب و کتاب برای هر طعم و سلیقه‌ای کتاب داریم. در قفسه‌های ادبیات داستانی و غیرداستانی، علوم انسانی و کتاب‌های کودک و نوجوان بگردید و کتاب دلخواهتان را پیدا کنید.</p>
+</section>
+{% for row in publisher_rows %}
+<section class="section book-shelf-section">
+  <div class="sectionhead"><h2>{{ row.publisher.name }}</h2><a href="{% url 'publisher_detail' row.publisher.slug %}">تمام کتاب‌های این ناشر ←</a></div>
+  <div class="book-shelf" tabindex="0" aria-label="کتاب‌های {{ row.publisher.name }}">
+    {% for book in row.books %}{% include 'store/_book_card.html' with book=book %}{% endfor %}
+  </div>
+</section>
+{% endfor %}
+<section class="section">
+  <h2>چرا از کباب و کتاب خرید کنیم؟</h2>
+  <ul>
+    <li><strong>ضمانت سلامت فیزیکی.</strong> کتاب‌ها را با دقت بسته‌بندی می‌کنیم تا تمیز و سالم به دستتان برسند.</li>
+    <li><strong>ارسال سریع.</strong> سفارش‌ها را برای ارسال آماده می‌کنیم تا زودتر خواندن کتاب را شروع کنید.</li>
+    <li><strong>تخفیف‌های دوست‌داشتنی.</strong> تلاش می‌کنیم خرید کتاب برایتان به‌صرفه‌تر باشد.</li>
+  </ul>
+</section>
 
 
 {% if topics %}<section class="section"><div class="sectionhead"><div><span class="shelf-kicker">خواندنی‌های کوتاه</span><h2>خلاصه‌ها را بر اساس موضوع پیدا کن</h2></div><a href="{% url 'article_list' %}">همهٔ خلاصه‌ها ←</a></div><div class="chips">{% for topic in topics %}<a href="{% url 'article_list' %}?topic={{ topic.pk }}">{{ topic.name }}</a>{% endfor %}</div></section>{% endif %}

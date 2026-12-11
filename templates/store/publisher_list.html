@@ -1,0 +1,18 @@
+{% extends "store/base.html" %}
+{% block title %}تمام ناشران | کباب و کتاب{% endblock %}
+{% block content %}
+<section class="section">
+  <h1>تمام ناشران</h1>
+  <form method="get" role="search">
+    <label for="publisher-search">نام ناشر</label>
+    <input id="publisher-search" name="q" value="{{ query }}" maxlength="100">
+    <button class="btn" type="submit">جست‌وجو</button>
+  </form>
+  <div class="publisher-strip">
+    {% for publisher in page_obj %}
+    <a href="{% url 'publisher_detail' publisher.slug %}">{{ publisher.name }}</a>
+    {% empty %}<p>ناشری پیدا نشد.</p>{% endfor %}
+  </div>
+  {% include "store/_publisher_pagination.html" %}
+</section>
+{% endblock %}
