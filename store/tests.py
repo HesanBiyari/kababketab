@@ -178,7 +178,7 @@ class CheckoutTests(SetupMixin, TestCase):
         VerifiedMobile.objects.create(user=self.user, phone="+989120000000")
         self.client.force_login(self.user)
 
-    def test_wallet_pays_order_without_reward(self):
+    def test_wallet_pays_for_books_and_checkout_reserves_gateway_credit(self):
         self._verified_login()
         self._fill_cart()
         r = self._submit({
@@ -186,11 +186,13 @@ class CheckoutTests(SetupMixin, TestCase):
             "address": "تهران", "shipping_method": "pickup", "use_wallet": "on",
         })
         order = Order.objects.latest("pk")
-        self.assertEqual(order.status, "paid")
-        self.assertEqual(order.wallet_amount, order.total)
+        self.assertEqual(order.status, "pending")
+        self.assertEqual(order.postal_credit, 8500)
+        self.assertEqual(order.remaining_payment, 8500)
         wallet = WalletAccount.objects.get(user=self.user)
         self.assertFalse(KebabLedger.objects.filter(order=order, kind="purchase").exists())
-        self.assertEqual(wallet.balance, 500_000 - order.total)
+        self.assertEqual(wallet.balance, 500_000 - order.wallet_amount)
+        self.assertFalse(WalletTransaction.objects.filter(order=order, kind="postal_credit").exists())
 
     def test_legacy_coupon_is_ignored_at_checkout(self):
         Coupon.objects.create(code="SAVE10", discount_type="percent", value=50, maximum_discount=20_000, per_customer_limit=1)

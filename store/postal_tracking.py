@@ -7,6 +7,8 @@ from django.core.cache import cache
 
 
 POSTAL_TRACKING_URL = "https://s.api.ir/api/sw1/PostalTracking"
+LOOKUP_PRICE = 1700
+CHECKOUT_CREDIT = 5 * LOOKUP_PRICE
 
 
 def fetch_postal_events(code):

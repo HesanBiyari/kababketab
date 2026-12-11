@@ -7,6 +7,7 @@ from django.db import models
 from django.db.models import Case, When, F, Value, IntegerField, DecimalField, ExpressionWrapper
 from django.db.models.functions import Round
 from django.urls import reverse
+from django.utils import timezone
 
 class Category(models.Model):
     name = models.CharField("نام موضوع", max_length=120)
@@ -338,6 +339,7 @@ class Order(models.Model):
     status = models.CharField("وضعیت", max_length=16, choices=STATUS, default="pending")
     subtotal = models.PositiveIntegerField("جمع کالا (تومان)")
     shipping_cost = models.PositiveIntegerField("هزینه ارسال (تومان)", default=0)
+    postal_credit = models.PositiveIntegerField("اعتبار رهگیری (تومان)", default=0)
     coupon = models.ForeignKey(Coupon, null=True, blank=True, on_delete=models.SET_NULL, related_name="orders", verbose_name="کد تخفیف")
     coupon_discount = models.PositiveIntegerField("مبلغ تخفیف (تومان)", default=0)
     wallet_amount = models.PositiveIntegerField("پرداخت از کیف پول (تومان)", default=0)
@@ -348,7 +350,7 @@ class Order(models.Model):
         verbose_name = "سفارش"
         verbose_name_plural = "سفارش‌ها"
     @property
-    def total(self): return max(0, self.subtotal - self.coupon_discount) + self.shipping_cost
+    def total(self): return max(0, self.subtotal - self.coupon_discount) + self.shipping_cost + self.postal_credit
     @property
     def remaining_payment(self): return max(0, self.total - self.wallet_amount)
     def __str__(self): return self.tracking_code
@@ -409,6 +411,7 @@ class OrderItem(models.Model):
 class WalletTransaction(models.Model):
     KINDS = [("topup", "درخواست شارژ"), ("order_payment", "پرداخت سفارش"), ("refund", "بازگشت وجه سفارش"), ("adjustment", "اصلاح مدیریتی"), ("wheel_prize", "جایزهٔ گردونهٔ شانس")]
     DIRECTIONS = [("credit", "افزایش"), ("debit", "کاهش")]
+    KINDS += [("postal_credit", "اعتبار خریداری‌شدهٔ رهگیری"), ("postal_lookup", "هزینهٔ استعلام پستی")]
     STATUSES = [("pending", "در انتظار بررسی"), ("posted", "ثبت‌شده"), ("rejected", "ردشده")]
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="wallet_transactions", verbose_name="مشتری")
     order = models.ForeignKey(Order, null=True, blank=True, on_delete=models.PROTECT, related_name="wallet_transactions", verbose_name="سفارش")
@@ -417,15 +420,32 @@ class WalletTransaction(models.Model):
     amount = models.PositiveIntegerField("مبلغ (تومان)", validators=[MinValueValidator(1)])
     status = models.CharField("وضعیت", max_length=10, choices=STATUSES, default="pending")
     note = models.CharField("توضیح", max_length=240, blank=True)
+    postal_request_id = models.UUIDField(null=True, blank=True)
     created_at = models.DateTimeField("تاریخ ثبت", auto_now_add=True)
     processed_at = models.DateTimeField("تاریخ پردازش", null=True, blank=True)
     processed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="processed_wallet_transactions", verbose_name="مدیر پردازش‌کننده")
     class Meta:
         ordering = ["-created_at"]
-        constraints = [models.UniqueConstraint(fields=["order", "kind"], condition=models.Q(order__isnull=False), name="unique_wallet_order_kind")]
+        constraints = [
+            models.UniqueConstraint(fields=["order", "kind"], condition=models.Q(order__isnull=False), name="unique_wallet_order_kind"),
+            models.UniqueConstraint(fields=["user", "postal_request_id"], name="unique_user_postal_request"),
+        ]
         verbose_name = "گردش کیف پول"
         verbose_name_plural = "گردش‌های کیف پول"
     def __str__(self): return f"{self.get_kind_display()} — {self.amount:,} تومان"
+
+class PostalDispatchPage(models.Model):
+    dispatch_date = models.DateField("تاریخ ارسال", default=timezone.localdate, db_index=True)
+    image = models.BinaryField()
+
+    class Meta:
+        ordering = ["dispatch_date", "pk"]
+        verbose_name = "برگهٔ ارسال پستی"
+        verbose_name_plural = "برگه‌های ارسال پستی"
+
+    def __str__(self):
+        return str(self.dispatch_date)
+
 
 class SupportTicket(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tickets")

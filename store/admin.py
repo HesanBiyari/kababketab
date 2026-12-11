@@ -3,6 +3,8 @@ import io
 import logging
 
 from django.contrib import admin, messages
+from django import forms
+from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
 from django.core.paginator import Paginator
@@ -20,7 +22,8 @@ from django.urls import path, reverse
 from datetime import timedelta
 from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction
 from .wallet_services import process_wallet_transaction, settle_order_discounts
-from .models import SepPayment
+from .models import PostalDispatchPage, SepPayment
+from .postal_dispatch import render_dispatch_upload
 from .sms import notify_order_status
 
 
@@ -163,18 +166,18 @@ class OrderAdmin(admin.ModelAdmin):
     actions = ("mark_ready", "mark_shipped")
     list_per_page = 40
     date_hierarchy = "created_at"
-    readonly_fields = ("tracking_code", "created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount")
+    readonly_fields = ("tracking_code", "created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount", "postal_credit")
     fieldsets = (
         ("مشتری و دریافت", {"fields": ("user", "customer_name", "phone", "email", "address", "postal_code", "customer_note")}),
         ("وضعیت سفارش", {"fields": ("tracking_code", "status", "shipping_method", "postal_tracking_code", "received_at")}),
-        ("مبالغ", {"fields": ("subtotal", "coupon_discount", "wallet_amount", "shipping_cost")}),
+        ("مبالغ", {"fields": ("subtotal", "coupon_discount", "wallet_amount", "shipping_cost", "postal_credit")}),
         ("زمان", {"fields": ("created_at",)}),
     )
     inlines = []
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(
-            display_total=Greatest(Value(0), F("subtotal") - F("coupon_discount")) + F("shipping_cost"),
+            display_total=Greatest(Value(0), F("subtotal") - F("coupon_discount")) + F("shipping_cost") + F("postal_credit"),
         )
 
     def changelist_view(self, request, extra_context=None):
@@ -383,6 +386,44 @@ class StoreUserAdmin(UserAdmin):
     list_filter = ("is_staff", "is_active", "date_joined")
     ordering = ("-date_joined",)
 
+class PostalDispatchUploadForm(forms.ModelForm):
+    upload = forms.FileField(label="عکس یا فایل PDF")
+    public_copy = forms.BooleanField(label="این نسخه برای انتشار عمومی آماده است و اطلاعات شخصی ندارد.")
+
+    def clean_upload(self):
+        return render_dispatch_upload(self.cleaned_data["upload"])
+
+    def clean_dispatch_date(self):
+        day = self.cleaned_data["dispatch_date"]
+        today = timezone.localdate()
+        if not today - timedelta(days=6) <= day <= today:
+            raise forms.ValidationError("تاریخ ارسال باید در هفت روز اخیر باشد.")
+        return day
+
+
+@admin.register(PostalDispatchPage)
+class PostalDispatchPageAdmin(admin.ModelAdmin):
+    form = PostalDispatchUploadForm
+    fields = ("dispatch_date", "upload", "public_copy")
+    list_display = ("dispatch_date", "id")
+    date_hierarchy = "dispatch_date"
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return obj is None and super().has_view_permission(request, obj)
+
+    def save_model(self, request, obj, form, change):
+        images = form.cleaned_data["upload"]
+        obj.image = images[0]
+        super().save_model(request, obj, form, change)
+        PostalDispatchPage.objects.bulk_create(
+            PostalDispatchPage(dispatch_date=obj.dispatch_date, image=image) for image in images[1:]
+        )
+        PostalDispatchPage.objects.filter(dispatch_date__lt=timezone.localdate() - timedelta(days=6)).delete()
+
+
 class KababBookAdminSite(admin.AdminSite):
     site_header = "مدیریت کباب و کتاب"
     site_title = "مدیریت فروشگاه"
@@ -394,7 +435,7 @@ class KababBookAdminSite(admin.AdminSite):
             "کتاب‌ها و صفحهٔ اصلی": {"Book", "BookShelf", "Category", "Publisher", "Author", "StorePage"},
             "سفارش‌ها و مرجوعی‌ها": {"Order", "ReturnRequest"},
             "مشتریان": {"WalletAccount", "WalletTransaction"},
-            "محتوا و پشتیبانی": {"Article", "PodcastEpisode", "SummaryTopic", "SupportTicket", "Review"},
+            "محتوا و پشتیبانی": {"Article", "PodcastEpisode", "SummaryTopic", "SupportTicket", "Review", "PostalDispatchPage"},
             "انبار و تأمین‌کننده‌ها": {"SupplierSource", "SupplierOffer"},
             "تنظیمات فروشگاه": {"StoreSetting", "ShippingRate", "StoreNavLink"},
         }

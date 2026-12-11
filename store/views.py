@@ -16,7 +16,11 @@ from .models import Article, Book, BookShelf, BookShelfItem, Category, Membershi
 from .utils import normalize_phone
 from .sms import notify_order_status
 import secrets
-from .postal_tracking import fetch_postal_events
+from datetime import timedelta
+from uuid import UUID, uuid4
+from django.http import HttpResponse
+from .models import PostalDispatchPage
+from .postal_tracking import CHECKOUT_CREDIT, LOOKUP_PRICE, fetch_postal_events
 
 MAX_CART_LINES = 40
 MAX_LINE_QUANTITY = 20
@@ -285,6 +289,7 @@ def checkout(request):
             "form": form, "extras_form": extras_form, "lines": lines, "subtotal": subtotal,
             "checkout_key": request.session["checkout_key"],
             "wallet_balance": wallet.balance if wallet else 0,
+            "postal_credit": CHECKOUT_CREDIT,
         })
 
     if notice and request.method == "POST":
@@ -341,11 +346,12 @@ def checkout(request):
                 shipping_cost = 0
                 order.customer_note = (order.customer_note + "\n" if order.customer_note else "") + "ارسال رایگان (خرید بالای سقف تعیین‌شده)"
             order.shipping_cost = shipping_cost
+            order.postal_credit = CHECKOUT_CREDIT
 
             if request.user.is_authenticated and extras_form.cleaned_data["use_wallet"]:
                 wallet = WalletAccount.objects.select_for_update().filter(user=request.user).first()
             wallet_available = wallet.balance if wallet and extras_form.cleaned_data["use_wallet"] else 0
-            order.wallet_amount = min(wallet_available, max(0, order.total))
+            order.wallet_amount = min(wallet_available, order.total - order.postal_credit)
             order.status = "paid" if order.wallet_amount == order.total else "pending"
             order.checkout_key = checkout_key
             try:
@@ -455,21 +461,65 @@ def podcast(request):
     from .models import PodcastEpisode, SummaryTopic
     return render(request, "store/podcast.html", {"topics": SummaryTopic.objects.all(), "episodes": PodcastEpisode.objects.filter(published=True).select_related("topic")})
 
+def recent_dispatch_pages():
+    today = timezone.localdate()
+    return PostalDispatchPage.objects.filter(dispatch_date__range=(today - timedelta(days=6), today))
+
+
+def postal_dispatch_image(request, pk):
+    page = get_object_or_404(recent_dispatch_pages(), pk=pk)
+    response = HttpResponse(page.image, content_type="image/jpeg")
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
 def postal_tracking(request):
-    code = request.GET.get("code", "").strip()
+    code = request.POST.get("code", "").strip()
     events = None
     error = ""
-    if code:
+    if request.method == "POST":
+        if not request.user.is_authenticated:
+            return redirect(f"{reverse('login')}?next={reverse('postal_tracking')}")
         code = code.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+        try:
+            request_id = UUID(request.POST.get("request_id", ""))
+        except ValueError:
+            request_id = None
         if not (1 <= len(code) <= 40 and code.isascii() and code.isdecimal()):
             error = "کد رهگیری را فقط با ارقام وارد کنید."
+        elif not request_id:
+            error = "فرم استعلام منقضی شده است. دوباره تلاش کنید."
         else:
-            events = fetch_postal_events(code)
-            if events is None:
-                error = "استعلام آنلاین فعلاً در دسترس نیست. می‌توانید کد را در سامانهٔ پست وارد کنید."
-            elif not events:
-                error = "هنوز رویدادی برای این کد در پاسخ سامانه ثبت نشده است."
-    return render(request, "store/postal_tracking.html", {"events": events, "error": error, "code": code})
+            with transaction.atomic():
+                wallet, _ = WalletAccount.objects.select_for_update().get_or_create(user=request.user)
+                if WalletTransaction.objects.filter(user=request.user, postal_request_id=request_id).exists():
+                    error = "این درخواست قبلاً پردازش شده است."
+                elif wallet.balance < LOOKUP_PRICE:
+                    error = "موجودی کیف پول برای استعلام کافی نیست."
+                else:
+                    events = fetch_postal_events(code)
+                    if events:
+                        wallet.balance -= LOOKUP_PRICE
+                        wallet.save(update_fields=["balance", "updated_at"])
+                        WalletTransaction.objects.create(
+                            user=request.user, kind="postal_lookup", direction="debit",
+                            amount=LOOKUP_PRICE, status="posted", processed_at=timezone.now(),
+                            postal_request_id=request_id,
+                        )
+                    elif events is None:
+                        error = "استعلام آنلاین فعلاً در دسترس نیست."
+                    else:
+                        error = "هنوز رویدادی برای این کد در پاسخ سامانه ثبت نشده است."
+    days = list(recent_dispatch_pages().order_by("-dispatch_date").values_list("dispatch_date", flat=True).distinct())
+    selected_day = next((day for day in days if day.isoformat() == request.GET.get("day")), days[0] if days else None)
+    pages = recent_dispatch_pages().filter(dispatch_date=selected_day).values_list("pk", flat=True)
+    dispatch_page = Paginator(pages, 1).get_page(request.GET.get("sheet"))
+    return render(request, "store/postal_tracking.html", {
+        "events": events, "error": error, "code": code, "days": days, "selected_day": selected_day,
+        "dispatch_page": dispatch_page, "request_id": uuid4(), "lookup_price": LOOKUP_PRICE,
+    })
 
 @login_required
 def ticket_list(request):

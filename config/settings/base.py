@@ -110,7 +110,7 @@ RATELIMIT_RULES = {
     "mobile_login": {"POST": (20, 300)},
     "register": {"POST": (10, 3600)},
     "order_lookup": {"POST": (40, 300)},
-    "postal_tracking": {"GET": (40, 300)},
+    "postal_tracking": {"GET": (40, 300), "POST": (20, 300)},
     "return_request": {"POST": (10, 3600)},
     "checkout": {"POST": (12, 600)},
     "cart_add": {"POST": (90, 300)},

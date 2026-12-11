@@ -97,3 +97,15 @@ def settle_order_discounts(order, status, actor=None):
         CouponRedemption.objects.filter(order=order, status__in=("reserved", "used")).update(status="released")
     elif status == "paid":
         CouponRedemption.objects.filter(order=order, status="reserved").update(status="used")
+        if order.postal_credit and order.user_id:
+            wallet, _ = WalletAccount.objects.select_for_update().get_or_create(user_id=order.user_id)
+            _, created = WalletTransaction.objects.get_or_create(
+                order=order, kind="postal_credit",
+                defaults={
+                    "user_id": order.user_id, "direction": "credit", "status": "posted",
+                    "amount": order.postal_credit, "processed_at": timezone.now(),
+                },
+            )
+            if created:
+                wallet.balance += order.postal_credit
+                wallet.save(update_fields=["balance", "updated_at"])

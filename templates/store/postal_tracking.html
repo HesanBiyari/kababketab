@@ -1,25 +1,66 @@
 {% extends "store/base.html" %}
+{% load fa %}
 {% block title %}رهگیری مرسولات پستی | کباب و کتاب{% endblock %}
 {% block content %}
-<article class="reading">
-  <h1>رهگیری مرسوله پستی</h1>
-  <form class="lookup" method="get">
-    <label>کد رهگیری پستی
-      <input name="code" value="{{ code }}" inputmode="numeric" maxlength="40" required>
-    </label>
-    <button class="btn">استعلام</button>
-  </form>
-  {% if error %}<p class="message" role="status">{{ error }}</p>{% endif %}
-  {% if events %}
-    <section class="orderresult">
-      <h2>رویدادهای مرسوله</h2>
-      <ul>
-        {% for event in events %}
-          <li>{{ event.event }} <bdi>{{ event.date }} {{ event.time }}</bdi></li>
+<style>
+  .postal-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.25rem; align-items: start; }
+  .postal-days, .postal-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-block: 1rem; }
+  .postal-days a[aria-current] { font-weight: bold; text-decoration: underline; }
+  .postal-sheet { display: block; width: 100%; height: auto; }
+  @media (max-width: 760px) { .postal-layout { grid-template-columns: 1fr; } }
+</style>
+<h1>رهگیری مرسولات پستی</h1>
+<div class="postal-layout" dir="rtl">
+  <section class="reading">
+    <h2>برگه‌های ارسال</h2>
+    {% if days %}
+      <nav class="postal-days" aria-label="روزهای ارسال">
+        {% for day in days %}
+          <a href="?day={{ day|date:'Y-m-d' }}" {% if day == selected_day %}aria-current="page"{% endif %}>{{ day|date:"Y/m/d" }}</a>
         {% endfor %}
-      </ul>
-    </section>
-  {% endif %}
-  <a href="https://tracking.post.ir/" target="_blank" rel="noopener">رفتن به سامانهٔ رهگیری پست ←</a>
-</article>
+      </nav>
+      {% for pk in dispatch_page %}
+        <a href="{% url 'postal_dispatch_image' pk %}" target="_blank" rel="noopener">
+          <img class="postal-sheet" src="{% url 'postal_dispatch_image' pk %}" alt="برگهٔ ارسال {{ selected_day|date:'Y/m/d' }}">
+        </a>
+      {% endfor %}
+      <nav class="postal-pagination" aria-label="ورق زدن برگه‌ها">
+        {% if dispatch_page.has_previous %}<a href="?day={{ selected_day|date:'Y-m-d' }}&amp;sheet={{ dispatch_page.previous_page_number }}">برگهٔ قبل</a>{% endif %}
+        <span>{{ dispatch_page.number|fa_num }} از {{ dispatch_page.paginator.num_pages|fa_num }}</span>
+        {% if dispatch_page.has_next %}<a href="?day={{ selected_day|date:'Y-m-d' }}&amp;sheet={{ dispatch_page.next_page_number }}">برگهٔ بعد</a>{% endif %}
+      </nav>
+    {% else %}
+      <p>در هفت روز اخیر برگه‌ای منتشر نشده است.</p>
+    {% endif %}
+  </section>
+  <section class="reading">
+    <h2>استعلام وضعیت مرسوله</h2>
+    <p>کد رهگیری را از برگهٔ ارسال یا پیامک پست بردارید و فقط ارقام آن را وارد کنید. برای هر استعلامی که نتیجه دارد، {{ lookup_price|fa_num }} تومان از کیف پولتان کم می‌شود.</p>
+    {% if user.is_authenticated %}
+      <form class="lookup" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="request_id" value="{{ request_id }}">
+        <label>کد رهگیری پستی
+          <input name="code" value="{{ code }}" inputmode="numeric" maxlength="40" required>
+        </label>
+        <button class="btn">استعلام</button>
+      </form>
+      <p><a href="{% url 'wallet' %}">مشاهدهٔ موجودی و شارژ کیف پول</a></p>
+    {% else %}
+      <a class="btn" href="{% url 'login' %}?next={% url 'postal_tracking' %}">ورود برای استعلام</a>
+    {% endif %}
+    {% if error %}<p class="message" role="status">{{ error }}</p>{% endif %}
+    {% if events %}
+      <div class="orderresult">
+        <h3>رویدادهای مرسوله</h3>
+        <ul>
+          {% for event in events %}
+            <li>{{ event.event }} <bdi>{{ event.date }} {{ event.time }}</bdi></li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    <a href="https://tracking.post.ir/" target="_blank" rel="noopener">سامانهٔ رهگیری پست ←</a>
+  </section>
+</div>
 {% endblock %}
