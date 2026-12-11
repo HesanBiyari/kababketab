@@ -652,10 +652,10 @@ class KababBookAdminSite(admin.AdminSite):
     def print_order_view(self, request, order_id):
         if not request.user.has_perm("store.view_order"):
             raise PermissionDenied
-        order = get_object_or_404(Order.objects.prefetch_related("items"), pk=order_id)
+        order = get_object_or_404(Order, pk=order_id)
         context = {
             **self.each_context(request), "title": f"چاپ سفارش {order.tracking_code}",
-            "order": order, "items": order.items.all(),
+            "order": order, "items": order.items.select_related("book__publisher").order_by("pk"),
         }
         return TemplateResponse(request, "admin/store_order_print.html", context)
 
