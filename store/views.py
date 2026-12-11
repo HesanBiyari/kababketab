@@ -121,17 +121,26 @@ def book_list(request):
         if selected_obj:
             category_ids = [selected_obj.pk] + list(selected_obj.children.values_list("pk", flat=True))
             books = books.filter(categories__id__in=category_ids)
-    if publisher:
+    if publisher and not request.GET.get("publisher_name", "").strip():
         publisher_id = _filter_number(publisher)
         books = books.filter(publisher_id=publisher_id) if publisher_id is not None else books.filter(publisher__slug=publisher)
-    year = request.GET.get("year", "")
-    decade = request.GET.get("decade", "")
-    year_num = _filter_number(year, 4)
-    decade_num = _filter_number(decade, 4)
-    if year_num is not None and 1200 <= year_num <= 1405:
-        books = books.filter(publication_year=year_num)
-    elif decade_num is not None and 1200 <= decade_num <= 1400:
-        books = books.filter(publication_year__gte=decade_num, publication_year__lte=decade_num + 9)
+    people_filters = {
+        parameter: " ".join(request.GET.get(parameter, "")[:160].split())
+        for parameter in ("publisher_name", "author_name", "translator_name")
+    }
+    for parameter, field in (
+        ("publisher_name", "publisher__name"),
+        ("author_name", "author__name"),
+        ("translator_name", "translator"),
+    ):
+        value = people_filters[parameter].translate(str.maketrans("يك", "یک"))
+        if parameter == "publisher_name":
+            value = value.removeprefix("انتشارات ").removeprefix("نشر ")
+        if value:
+            normalized_field = Replace(Replace(F(field), Value("ي"), Value("ی")), Value("ك"), Value("ک"))
+            books = books.alias(_filter_name=normalized_field)
+            for word in value.split():
+                books = books.filter(_filter_name__icontains=word)
     price_min = request.GET.get("min_price", "")
     price_max = request.GET.get("max_price", "")
     min_amount = _filter_number(price_min)
@@ -165,9 +174,20 @@ def book_list(request):
     sort_params.pop("sort", None)
     category_params = query_params.copy()
     category_params.pop("category", None)
-    years = Book.objects.filter(publication_year__gte=1200, publication_year__lte=1405).values_list("publication_year", flat=True).distinct().order_by("-publication_year")
-    decades = sorted({(y // 10) * 10 for y in years}, reverse=True)
-    return render(request, "store/book_list.html", {"books": page_obj.object_list, "page_obj": page_obj, "query_string": query_params.urlencode(), "sort_query": sort_params.urlencode(), "category_query": category_params.urlencode(), "topic_groups": TOPIC_GROUPS, "publishers": Publisher.objects.all(), "years": years, "decades": decades, "query": query, "selected_category": category, "selected_category_obj": selected_obj, "selected_publisher": publisher, "selected_year": year, "selected_decade": decade, "selected_min_price": price_min, "selected_max_price": price_max, "in_stock": in_stock, "selected_sort": sort, "discounted": request.GET.get("discounted", "")})
+    page_links = tuple(
+        None if page == page_obj.paginator.ELLIPSIS else page
+        for page in page_obj.paginator.get_elided_page_range(page_obj.number, on_each_side=1, on_ends=1)
+    )
+    return render(request, "store/book_list.html", {
+        "books": page_obj.object_list, "page_obj": page_obj, "page_links": page_links,
+        "query_string": query_params.urlencode(), "sort_query": sort_params.urlencode(),
+        "category_query": category_params.urlencode(), "topic_groups": TOPIC_GROUPS,
+        "query": query, "selected_category": category, "selected_category_obj": selected_obj,
+        "selected_publisher": publisher, "people_filters": people_filters,
+        "selected_min_price": price_min, "selected_max_price": price_max, "in_stock": in_stock,
+        "selected_sort": sort, "discounted": request.GET.get("discounted", ""),
+    })
+
 
 def book_detail(request, slug):
     book = get_object_or_404(Book.objects.prefetch_related("categories", "reviews__user"), slug=slug)

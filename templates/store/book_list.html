@@ -1,4 +1,4 @@
-{% extends 'store/base.html' %}
+{% extends 'store/base.html' %}{% load fa %}
 {% block title %}{% if query %}جست‌وجوی «{{ query }}»{% elif selected_category_obj %}{{ selected_category_obj.name }} | خرید کتاب{% else %}خرید کتاب | فروشگاه اینترنتی کباب و کتاب{% endif %}{% endblock %}
 {% block meta_description %}{% if selected_category_obj %}خرید آنلاین کتاب‌های {{ selected_category_obj.name }} با تخفیف و ارسال سریع از کتابفروشی کباب و کتاب.{% else %}فروشگاه اینترنتی کباب و کتاب؛ خرید آنلاین کتاب با تخفیف، فیلتر موضوع، ناشر، سال انتشار و قیمت.{% endif %}{% endblock %}
 {% block content %}
@@ -33,11 +33,25 @@
 <input type="hidden" name="sort" value="{{ selected_sort }}">
 <input type="hidden" name="stock" value="{{ in_stock }}">
 <input type="hidden" name="discounted" value="{{ discounted }}">
-<input type="hidden" name="category" value="{% if selected_category_obj %}{{ selected_category_obj.slug }}{% endif %}">
-<p style="display:flex;flex-direction:column;gap:4px;margin:8px 0"><label>ناشر</label><select name="publisher"><option value="">همهٔ ناشرها</option>{% for p in publishers %}<option value="{{ p.id }}" {% if selected_publisher == p.id|stringformat:'s' %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></p>
-<p style="display:flex;flex-direction:column;gap:4px;margin:8px 0"><label>دههٔ انتشار</label><select name="decade"><option value="">همهٔ دهه‌ها</option>{% for d in decades %}<option value="{{ d }}" {% if selected_decade == d|stringformat:'s' %}selected{% endif %}>دههٔ {{ d }}</option>{% endfor %}</select></p>
-<p style="display:flex;flex-direction:column;gap:4px;margin:8px 0"><label>سال انتشار</label><select name="year"><option value="">همهٔ سال‌ها</option>{% for y in years %}<option value="{{ y }}" {% if selected_year == y|stringformat:'s' %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></p>
-<p style="display:flex;gap:6px;margin:8px 0"><input name="min_price" type="number" min="0" style="width:50%" value="{{ selected_min_price }}" placeholder="از (تومان)"><input name="max_price" type="number" min="0" style="width:50%" value="{{ selected_max_price }}" placeholder="تا (تومان)"></p>
+<div class="catalog-filter-field">
+  <label for="filter-genre">ژانر کتاب</label>
+  <select id="filter-genre" name="category">
+    <option value="">همهٔ ژانرها</option>
+    {% for group in topic_groups %}
+    <optgroup label="{{ group.name }}">
+      {% for topic in group.topics %}
+      <option value="{{ topic.slug }}" {% if selected_category == topic.slug %}selected{% endif %}>{{ topic.name }}</option>
+      {% endfor %}
+    </optgroup>
+    {% endfor %}
+  </select>
+</div>
+{% if selected_publisher and not people_filters.publisher_name %}<input type="hidden" name="publisher" value="{{ selected_publisher }}">{% endif %}
+<div class="catalog-filter-field"><label for="filter-publisher">جست‌وجوی ناشر</label><input id="filter-publisher" name="publisher_name" value="{{ people_filters.publisher_name }}" maxlength="160" placeholder="مثلاً چشمه"></div>
+<div class="catalog-filter-field"><label for="filter-author">نویسنده</label><input id="filter-author" name="author_name" value="{{ people_filters.author_name }}" maxlength="160" placeholder="مثلاً عباس معروفی"></div>
+<div class="catalog-filter-field"><label for="filter-translator">مترجم</label><input id="filter-translator" name="translator_name" value="{{ people_filters.translator_name }}" maxlength="160" placeholder="نام مترجم"></div>
+<div class="catalog-filter-field"><label for="filter-min-price">کمترین قیمت (تومان)</label><input id="filter-min-price" name="min_price" type="number" min="0" value="{{ selected_min_price }}"></div>
+<div class="catalog-filter-field"><label for="filter-max-price">بیشترین قیمت (تومان)</label><input id="filter-max-price" name="max_price" type="number" min="0" value="{{ selected_max_price }}"></div>
 <button class="btn teal full" type="submit">اعمال فیلتر</button>
 </form>
 </details>
@@ -59,13 +73,20 @@
 <div class="empty">کتابی با این مشخصات پیدا نشد. <a href="{% url 'tickets' %}">برای موجودی یا قیمت از پشتیبانی بپرسید</a>.</div>
 {% endfor %}
 </div>
-{% if page_obj.paginator.num_pages > 1 %}
-<nav class="pagination" aria-label="صفحه‌های کتاب‌ها">
-{% if page_obj.has_previous %}<a href="?{% if query_string %}{{ query_string|safe }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">قبلی</a>{% endif %}
-<span class="current">صفحهٔ {{ page_obj.number }}</span>
-{% if page_obj.has_next %}<a href="?{% if query_string %}{{ query_string|safe }}&amp;{% endif %}page={{ page_obj.next_page_number }}">بعدی</a>{% endif %}
-</nav>
+<nav class="pagination catalog-pagination" aria-label="صفحه‌های کتاب‌ها">
+<p>صفحهٔ <strong>{{ page_obj.number|fa_num }}</strong> از <strong>{{ page_obj.paginator.num_pages|fa_num }}</strong></p>
+{% if page_obj.has_other_pages %}
+<div class="catalog-page-links">
+  {% if page_obj.has_previous %}<a href="?{% if query_string %}{{ query_string }}&amp;{% endif %}page={{ page_obj.previous_page_number }}" rel="prev">قبلی</a>{% endif %}
+  {% for number in page_links %}
+    {% if not number %}<span aria-hidden="true">…</span>
+    {% elif number == page_obj.number %}<span class="current" aria-current="page">{{ number|fa_num }}</span>
+    {% else %}<a aria-label="صفحهٔ {{ number|fa_num }}" href="?{% if query_string %}{{ query_string }}&amp;{% endif %}page={{ number }}">{{ number|fa_num }}</a>{% endif %}
+  {% endfor %}
+  {% if page_obj.has_next %}<a href="?{% if query_string %}{{ query_string }}&amp;{% endif %}page={{ page_obj.next_page_number }}" rel="next">بعدی</a>{% endif %}
+</div>
 {% endif %}
+</nav>
 </div>
 </div>
 <script>if(matchMedia("(max-width: 700px)").matches)document.querySelector(".filter-panel")?.removeAttribute("open");</script>
