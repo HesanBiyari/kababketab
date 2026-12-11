@@ -88,6 +88,7 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 LANGUAGE_CODE = "fa-ir"
 TIME_ZONE = "Asia/Tehran"
+APIIR_TOKEN = os.environ.get("APIIR_TOKEN", "").strip()
 USE_I18N = True
 USE_TZ = True
 NUMBER_GROUPING = 3

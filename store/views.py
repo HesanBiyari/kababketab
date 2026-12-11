@@ -16,6 +16,7 @@ from .models import Article, Book, BookShelf, BookShelfItem, Category, Membershi
 from .utils import normalize_phone
 from .sms import notify_order_status
 import secrets
+from .postal_tracking import fetch_postal_events
 
 MAX_CART_LINES = 40
 MAX_LINE_QUANTITY = 20
@@ -455,11 +456,20 @@ def podcast(request):
     return render(request, "store/podcast.html", {"topics": SummaryTopic.objects.all(), "episodes": PodcastEpisode.objects.filter(published=True).select_related("topic")})
 
 def postal_tracking(request):
-    order = None
-    code = request.GET.get("code", "")[:40].strip()
+    code = request.GET.get("code", "").strip()
+    events = None
+    error = ""
     if code:
-        order = Order.objects.filter(postal_tracking_code__iexact=code).first()
-    return render(request, "store/postal_tracking.html", {"order": order, "code": code})
+        code = code.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+        if not (1 <= len(code) <= 40 and code.isascii() and code.isdecimal()):
+            error = "کد رهگیری را فقط با ارقام وارد کنید."
+        else:
+            events = fetch_postal_events(code)
+            if events is None:
+                error = "استعلام آنلاین فعلاً در دسترس نیست. می‌توانید کد را در سامانهٔ پست وارد کنید."
+            elif not events:
+                error = "هنوز رویدادی برای این کد در پاسخ سامانه ثبت نشده است."
+    return render(request, "store/postal_tracking.html", {"events": events, "error": error, "code": code})
 
 @login_required
 def ticket_list(request):
