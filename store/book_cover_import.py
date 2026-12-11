@@ -8,6 +8,7 @@ from django.core.files.storage import default_storage
 
 from .book_csv_import import BookCSVImportError
 from .models import Book
+from .templatetags.book_media import generate_thumbnail
 
 
 MAX_COVER_ZIP_BYTES = 100 * 1024 * 1024
@@ -64,6 +65,7 @@ def import_book_covers(upload):
                 if not default_storage.exists(name):
                     name = default_storage.save(name, ContentFile(archive.read(entries[book.code])))
                 book.cover_url = default_storage.url(name)
+                generate_thumbnail(name)
             Book.objects.bulk_update(books.values(), ["cover_url"])
     except (BadZipFile, RuntimeError, NotImplementedError) as exc:
         raise BookCSVImportError(["فایل ZIP خراب است یا با رمز یا فشرده‌سازی پشتیبانی‌نشده ساخته شده است."]) from exc

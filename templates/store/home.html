@@ -1,4 +1,4 @@
-{% extends "store/base.html" %}{% load fa %}
+{% extends "store/base.html" %}{% load fa static %}
 {% block title %}کباب و کتاب | جایی برای پیدا کردن کتاب بعدی‌ات{% endblock %}
 {% block meta_description %}کتاب‌های تازه، پرفروش و پیشنهادهای کباب و کتاب را پیدا کن؛ مشخصات کامل، قیمت روز و خرید آنلاین با ارسال به سراسر ایران.{% endblock %}
 {% block content %}
@@ -21,7 +21,7 @@
 
 <section class="section">
   <div class="sectionhead"><h2>ناشران</h2><a class="btn" href="{% url 'publisher_list' %}">تمام ناشران</a></div>
-  {% if publisher_links %}<div class="publisher-strip publisher-carousel" tabindex="0" aria-label="ناشران منتخب">
+  {% if publisher_links %}<div class="publisher-strip publisher-carousel" data-shelf tabindex="0" aria-label="ناشران منتخب">
     {% for publisher in publisher_links %}<a href="{% url 'publisher_detail' publisher.slug %}">{{ publisher.name }}</a>{% endfor %}
   </div>{% endif %}
 </section>
@@ -32,19 +32,12 @@
 {% for row in publisher_rows %}
 <section class="section book-shelf-section">
   <div class="sectionhead"><h2>{{ row.publisher.name }}</h2><a href="{% url 'publisher_detail' row.publisher.slug %}">تمام کتاب‌های این ناشر ←</a></div>
-  <div class="book-shelf" tabindex="0" aria-label="کتاب‌های {{ row.publisher.name }}">
+  <div class="book-shelf" data-shelf tabindex="0" aria-label="کتاب‌های {{ row.publisher.name }}">
     {% for book in row.books %}{% include 'store/_book_card.html' with book=book %}{% endfor %}
   </div>
 </section>
 {% endfor %}
-<section class="section">
-  <h2>چرا از کباب و کتاب خرید کنیم؟</h2>
-  <ul>
-    <li><strong>ضمانت سلامت فیزیکی.</strong> کتاب‌ها را با دقت بسته‌بندی می‌کنیم تا تمیز و سالم به دستتان برسند.</li>
-    <li><strong>ارسال سریع.</strong> سفارش‌ها را برای ارسال آماده می‌کنیم تا زودتر خواندن کتاب را شروع کنید.</li>
-    <li><strong>تخفیف‌های دوست‌داشتنی.</strong> تلاش می‌کنیم خرید کتاب برایتان به‌صرفه‌تر باشد.</li>
-  </ul>
-</section>
+
 
 
 {% if topics %}<section class="section"><div class="sectionhead"><div><span class="shelf-kicker">خواندنی‌های کوتاه</span><h2>خلاصه‌ها را بر اساس موضوع پیدا کن</h2></div><a href="{% url 'article_list' %}">همهٔ خلاصه‌ها ←</a></div><div class="chips">{% for topic in topics %}<a href="{% url 'article_list' %}?topic={{ topic.pk }}">{{ topic.name }}</a>{% endfor %}</div></section>{% endif %}
@@ -60,4 +53,5 @@
     <li><b>تخفیف‌های دوست‌داشتنی:</b> همیشه تلاش می‌کنیم خرید کتاب را برایتان به‌صرفه‌تر کنیم.</li>
   </ul></div>
 </section>
+<script defer src="{% static 'store/shelf-controls.js' %}"></script>
 {% endblock %}

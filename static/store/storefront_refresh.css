@@ -107,3 +107,26 @@
 
 .publisher-strip.publisher-carousel{display:flex;overflow-x:auto;scroll-snap-type:inline mandatory;padding-bottom:12px}
 .publisher-carousel>a{flex:0 0 clamp(130px,18%,180px);scroll-snap-align:start}
+
+.shelf-controls{display:flex;justify-content:flex-end;gap:8px;margin-block:0 6px}
+.shelf-controls[hidden]{display:none}
+.shelf-controls button{min-width:44px;min-height:44px;background:white;color:#146c70;border:1px solid #aebfc0;border-radius:8px;font-size:1.2rem;cursor:pointer}
+.shelf-controls button:disabled{opacity:.42;cursor:default}
+.bookcard .addbtn:disabled{background:#edf0f1;color:#38454d;opacity:1}
+.bookcard .outbadge{background:#253643;color:white}
+@media(max-width:600px){
+  .book-shelf>.bookcard{flex-basis:clamp(142px,43vw,180px)}
+  .book-shelf .cover{height:clamp(146px,46vw,185px)}
+}
+
+.filter-panel>summary{cursor:pointer;min-height:44px;padding-block:10px;font-weight:700}
+.product-policy{font-size:.875rem}
+@media(max-width:700px){
+  .shoplayout{display:block;min-width:0}
+  .shoplayout>*{min-width:0}
+  .filter-panel{margin-bottom:12px}
+  .sortbar{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+  .sortlinks{display:flex;overflow:auto;max-width:100%}
+  .sortlinks a{flex-shrink:0;min-height:44px;display:inline-flex;align-items:center}
+  .sticky-notice{display:none}
+}

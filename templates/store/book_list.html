@@ -8,10 +8,11 @@
 <p>برای هر طعم و سلیقه‌ای کتاب داریم؛ فیلترها را امتحان کنید یا از مرتب‌سازی استفاده کنید.</p>
 </div>
 <div class="shoplayout">
-<aside class="shopsidebar">
+<details class="shopsidebar filter-panel" open>
+<summary>فیلتر کتاب‌ها</summary>
 <h3>موضوع کتاب‌ها</h3>
 <div class="sidelinks">
-<a href="{% url 'book_list' %}{% if query_string %}?{{ query_string|safe }}{% endif %}" {% if not selected_category %}class="active"{% endif %}>همهٔ موضوع‌ها</a>
+<a href="{% url 'book_list' %}{% if category_query %}?{{ category_query }}{% endif %}" {% if not selected_category %}class="active"{% endif %}>همهٔ موضوع‌ها</a>
 {% for c in categories %}
 <a href="{% url 'book_list' %}?category={{ c.slug }}" {% if selected_category == c.slug or selected_category == c.pk|stringformat:'s' %}class="active"{% endif %}>{{ c.name }}</a>
 {% if c.children.all %}<div class="subtree sidelinks">{% for sub in c.children.all %}<a href="{% url 'book_list' %}?category={{ sub.slug }}" {% if selected_category == sub.slug or selected_category == sub.pk|stringformat:'s' %}class="active"{% endif %}>{{ sub.name }}</a>{% endfor %}</div>{% endif %}
@@ -24,6 +25,11 @@
 </div>
 <h3 style="margin-top:18px">فیلتر پیشرفته</h3>
 <form method="get" action="{% url 'book_list' %}">
+<a href="{% url 'book_list' %}">پاک کردن فیلترها</a>
+<input type="hidden" name="q" value="{{ query }}">
+<input type="hidden" name="sort" value="{{ selected_sort }}">
+<input type="hidden" name="stock" value="{{ in_stock }}">
+<input type="hidden" name="discounted" value="{{ discounted }}">
 <input type="hidden" name="category" value="{% if selected_category_obj %}{{ selected_category_obj.slug }}{% endif %}">
 <p style="display:flex;flex-direction:column;gap:4px;margin:8px 0"><label>ناشر</label><select name="publisher"><option value="">همهٔ ناشرها</option>{% for p in publishers %}<option value="{{ p.id }}" {% if selected_publisher == p.id|stringformat:'s' %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></p>
 <p style="display:flex;flex-direction:column;gap:4px;margin:8px 0"><label>دههٔ انتشار</label><select name="decade"><option value="">همهٔ دهه‌ها</option>{% for d in decades %}<option value="{{ d }}" {% if selected_decade == d|stringformat:'s' %}selected{% endif %}>دههٔ {{ d }}</option>{% endfor %}</select></p>
@@ -31,16 +37,17 @@
 <p style="display:flex;gap:6px;margin:8px 0"><input name="min_price" type="number" min="0" style="width:50%" value="{{ selected_min_price }}" placeholder="از (تومان)"><input name="max_price" type="number" min="0" style="width:50%" value="{{ selected_max_price }}" placeholder="تا (تومان)"></p>
 <button class="btn teal full" type="submit">اعمال فیلتر</button>
 </form>
-</aside>
+</details>
 <div>
 <form method="get" action="{% url 'book_list' %}" class="sortbar">
 <span>مرتب‌سازی:</span>
 <div class="sortlinks">
-<a href="?{% if query_string %}{{ query_string|safe }}&{% endif %}sort=" {% if not selected_sort %}class="active"{% endif %}>جدیدترین</a>
-<a href="?{% if query_string %}{{ query_string|safe }}&{% endif %}sort=popular" {% if selected_sort == 'popular' %}class="active"{% endif %}>محبوب‌ترین</a>
-<a href="?{% if query_string %}{{ query_string|safe }}&{% endif %}sort=cheap" {% if selected_sort == 'cheap' %}class="active"{% endif %}>ارزان‌ترین</a>
-<a href="?{% if query_string %}{{ query_string|safe }}&{% endif %}sort=expensive" {% if selected_sort == 'expensive' %}class="active"{% endif %}>گران‌ترین</a>
-<a href="?{% if query_string %}{{ query_string|safe }}&{% endif %}sort=rating" {% if selected_sort == 'rating' %}class="active"{% endif %}>بیشترین امتیاز</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=" {% if not selected_sort %}class="active"{% endif %}>موجودها اول</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=newest" {% if selected_sort == 'newest' %}class="active"{% endif %}>جدیدترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=popular" {% if selected_sort == 'popular' %}class="active"{% endif %}>محبوب‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=cheap" {% if selected_sort == 'cheap' %}class="active"{% endif %}>ارزان‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=expensive" {% if selected_sort == 'expensive' %}class="active"{% endif %}>گران‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=rating" {% if selected_sort == 'rating' %}class="active"{% endif %}>بیشترین امتیاز</a>
 </div>
 <span class="count">{{ page_obj.paginator.count }} کتاب — صفحهٔ {{ page_obj.number }} از {{ page_obj.paginator.num_pages }}</span>
 </form>
@@ -58,4 +65,5 @@
 {% endif %}
 </div>
 </div>
+<script>if(matchMedia("(max-width: 700px)").matches)document.querySelector(".filter-panel")?.removeAttribute("open");</script>
 {% endblock %}

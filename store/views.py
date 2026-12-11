@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, Case, F, Prefetch, Q, Sum, When
+from django.db.models import Avg, Case, F, Prefetch, Q, Sum, Value, When
+from django.db.models.functions import Replace
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -51,7 +52,7 @@ def publisher_detail(request, slug):
 
 
 def home(request):
-    bestsellers = Book.objects.annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered")))).filter(sold_count__gt=0).order_by("-sold_count", "title")[:8]
+    bestsellers = Book.objects.select_related("author", "publisher").annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered")))).filter(sold_count__gt=0).order_by("-sold_count", "title")[:8]
     publishers = Publisher.objects.filter(homepage_position__isnull=False).order_by("homepage_position", "name", "pk")
     publisher_links = list(publishers[:12])
     publisher_rows = []
@@ -64,13 +65,13 @@ def home(request):
         Prefetch("items", queryset=BookShelfItem.objects.select_related("book", "book__author", "book__publisher").order_by("position", "pk"))
     )
     return render(request, "store/home.html", {
-        "featured": Book.objects.filter(is_featured=True, stock__gt=0)[:8],
+        "featured": Book.objects.select_related("author", "publisher").filter(is_featured=True, stock__gt=0)[:8],
         "bestsellers": bestsellers,
-        "newest": Book.objects.filter(stock__gt=0)[:8],
+        "newest": Book.objects.select_related("author", "publisher").filter(stock__gt=0)[:8],
         "custom_shelves": custom_shelves,
         "articles": Article.objects.filter(published=True)[:4],
         "free_summary": Article.objects.filter(published=True, premium=False).first(),
-        "categories": Category.objects.filter(parent__isnull=True)[:8],
+        "categories": Category.objects.filter(parent__isnull=True).exclude(slug__in=("0","6","9","12","15","18"))[:8],
         "publisher_rows": publisher_rows,
         "publisher_links": publisher_links,
         "topics": topics,
@@ -90,8 +91,26 @@ def _filter_number(value, max_digits=18):
 def book_list(request):
     books = Book.objects.select_related("author", "publisher").all()
     query = request.GET.get("q", "").strip()[:100]; category = request.GET.get("category", ""); publisher = request.GET.get("publisher", "")
-    if query: books = books.filter(Q(title__icontains=query) | Q(author__name__icontains=query) | Q(translator__icontains=query) | Q(publisher__name__icontains=query) | Q(isbn__icontains=query))
+    if query:
+        matching = Q(title__icontains=query) | Q(author__name__icontains=query) | Q(translator__icontains=query) | Q(publisher__name__icontains=query) | Q(isbn__icontains=query)
+        normalized = query.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+        for separator in ("-", " ", "‐", "–", "‌"):
+            normalized = normalized.replace(separator, "")
+        if len(normalized) in (10, 13) and normalized[:-1].isascii() and normalized[:-1].isdigit() and normalized[-1:].upper() in "0123456789X":
+            normalized_isbn = F("isbn")
+            for separator in ("-", " ", "‐", "–", "‌"):
+                normalized_isbn = Replace(normalized_isbn, Value(separator), Value(""))
+            books = books.alias(_isbn_normalized=normalized_isbn)
+            matching |= Q(_isbn_normalized__iexact=normalized)
+        books = books.filter(matching)
     selected_obj = None
+    age_categories = {"0", "6", "9", "12", "15", "18"}
+    if category in age_categories:
+        age_category = Category.objects.filter(slug=category).first()
+        if age_category:
+            parameters = request.GET.copy()
+            parameters.pop("category", None)
+            return redirect(reverse("book_list") + ("?" + parameters.urlencode() if parameters else ""))
     if category:
         category_id = _filter_number(category)
         selected_obj = Category.objects.filter(pk=category_id).first() if category_id is not None else Category.objects.filter(slug=category).first()
@@ -138,10 +157,14 @@ def book_list(request):
     page_obj = Paginator(books.distinct(), 24).get_page(request.GET.get("page"))
     query_params = request.GET.copy()
     query_params.pop("page", None)
+    sort_params = query_params.copy()
+    sort_params.pop("sort", None)
+    category_params = query_params.copy()
+    category_params.pop("category", None)
     years = Book.objects.filter(publication_year__gte=1200, publication_year__lte=1405).values_list("publication_year", flat=True).distinct().order_by("-publication_year")
     decades = sorted({(y // 10) * 10 for y in years}, reverse=True)
-    root_categories = Category.objects.filter(parent__isnull=True)
-    return render(request, "store/book_list.html", {"books": page_obj.object_list, "page_obj": page_obj, "query_string": query_params.urlencode(), "categories": root_categories, "publishers": Publisher.objects.all(), "years": years, "decades": decades, "query": query, "selected_category": category, "selected_category_obj": selected_obj, "selected_publisher": publisher, "selected_year": year, "selected_decade": decade, "selected_min_price": price_min, "selected_max_price": price_max, "in_stock": in_stock, "selected_sort": sort, "discounted": request.GET.get("discounted", "")})
+    root_categories = Category.objects.filter(parent__isnull=True).exclude(slug__in=age_categories).prefetch_related("children")
+    return render(request, "store/book_list.html", {"books": page_obj.object_list, "page_obj": page_obj, "query_string": query_params.urlencode(), "sort_query": sort_params.urlencode(), "category_query": category_params.urlencode(), "categories": root_categories, "publishers": Publisher.objects.all(), "years": years, "decades": decades, "query": query, "selected_category": category, "selected_category_obj": selected_obj, "selected_publisher": publisher, "selected_year": year, "selected_decade": decade, "selected_min_price": price_min, "selected_max_price": price_max, "in_stock": in_stock, "selected_sort": sort, "discounted": request.GET.get("discounted", "")})
 
 def book_detail(request, slug):
     book = get_object_or_404(Book.objects.prefetch_related("categories", "reviews__user"), slug=slug)
