@@ -15,6 +15,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from .forms import CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Article, Book, BookShelf, BookShelfItem, Category, Membership, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
+from .public_topics import PUBLIC_TOPICS, TOPIC_GROUPS, topic_category_ids
 from .sms import notify_order_status
 import secrets
 from datetime import timedelta
@@ -71,7 +72,7 @@ def home(request):
         "custom_shelves": custom_shelves,
         "articles": Article.objects.filter(published=True)[:4],
         "free_summary": Article.objects.filter(published=True, premium=False).first(),
-        "categories": Category.objects.filter(parent__isnull=True).exclude(slug__in=("0","6","9","12","15","18"))[:8],
+        "topic_groups": TOPIC_GROUPS,
         "publisher_rows": publisher_rows,
         "publisher_links": publisher_links,
         "topics": topics,
@@ -111,7 +112,10 @@ def book_list(request):
             parameters = request.GET.copy()
             parameters.pop("category", None)
             return redirect(reverse("book_list") + ("?" + parameters.urlencode() if parameters else ""))
-    if category:
+    if category in PUBLIC_TOPICS:
+        selected_obj = PUBLIC_TOPICS[category]
+        books = books.filter(categories__id__in=topic_category_ids(selected_obj))
+    elif category:
         category_id = _filter_number(category)
         selected_obj = Category.objects.filter(pk=category_id).first() if category_id is not None else Category.objects.filter(slug=category).first()
         if selected_obj:
@@ -163,8 +167,7 @@ def book_list(request):
     category_params.pop("category", None)
     years = Book.objects.filter(publication_year__gte=1200, publication_year__lte=1405).values_list("publication_year", flat=True).distinct().order_by("-publication_year")
     decades = sorted({(y // 10) * 10 for y in years}, reverse=True)
-    root_categories = Category.objects.filter(parent__isnull=True).exclude(slug__in=age_categories).prefetch_related("children")
-    return render(request, "store/book_list.html", {"books": page_obj.object_list, "page_obj": page_obj, "query_string": query_params.urlencode(), "sort_query": sort_params.urlencode(), "category_query": category_params.urlencode(), "categories": root_categories, "publishers": Publisher.objects.all(), "years": years, "decades": decades, "query": query, "selected_category": category, "selected_category_obj": selected_obj, "selected_publisher": publisher, "selected_year": year, "selected_decade": decade, "selected_min_price": price_min, "selected_max_price": price_max, "in_stock": in_stock, "selected_sort": sort, "discounted": request.GET.get("discounted", "")})
+    return render(request, "store/book_list.html", {"books": page_obj.object_list, "page_obj": page_obj, "query_string": query_params.urlencode(), "sort_query": sort_params.urlencode(), "category_query": category_params.urlencode(), "topic_groups": TOPIC_GROUPS, "publishers": Publisher.objects.all(), "years": years, "decades": decades, "query": query, "selected_category": category, "selected_category_obj": selected_obj, "selected_publisher": publisher, "selected_year": year, "selected_decade": decade, "selected_min_price": price_min, "selected_max_price": price_max, "in_stock": in_stock, "selected_sort": sort, "discounted": request.GET.get("discounted", "")})
 
 def book_detail(request, slug):
     book = get_object_or_404(Book.objects.prefetch_related("categories", "reviews__user"), slug=slug)

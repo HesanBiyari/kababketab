@@ -7,7 +7,18 @@
   <div class="hero-aside"><span class="hero-spark">✦</span><div class="hero-book"><span>کباب و کتاب</span><b>یک فصل تازه<br>شروع کن</b></div></div>
 </section>
 
-{% if categories %}<section class="section home-categories"><div class="sectionhead"><h2>از کجا شروع کنیم؟</h2><a href="{% url 'book_list' %}">همهٔ دسته‌ها ←</a></div><div class="category-tiles">{% for category in categories %}<a class="category-tile" href="{% url 'book_list' %}?category={{ category.slug }}"><span class="category-mark">{% if forloop.counter == 1 %}ر{% elif forloop.counter == 2 %}ع{% elif forloop.counter == 3 %}ف{% elif forloop.counter == 4 %}ک{% else %}{{ forloop.counter }}{% endif %}</span><b>{{ category.name }}</b><small>دیدن کتاب‌ها ←</small></a>{% endfor %}<a class="category-tile category-all" href="{% url 'book_list' %}"><span class="category-mark">＋</span><b>همهٔ کتاب‌ها</b><small>فهرست کامل ←</small></a></div></section>{% endif %}
+{% for group in topic_groups %}
+<section class="section home-categories">
+  <div class="sectionhead"><h2>{{ group.name }}</h2><a href="{% url 'book_list' %}">همهٔ کتاب‌ها ←</a></div>
+  <div class="category-tiles">
+  {% for topic in group.topics %}
+    <a class="category-tile" href="{% url 'book_list' %}?category={{ topic.slug }}">
+      <b>{{ topic.name }}</b><small>دیدن کتاب‌ها ←</small>
+    </a>
+  {% endfor %}
+  </div>
+</section>
+{% endfor %}
 
 <section class="trust-row" aria-label="خدمات فروشگاه"><div><b>✓</b><span>خرید مطمئن</span></div><div><b>↗</b><span>ارسال به سراسر ایران</span></div><div><b>▣</b><span>اطلاعات کامل کتاب</span></div><div><b>♡</b><span>انتخاب برای هر سلیقه</span></div></section>
 

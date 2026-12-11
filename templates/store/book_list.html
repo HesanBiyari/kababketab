@@ -10,14 +10,17 @@
 <div class="shoplayout">
 <details class="shopsidebar filter-panel" open>
 <summary>فیلتر کتاب‌ها</summary>
-<h3>موضوع کتاب‌ها</h3>
 <div class="sidelinks">
-<a href="{% url 'book_list' %}{% if category_query %}?{{ category_query }}{% endif %}" {% if not selected_category %}class="active"{% endif %}>همهٔ موضوع‌ها</a>
-{% for c in categories %}
-<a href="{% url 'book_list' %}?category={{ c.slug }}" {% if selected_category == c.slug or selected_category == c.pk|stringformat:'s' %}class="active"{% endif %}>{{ c.name }}</a>
-{% if c.children.all %}<div class="subtree sidelinks">{% for sub in c.children.all %}<a href="{% url 'book_list' %}?category={{ sub.slug }}" {% if selected_category == sub.slug or selected_category == sub.pk|stringformat:'s' %}class="active"{% endif %}>{{ sub.name }}</a>{% endfor %}</div>{% endif %}
+<a href="{% url 'book_list' %}{% if category_query %}?{{ category_query }}{% endif %}" {% if not selected_category %}class="active" aria-current="page"{% endif %}>همهٔ موضوع‌ها</a>
+</div>
+{% for group in topic_groups %}
+<h3>{{ group.name }}</h3>
+<div class="sidelinks">
+{% for topic in group.topics %}
+<a href="{% url 'book_list' %}?{% if category_query %}{{ category_query }}&amp;{% endif %}category={{ topic.slug }}" {% if selected_category == topic.slug %}class="active" aria-current="page"{% endif %}>{{ topic.name }}</a>
 {% endfor %}
 </div>
+{% endfor %}
 <h3 style="margin-top:18px">دستهٔ سریع</h3>
 <div class="sidelinks">
 <a href="{% url 'book_list' %}?discounted=1" {% if discounted == '1' %}class="active"{% endif %}>🏷️ فقط تخفیف‌دارها</a>
