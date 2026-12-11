@@ -3,17 +3,21 @@
 {% block content %}
 <h1>نتیجه پرداخت</h1>
 {% if state == "paid" %}
-    <p>پرداخت تأیید شد.</p>
+    <p>پرداخت تأیید شد.{% if wallet_topup %} مبلغ به کیف پول اضافه شد.{% endif %}</p>
     {% if rrn %}<p>شماره مرجع بانکی {{ rrn }}</p>{% endif %}
 {% elif state == "verifying" or state == "review" or state == "waiting" %}
-    <p>نتیجه پرداخت هنوز قطعی نیست. وضعیت سفارش را پیگیری کنید.</p>
+    <p>نتیجه پرداخت هنوز قطعی نیست. {% if wallet_topup %}گردش کیف پول را بررسی کنید.{% else %}وضعیت سفارش را پیگیری کنید.{% endif %}</p>
 {% else %}
-    <p>پرداخت تکمیل نشد. اگر مبلغی از حسابتان کسر شده، وضعیت سفارش را از پشتیبانی پیگیری کنید.</p>
+    <p>پرداخت تکمیل نشد. اگر مبلغی از حسابتان کسر شده، وضعیت پرداخت را از پشتیبانی پیگیری کنید.</p>
 {% endif %}
 {% if order_code %}
     <p>کد سفارش <b>{{ order_code }}</b></p>
     <p>با این کد و شماره موبایل ثبت‌شده می‌توانید بدون ورود سفارش را پیگیری کنید.</p>
 {% endif %}
+{% if wallet_topup %}
+<a class="btn" href="{% url 'wallet' %}">بازگشت به کیف پول</a>
+{% else %}
 <a class="btn" href="{% url 'order_lookup' %}{% if order_code %}?code={{ order_code|urlencode }}{% endif %}">پیگیری سفارش</a>
 <a href="{% url 'order_confirmation' %}">بازگشت به سفارش</a>
+{% endif %}
 {% endblock %}

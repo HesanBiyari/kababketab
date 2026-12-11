@@ -66,7 +66,7 @@ class CheckoutExtrasForm(forms.Form):
     use_wallet = forms.BooleanField(label="استفاده از موجودی کیف پول", required=False)
 
 class WalletTopUpForm(forms.Form):
-    amount = forms.IntegerField(label="مبلغ شارژ (تومان)", min_value=10000, max_value=50000000, widget=forms.NumberInput(attrs={"step": "10000", "placeholder": "مثلاً ۳۰۰۰۰۰"}))
+    amount = forms.IntegerField(label="مبلغ شارژ (تومان)", min_value=10000, max_value=50000000, widget=forms.NumberInput(attrs={"step": "1", "placeholder": "مثلاً ۳۰۰۰۰۰"}))
 
 class TicketForm(forms.ModelForm):
     class Meta:

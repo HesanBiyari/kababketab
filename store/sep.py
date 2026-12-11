@@ -16,7 +16,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from .models import Order, SepPayment
+from .models import Order, SepPayment, WalletAccount, WalletTransaction
 from .sms import notify_order_status
 from .wallet_services import settle_order_discounts
 
@@ -87,6 +87,28 @@ def start(request):
             order=order, reservation=secrets.token_hex(16),
             terminal=int(settings.SEP_TERMINAL_ID), amount=order.remaining_payment * 10,
         )
+    return issue_token(request, payment)
+
+
+def start_wallet_topup(request, wallet, amount):
+    with transaction.atomic():
+        WalletAccount.objects.select_for_update().get(pk=wallet.pk)
+        previous = SepPayment.objects.filter(
+            topup_user=request.user, amount=amount * 10,
+            created_at__gt=timezone.now() - timedelta(minutes=20),
+        ).order_by("-pk").first()
+        if previous and previous.state == "issued":
+            return gateway_page(request, previous.token)
+        if previous and previous.state in {"starting", "verifying", "review"}:
+            return result_page(request, "waiting", wallet_topup=True)
+        payment = SepPayment.objects.create(
+            topup_user=request.user, reservation=secrets.token_hex(16),
+            terminal=int(settings.SEP_TERMINAL_ID), amount=amount * 10,
+        )
+    return issue_token(request, payment)
+
+
+def issue_token(request, payment):
     callback_url = settings.SEP_PUBLIC_ORIGIN + reverse("sep_callback", args=[payment.reservation])
     try:
         reply = post_json(GATEWAY, {
@@ -98,12 +120,12 @@ def start(request):
         # No token was exposed to the browser.
         payment.state = "failed"
         payment.save(update_fields=["state"])
-        return result_page(request, "failed")
+        return result_page(request, "failed", wallet_topup=bool(payment.topup_user_id))
     token = reply.get("token")
     if reply.get("status") != 1 or not isinstance(token, str) or not 1 <= len(token) <= 128:
         payment.state = "failed"
         payment.save(update_fields=["state"])
-        return result_page(request, "failed")
+        return result_page(request, "failed", wallet_topup=bool(payment.topup_user_id))
     payment.token = token
     payment.state = "issued"
     payment.save(update_fields=["token", "state"])
@@ -116,8 +138,8 @@ def gateway_page(request, token):
     return response
 
 
-def result_page(request, state, rrn="", order_code=""):
-    return render(request, "store/sep_result.html", {"state": state, "rrn": rrn, "order_code": order_code})
+def result_page(request, state, rrn="", order_code="", wallet_topup=False):
+    return render(request, "store/sep_result.html", {"state": state, "rrn": rrn, "order_code": order_code, "wallet_topup": wallet_topup})
 
 
 def verify(payment_id):
@@ -144,7 +166,7 @@ def finish_verification(payment_id, started, reply):
     payment = SepPayment.objects.select_for_update().get(pk=payment_id)
     if payment.state != "verifying" or payment.verification_started_at != started:
         return payment
-    order = Order.objects.select_for_update().get(pk=payment.order_id)
+    order = Order.objects.select_for_update().get(pk=payment.order_id) if payment.order_id else None
     details = reply.get("TransactionDetail")
     if (
         reply.get("Success") is True
@@ -154,16 +176,29 @@ def finish_verification(payment_id, started, reply):
         and details.get("TerminalNumber") == payment.terminal
         and details.get("OrginalAmount") == payment.amount
         and details.get("AffectiveAmount") == payment.amount
-        and order.status == "pending"
-        and not order.stock_released
-        and order.remaining_payment * 10 == payment.amount
+        and (
+            (order and order.status == "pending" and not order.stock_released
+             and order.remaining_payment * 10 == payment.amount)
+            or (payment.topup_user_id and payment.amount > 0 and payment.amount % 10 == 0)
+        )
     ):
         payment.state = "paid"
         payment.rrn = str(details.get("RRN") or "")[:32]
-        order.status = "paid"
-        order.save(update_fields=["status"])
-        settle_order_discounts(order, "paid")
-        notify_order_status(order)
+        if order:
+            order.status = "paid"
+            order.save(update_fields=["status"])
+            settle_order_discounts(order, "paid")
+            notify_order_status(order)
+        else:
+            amount = payment.amount // 10
+            wallet, _ = WalletAccount.objects.select_for_update().get_or_create(user_id=payment.topup_user_id)
+            wallet.balance += amount
+            wallet.save(update_fields=["balance", "updated_at"])
+            WalletTransaction.objects.create(
+                user_id=payment.topup_user_id, kind="gateway_topup", direction="credit",
+                amount=amount, status="posted", processed_at=timezone.now(),
+                note=f"پرداخت سامان {payment.reservation}",
+            )
     else:
         # A duplicate verification or inconsistent reply needs reconciliation.
         payment.state = "review"
@@ -192,14 +227,19 @@ def callback(request, key):
                     or (request.POST.get("Token") and request.POST["Token"] != payment.token)
                     or not 1 <= len(ref) <= 50
                 ):
-                    return result_page(request, "failed")
+                    return result_page(request, "failed", wallet_topup=bool(payment.topup_user_id))
                 payment.reference = ref
-                order = Order.objects.select_for_update().get(pk=payment.order_id)
-                payment.state = "verifying" if order.status == "pending" and not order.stock_released else "review"
+                order = Order.objects.select_for_update().get(pk=payment.order_id) if payment.order_id else None
+                eligible = payment.topup_user_id or (order.status == "pending" and not order.stock_released)
+                payment.state = "verifying" if eligible else "review"
                 payment.save(update_fields=["reference", "state"])
             elif not payment.reference or payment.reference != ref:
                 return result_page(request, "failed")
     except IntegrityError:
         return result_page(request, "failed")
     payment = verify(payment.pk)
-    return result_page(request, payment.state, payment.rrn, payment.order.tracking_code)
+    return result_page(
+        request, payment.state, payment.rrn,
+        payment.order.tracking_code if payment.order_id else "",
+        wallet_topup=bool(payment.topup_user_id),
+    )

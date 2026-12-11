@@ -78,3 +78,37 @@ class SepTests(TestCase):
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, "pending")
         self.assertEqual(SepPayment.objects.get().state, "review")
+
+@override_settings(SEP_TERMINAL_ID="123", SEP_PUBLIC_ORIGIN="https://shop.example")
+class WalletGatewayTests(TestCase):
+    def test_gateway_topup_is_credited_once_after_verified_callback(self):
+        from .models import WalletAccount, WalletTransaction
+
+        user = get_user_model().objects.create_user(username="wallet-payer")
+        self.client.force_login(user)
+        with patch("store.sep.post_json", return_value={"status": 1, "token": "wallet-token"}) as api:
+            response = self.client.post(reverse("wallet"), {"amount": 25000})
+            self.assertContains(response, "wallet-token")
+            self.assertContains(self.client.post(reverse("wallet"), {"amount": 25000}), "wallet-token")
+            api.assert_called_once()
+            self.assertEqual(api.call_args.args[1]["Amount"], 250000)
+        wallet = WalletAccount.objects.get(user=user)
+        self.assertEqual(wallet.balance, 0)
+        payment = SepPayment.objects.get(topup_user=user)
+        url = reverse("sep_callback", args=[payment.reservation])
+        payload = dict(ResNum=payment.reservation, RefNum="wallet-ref", State="OK",
+                       Status="2", TerminalId="123", Amount="250000")
+        verification = {"Success": True, "ResultCode": 0, "TransactionDetail": {
+            "RefNum": "wallet-ref", "TerminalNumber": 123, "OrginalAmount": 250000,
+            "AffectiveAmount": 250000,
+        }}
+        guest = Client(enforce_csrf_checks=True)
+        with patch("store.sep.post_json", return_value=verification) as api:
+            self.assertContains(guest.post(url, dict(payload, Amount="1")), "پرداخت تکمیل نشد")
+            api.assert_not_called()
+            self.assertContains(guest.post(url, payload), "مبلغ به کیف پول اضافه شد")
+            self.assertContains(guest.post(url, payload), "مبلغ به کیف پول اضافه شد")
+            api.assert_called_once()
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.balance, 25000)
+        self.assertEqual(WalletTransaction.objects.filter(user=user, kind="gateway_topup").count(), 1)

@@ -383,7 +383,8 @@ class MobileChallenge(models.Model):
 
 
 class SepPayment(models.Model):
-    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="sep_payments")
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="sep_payments", null=True, blank=True)
+    topup_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
     reservation = models.CharField(max_length=32, unique=True)
     terminal = models.PositiveBigIntegerField()
     amount = models.PositiveBigIntegerField(help_text="IRR")
@@ -393,6 +394,13 @@ class SepPayment(models.Model):
     rrn = models.CharField(max_length=32, blank=True)
     state = models.CharField(max_length=16, default="starting", db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(
+            condition=models.Q(order__isnull=False, topup_user__isnull=True)
+            | models.Q(order__isnull=True, topup_user__isnull=False),
+            name="sep_payment_has_one_purpose",
+        )]
 
 
 class ShippingRate(models.Model):
@@ -417,7 +425,7 @@ class OrderItem(models.Model):
 class WalletTransaction(models.Model):
     KINDS = [("topup", "درخواست شارژ"), ("order_payment", "پرداخت سفارش"), ("refund", "بازگشت وجه سفارش"), ("adjustment", "اصلاح مدیریتی"), ("wheel_prize", "جایزهٔ گردونهٔ شانس")]
     DIRECTIONS = [("credit", "افزایش"), ("debit", "کاهش")]
-    KINDS += [("postal_credit", "اعتبار خریداری‌شدهٔ رهگیری"), ("postal_lookup", "هزینهٔ استعلام پستی")]
+    KINDS += [("gateway_topup", "شارژ اینترنتی"), ("postal_credit", "اعتبار خریداری‌شدهٔ رهگیری"), ("postal_lookup", "هزینهٔ استعلام پستی")]
     STATUSES = [("pending", "در انتظار بررسی"), ("posted", "ثبت‌شده"), ("rejected", "ردشده")]
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="wallet_transactions", verbose_name="مشتری")
     order = models.ForeignKey(Order, null=True, blank=True, on_delete=models.PROTECT, related_name="wallet_transactions", verbose_name="سفارش")

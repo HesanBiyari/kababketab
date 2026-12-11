@@ -393,18 +393,11 @@ def wallet_view(request):
     wallet, _ = WalletAccount.objects.get_or_create(user=request.user)
     form = WalletTopUpForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        amount = form.cleaned_data["amount"]
-        with transaction.atomic():
-            WalletAccount.objects.select_for_update().get(pk=wallet.pk)
-            if WalletTransaction.objects.filter(user=request.user, kind="topup", status="pending").exists():
-                messages.info(request, "یک درخواست شارژ در انتظار بررسی دارید.")
-                return redirect("wallet")
-            WalletTransaction.objects.create(
-                user=request.user, kind="topup", direction="credit", amount=amount,
-                status="pending", note="درخواست شارژ؛ پس از اتصال درگاه یا تأیید واریز ثبت می‌شود.",
-            )
-        messages.info(request, "درخواست شارژ ثبت شد و پس از اتصال درگاه یا تأیید واریز توسط فروشگاه به موجودی اضافه می‌شود.")
-        return redirect("wallet")
+        from .sep import configured, start_wallet_topup
+
+        if configured():
+            return start_wallet_topup(request, wallet, form.cleaned_data["amount"])
+        form.add_error(None, "درگاه پرداخت فعلاً در دسترس نیست.")
     transactions = WalletTransaction.objects.filter(user=request.user).select_related("order", "processed_by")[:30]
     return render(request, "store/wallet.html", {"wallet": wallet, "form": form, "transactions": transactions})
 
