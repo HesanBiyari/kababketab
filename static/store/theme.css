@@ -8,7 +8,7 @@
 @font-face{font-family:"Vazirmatn";src:url("../fonts/Vazirmatn-Black.woff2") format("woff2");font-weight:900;font-display:swap}
 
 :root{
-  --red:#e32626;--red-dark:#c21d1d;--teal:#178888;--teal-dark:#116b6b;--teal-light:#e6f3f2;
+  --red:#c32131;--red-dark:#9f1a2a;--teal:#178888;--teal-dark:#116b6b;--teal-light:#e6f3f2;
   --orange:#e37c26;--ink:#222;--muted:#6b6b6b;--line:#e8e8e8;--bg:#ffffff;--soft:#f7f7f7;
   --radius:6px;--shadow:0 1px 6px rgba(0,0,0,.08);
   --font:"Vazirmatn",Tahoma,"Segoe UI",sans-serif;

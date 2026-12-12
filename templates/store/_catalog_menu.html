@@ -1,0 +1,62 @@
+<button type="button" class="catalog-trigger" aria-label="باز کردن منوی فروشگاه"
+        aria-haspopup="dialog" aria-controls="catalog-panel">
+  <span aria-hidden="true"></span>
+</button>
+<dialog id="catalog-panel" class="catalog-panel" aria-labelledby="catalog-title">
+  <header class="catalog-header">
+    <h2 id="catalog-title">منوی فروشگاه</h2>
+    <form method="dialog"><button class="catalog-close" aria-label="بستن منو" autofocus>×</button></form>
+  </header>
+  <div class="catalog-content">
+    <a href="{% url 'home' %}">صفحهٔ اصلی</a>
+    <a href="{% url 'book_list' %}">همهٔ کتاب‌ها</a>
+    {% for group in catalog_menu_groups %}
+      <details class="catalog-group">
+        <summary>{{ group.name }}</summary>
+        <ul>{% for topic in group.topics %}
+          <li><a href="{% url 'book_list' %}?category={{ topic.slug }}">{{ topic.name }}</a></li>
+        {% endfor %}</ul>
+      </details>
+    {% endfor %}
+    <details class="catalog-group">
+      <summary>تازه‌ها و پیشنهادها</summary>
+      <ul>
+        <li><a href="{% url 'book_list' %}?sort=newest">تازه‌ها</a></li>
+        <li><a href="{% url 'book_list' %}?sort=popular">پرفروش‌ها</a></li>
+        <li><a href="{% url 'book_list' %}?discounted=1">پیشنهادها و تخفیف‌ها</a></li>
+      </ul>
+    </details>
+    <details class="catalog-group">
+      <summary>خلاصهٔ کتاب‌ها</summary>
+      <ul>
+        <li><a href="{% url 'article_list' %}">همهٔ خلاصه‌ها</a></li>
+        {% for topic in footer_topics %}
+          <li><a href="{% url 'article_list' %}?topic={{ topic.pk }}">{{ topic.name }}</a></li>
+        {% endfor %}
+      </ul>
+    </details>
+    <a href="{% url 'cart' %}">سبد خرید <span class="catalog-count">{{ cart_count }}</span></a>
+    <a href="{% url 'wallet' %}">کیف پول</a>
+    {% if user.is_authenticated %}
+      <a href="{% url 'account' %}">حساب من</a>
+      <a href="{% url 'my_orders' %}">سفارش‌های من</a>
+    {% else %}
+      <a href="{% url 'login' %}">ورود و عضویت</a>
+    {% endif %}
+    <a href="{% url 'order_lookup' %}">پیگیری سفارش</a>
+    <a href="{% url 'postal_tracking' %}">رهگیری مرسولات پستی</a>
+    <details class="catalog-group">
+      <summary>پشتیبانی</summary>
+      <ul>
+        <li><a href="{% url 'tickets' %}">ثبت و پیگیری تیکت</a></li>
+        <li><a href="{% url 'contactus' %}">تماس با ما</a></li>
+        <li><a href="{% url 'faq' %}">سؤالات متداول</a></li>
+        <li><a href="{% url 'shipping_info' %}">شرایط ارسال کتاب</a></li>
+        <li><a href="{% url 'return_policy' %}">قوانین مرجوعی</a></li>
+      </ul>
+    </details>
+    <a href="{% url 'about' %}">دربارهٔ ما</a>
+    {% for nav_page in main_nav_pages %}<a href="{% url 'store_page_detail' nav_page.slug %}">{{ nav_page.title }}</a>{% endfor %}
+    {% for nav_link in main_nav_links %}<a href="{{ nav_link.url }}">{{ nav_link.label }}</a>{% endfor %}
+  </div>
+</dialog>

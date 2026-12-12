@@ -1,7 +1,7 @@
 {% load fa book_media %}{% comment %}کارت کتاب — هم در شبکهٔ صفحهٔ اصلی و هم فهرست فروشگاه استفاده می‌شود{% endcomment %}
 <article class="bookcard">
-<a class="cover" href="{{ book.get_absolute_url }}">
-{% if book.cover_url %}<img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" loading="lazy" decoding="async">{% else %}<span class="coverplaceholder">📕<small>{{ book.title }}</small></span>{% endif %}
+<a class="cover" data-book-link href="{{ book.get_absolute_url }}">
+{% if book.cover_url %}<img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" loading="lazy" decoding="async">{% else %}<span class="coverplaceholder">{% include 'store/_icon.html' with icon='book' only %}<small>{{ book.title }}</small></span>{% endif %}
 {% if not book.stock %}<span class="outbadge">ناموجود</span>{% elif book.discount_percent %}<span class="discount">٪{{ book.discount_percent }}</span>{% endif %}
 </a>
 <div class="bookinfo">

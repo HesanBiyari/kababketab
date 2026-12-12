@@ -23,7 +23,7 @@
 {% endfor %}
 <h3 style="margin-top:18px">دستهٔ سریع</h3>
 <div class="sidelinks">
-<a href="{% url 'book_list' %}?discounted=1" {% if discounted == '1' %}class="active"{% endif %}>🏷️ فقط تخفیف‌دارها</a>
+<a href="{% url 'book_list' %}?discounted=1" {% if discounted == '1' %}class="active"{% endif %}>{% include 'store/_icon.html' with icon='tag' only %} فقط تخفیف‌دارها</a>
 <a href="{% url 'book_list' %}?stock=1" {% if in_stock == '1' %}class="active"{% endif %}>✅ فقط موجودها</a>
 </div>
 <h3 style="margin-top:18px">فیلتر پیشرفته</h3>

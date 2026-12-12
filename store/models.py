@@ -22,7 +22,7 @@ class Category(models.Model):
 class Publisher(models.Model):
     name = models.CharField("نام ناشر", max_length=160)
     slug = models.SlugField(unique=True, allow_unicode=True)
-    homepage_position = models.PositiveSmallIntegerField("ترتیب نمایش در صفحهٔ اصلی", null=True, blank=True, help_text="برای پنهان کردن این ردیف، مقدار را خالی بگذارید.")
+    homepage_position = models.PositiveSmallIntegerField("ترتیب نمایش در صفحهٔ اصلی", null=True, blank=True, help_text="ناشرهای بدون ترتیب، بعد از ناشرهای مرتب‌شده نمایش داده می‌شوند.")
     discount_percent = models.DecimalField(
         "درصد تخفیف کتاب‌های این ناشر",
         max_digits=5,
@@ -497,6 +497,10 @@ class StoreSetting(models.Model):
     kebab_promo_button = models.CharField("متن دکمهٔ معرفی سیخ کباب", max_length=80, default="آشنایی با سیخ کباب‌ها")
     wheel_cooldown_days = models.PositiveSmallIntegerField("فاصلهٔ مجاز چرخش گردونه (روز)", default=3)
     free_shipping_threshold = models.PositiveIntegerField("سقف ارسال رایگان (تومان؛ ۰=غیرفعال)", default=0)
+    hero_book_1 = models.ForeignKey(Book, verbose_name="کتاب شمارهٔ 1 بنر", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    hero_book_2 = models.ForeignKey(Book, verbose_name="کتاب شمارهٔ 2 بنر", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    hero_book_3 = models.ForeignKey(Book, verbose_name="کتاب شمارهٔ 3 بنر", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    homepage_bestsellers = models.ManyToManyField(Book, verbose_name="کتاب‌های بخش پرفروش‌ها", blank=True, related_name="+")
     updated_at = models.DateTimeField("آخرین تغییر", auto_now=True)
     class Meta:
         verbose_name = "تنظیمات فروشگاه"

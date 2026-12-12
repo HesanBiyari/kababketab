@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="shield" viewBox="0 0 32 32">
+    <path d="M16 3 27 7v8c0 6-4 10-11 14C9 25 5 21 5 15V7Z" fill="currentColor" fill-opacity=".16"/>
+    <path d="M16 3 27 7v8c0 6-4 10-11 14C9 25 5 21 5 15V7Zm-5 13 3 3 7-7"/>
+  </symbol>
+  <symbol id="truck" viewBox="0 0 32 32">
+    <path d="M4 8h16v13H4z" fill="currentColor" fill-opacity=".16"/>
+    <path d="M4 8h16v13H4V8Zm16 4h5l4 5v4h-9M4 12H2m2 4H1m17 5h4"/>
+    <circle cx="9" cy="23" r="3" fill="var(--icon-surface,#fff)"/>
+    <circle cx="25" cy="23" r="3" fill="var(--icon-surface,#fff)"/>
+  </symbol>
+  <symbol id="book" viewBox="0 0 32 32">
+    <path d="M16 9C12 5 7 5 3 7v17c5-2 9-1 13 3 4-4 8-5 13-3V7c-4-2-9-2-13 2Z" fill="currentColor" fill-opacity=".16"/>
+    <path d="M16 9C12 5 7 5 3 7v17c5-2 9-1 13 3 4-4 8-5 13-3V7c-4-2-9-2-13 2v18M7 12c2 0 4 0 6 2m-6 2c2 0 4 0 6 2m6-4c2-2 4-2 6-2m-6 6c2-2 4-2 6-2"/>
+  </symbol>
+  <symbol id="shelves" viewBox="0 0 32 32">
+    <path d="M4 7h6v19H4zm9-3h6v22h-6zm8 4 5-2 5 18-5 2z" fill="currentColor" fill-opacity=".16"/>
+    <path d="M4 7h6v19H4zm9-3h6v22h-6zm8 4 5-2 5 18-5 2zM2 28h28M6 11h2m7-3h2m8 3 2 6"/>
+  </symbol>
+  <symbol id="bag" viewBox="0 0 32 32">
+    <path d="M6 11h20l2 17H4z" fill="currentColor" fill-opacity=".18"/>
+    <path d="M6 11h20l2 17H4l2-17Zm5 3V9a5 5 0 0 1 10 0v5"/>
+  </symbol>
+  <symbol id="phone" viewBox="0 0 32 32">
+    <path d="m8 3 6 7-4 4c2 4 4 6 8 8l4-4 7 6-3 5C14 31 1 18 3 6Z" fill="currentColor" fill-opacity=".2"/>
+    <path d="m8 3 6 7-4 4c2 4 4 6 8 8l4-4 7 6-3 5C14 31 1 18 3 6L8 3Z"/>
+  </symbol>
+  <symbol id="tag" viewBox="0 0 32 32">
+    <path d="M3 5h11l15 15-9 9L5 14Z" fill="currentColor" fill-opacity=".18"/>
+    <path d="M3 5h11l15 15-9 9L5 14 3 5Z"/>
+    <circle cx="10" cy="11" r="2"/>
+  </symbol>
+  <symbol id="gem" viewBox="0 0 32 32">
+    <path d="m8 5-6 8 14 15 14-15-6-8Z" fill="currentColor" fill-opacity=".18"/>
+    <path d="m8 5-6 8 14 15 14-15-6-8H8Zm-6 8h28M12 5l-3 8 7 15 7-15-3-8"/>
+  </symbol>
+  <symbol id="spark" viewBox="0 0 32 32">
+    <path d="M16 3c1 8 5 12 13 13-8 1-12 5-13 13-1-8-5-12-13-13 8-1 12-5 13-13Z" fill="currentColor" fill-opacity=".25"/>
+    <path d="M16 3c1 8 5 12 13 13-8 1-12 5-13 13-1-8-5-12-13-13 8-1 12-5 13-13Z"/>
+  </symbol>
+</svg>

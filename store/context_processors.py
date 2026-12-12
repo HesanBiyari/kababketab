@@ -3,6 +3,7 @@ from urllib.parse import urlsplit
 from django.conf import settings
 
 from .models import Book, Category, StoreNavLink, StorePage, StoreSetting, SummaryTopic
+from .public_topics import TOPIC_GROUPS
 from .sms import configured
 
 
@@ -26,7 +27,8 @@ def site_context(request):
     ]
     return {
         "footer_categories": Category.objects.filter(parent__isnull=True).order_by("name")[:8],
-        "footer_topics": SummaryTopic.objects.all()[:8],
+        "footer_topics": SummaryTopic.objects.all()[:12],
+        "catalog_menu_groups": TOPIC_GROUPS,
         "main_nav_links": nav_links,
         "main_nav_pages": StorePage.objects.filter(is_published=True, show_in_nav=True),
         "store_settings": settings_obj,

@@ -53,30 +53,43 @@ def publisher_detail(request, slug):
 
 
 def home(request):
+    store_settings = StoreSetting.load()
+    showcase = []
+    for book in (store_settings.hero_book_1, store_settings.hero_book_2, store_settings.hero_book_3):
+        if book and book.cover_url and book.stock > 0 and book not in showcase:
+            showcase.append(book)
+    if len(showcase) < 3:
+        showcase.extend(Book.objects.filter(stock__gt=0).exclude(cover_url="")
+                        .exclude(pk__in=[book.pk for book in showcase])
+                        .order_by("-is_featured", "-pk")[:3 - len(showcase)])
+
+    discounted_books = (
+        Book.objects.select_related("author", "publisher").filter(stock__gt=0)
+        .annotate(_current_price=current_book_price_expression())
+        .filter(_current_price__lt=F("price")).order_by("-pk")[:8]
+    )
     bestsellers = Book.objects.select_related("author", "publisher").annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered")))).filter(sold_count__gt=0).order_by(Case(When(stock__gt=0, then=0), default=1), "-sold_count", "title")[:8]
-    publishers = Publisher.objects.filter(homepage_position__isnull=False).order_by("homepage_position", "name", "pk")
-    publisher_links = list(publishers[:12])
-    publisher_rows = []
-    for publisher in publisher_links:
-        books = list(available_first(publisher.books.select_related("author", "publisher"))[:8])
-        if books:
-            publisher_rows.append({"publisher": publisher, "books": books})
-    topics = SummaryTopic.objects.all()[:12]
+    curated_books = list(store_settings.homepage_bestsellers.select_related("author", "publisher").order_by(Case(When(stock__gt=0, then=0), default=1), "title", "pk")[:8])
+    publishers = Publisher.objects.filter(books__isnull=False).distinct().prefetch_related(
+        Prefetch("books", queryset=available_first(Book.objects.select_related("author", "publisher"))[:4],
+                 to_attr="homepage_books")
+    )
+    publishers = publishers.order_by(F("homepage_position").asc(nulls_last=True), "name", "pk")
+    publisher_rows = Paginator(publishers, 6).get_page(request.GET.get("publishers_page"))
     custom_shelves = BookShelf.objects.filter(is_active=True).prefetch_related(
         Prefetch("items", queryset=BookShelfItem.objects.select_related("book", "book__author", "book__publisher").order_by(Case(When(book__stock__gt=0, then=0), default=1), "position", "pk"))
     )
     return render(request, "store/home.html", {
-        "featured": Book.objects.select_related("author", "publisher").filter(is_featured=True, stock__gt=0)[:8],
-        "bestsellers": bestsellers,
+        "showcase": showcase,
+        "promo_books": Book.objects.filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
+        "bestsellers": curated_books or bestsellers,
+        "discounted_books": discounted_books,
         "newest": Book.objects.select_related("author", "publisher").filter(stock__gt=0)[:8],
         "custom_shelves": custom_shelves,
         "articles": Article.objects.filter(published=True)[:4],
         "free_summary": Article.objects.filter(published=True, premium=False).first(),
-        "topic_groups": TOPIC_GROUPS,
         "publisher_rows": publisher_rows,
-        "publisher_links": publisher_links,
-        "topics": topics,
-        "settings": StoreSetting.load(),
+        "settings": store_settings,
     })
 
 def store_page_detail(request, slug):
@@ -277,7 +290,7 @@ def cart_add(request, book_id):
             requested, existing = 1, 0
         cart[str(book.pk)] = min(existing + requested, book.stock, MAX_LINE_QUANTITY)
         request.session["cart"] = cart
-        messages.success(request, "کتاب به سبد خرید اضافه شد.")
+        messages.success(request, "کتاب به سبد خرید اضافه شد.", extra_tags="cart-added")
     next_url = request.POST.get("next", "")
     if not request.user.is_authenticated:
         return redirect(f"{reverse('register')}?next=/cart/")

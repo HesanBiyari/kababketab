@@ -302,7 +302,12 @@ for model in (Review, OrderItem, SummaryTopic):
 @admin.register(StoreSetting)
 class StoreSettingAdmin(admin.ModelAdmin):
     list_display = ("announcement", "free_shipping_threshold", "updated_at")
+    autocomplete_fields = ("hero_book_1", "hero_book_2", "hero_book_3", "homepage_bestsellers")
     fieldsets = (
+        ("چیدمان صفحهٔ اصلی", {
+            "fields": ("hero_book_1", "hero_book_2", "hero_book_3", "homepage_bestsellers"),
+            "description": "کتاب‌های بنر را به ترتیب انتخاب کنید. جای خالی بنر خودکار پر می‌شود. بدون انتخاب پرفروش‌ها، رتبه‌بندی واقعی فروش نمایش داده می‌شود. حداکثر هشت کتاب در ویترین پرفروش‌ها دیده می‌شود.",
+        }),
         ("اعلان سایت", {"fields": ("announcement",), "description": "خالی باشد نمایش داده نمی‌شود"}),
         ("ارسال رایگان", {"fields": ("free_shipping_threshold",), "description": "خرید بالای این مبلغ، ارسال رایگان می‌گیرد؛ ۰ یعنی غیرفعال"}),
     )
