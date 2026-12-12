@@ -22,6 +22,7 @@ class Category(models.Model):
 class Publisher(models.Model):
     name = models.CharField("نام ناشر", max_length=160)
     slug = models.SlugField(unique=True, allow_unicode=True)
+    show_on_homepage = models.BooleanField("نمایش در صفحهٔ اصلی", default=False)
     homepage_position = models.PositiveSmallIntegerField("ترتیب نمایش در صفحهٔ اصلی", null=True, blank=True, help_text="ناشرهای بدون ترتیب، بعد از ناشرهای مرتب‌شده نمایش داده می‌شوند.")
     discount_percent = models.DecimalField(
         "درصد تخفیف کتاب‌های این ناشر",

@@ -1,0 +1,39 @@
+<footer class="shop-footer">
+  <div class="wrap shop-footer-grid">
+    <section class="shop-footer-contact" aria-labelledby="footer-contact-title">
+      <h2 id="footer-contact-title">تماس و پشتیبانی</h2>
+      <p>برای استعلام موجودی یا هماهنگی تحویل حضوری با ما تماس بگیرید.</p>
+      <div class="shop-footer-phones">
+        <a href="tel:02166410976" dir="ltr">۰۲۱-۶۶۴۱۰۹۷۶</a>
+        <a href="tel:09030925756" dir="ltr">۰۹۰۳-۰۹۲۵۷۵۶</a>
+      </div>
+      <address>تهران، خیابان انقلاب، خیابان ۱۲ فروردین، خیابان روان‌مهر شرقی (بین خیابان ۱۲ فروردین و فخر رازی)، بن‌بست اول، پلاک ۱</address>
+      <a href="{% url 'contactus' %}">ساعات پاسخ‌گویی و راه‌های تماس</a>
+      <a href="{% url 'tickets' %}">ثبت و پیگیری تیکت</a>
+    </section>
+    <nav aria-labelledby="footer-shop-title">
+      <h2 id="footer-shop-title">فروشگاه</h2>
+      <a href="{% url 'book_list' %}">همهٔ کتاب‌ها</a>
+      <a href="{% url 'book_list' %}?sort=newest">جدیدترین کتاب‌ها</a>
+      <a href="{% url 'book_list' %}?discounted=1">کتاب‌های تخفیف‌دار</a>
+      <a href="{% url 'article_list' %}">خلاصهٔ کتاب‌ها</a>
+      <a href="{% url 'about' %}">دربارهٔ کباب و کتاب</a>
+    </nav>
+    <nav aria-labelledby="footer-orders-title">
+      <h2 id="footer-orders-title">سفارش و ارسال</h2>
+      <a href="{% url 'order_lookup' %}">پیگیری سفارش</a>
+      <a href="{% url 'postal_tracking' %}">رهگیری مرسولهٔ پستی</a>
+      <a href="{% url 'shipping_info' %}">شرایط ارسال و تحویل</a>
+      <a href="{% url 'return_policy' %}">قوانین مرجوعی</a>
+      <a href="{% url 'faq' %}">سؤالات متداول</a>
+    </nav>
+  </div>
+  <div class="wrap shop-footer-bottom">
+    <nav aria-label="قوانین و پرداخت">
+      <a href="{% url 'terms' %}">قوانین و مقررات</a>
+      <a href="{% url 'privacy' %}">حریم خصوصی</a>
+      <a href="{% url 'bank_accounts' %}">شماره حساب‌ها</a>
+    </nav>
+    <small>طراحی و توسعهٔ سایت <span class="shop-footer-names">علیرضا کنعانی <span aria-hidden="true">·</span> حسان بیاری</span></small>
+  </div>
+</footer>

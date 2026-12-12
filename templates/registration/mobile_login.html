@@ -1,36 +1,43 @@
 {% extends 'store/base.html' %}
 {% block title %}ورود پیامکی | کباب و کتاب{% endblock %}
 {% block content %}
-<div class="authbox">
-  <h1>{% if binding %}تأیید شماره موبایل{% else %}ورود با کد پیامکی{% endif %}</h1>
-  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<div class="authbox auth-entry">
+  <header class="auth-entry-header">
+    <span class="auth-entry-icon">{% include 'store/_icon.html' with icon='phone' only %}</span>
+    <h1>{% if binding %}تأیید شماره موبایل{% else %}ورود با کد پیامکی{% endif %}</h1>
+  </header>
+  {% if error %}<p class="message error" role="alert">{{ error }}</p>{% endif %}
   {% if available %}
     {% if submitted %}
-      {% if not error %}<p>اگر شماره قابل استفاده باشد، کد تا پنج دقیقه اعتبار دارد.</p>{% endif %}
+      {% if not error %}<p>کد فقط برای شماره‌ای ارسال می‌شود که قبلاً برای یک حساب تأیید شده باشد. اعتبار کد پنج دقیقه است.</p>{% endif %}
       <form method="post" class="formbox">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">
         <input type="hidden" name="action" value="verify">
         <label for="sms-code">کد شش‌رقمی</label>
-        <input id="sms-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+        <input id="sms-code" name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required autofocus>
         <button class="btn full">تأیید کد</button>
       </form>
+      <p><a href="{% url 'mobile_login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">تغییر شماره یا درخواست کد جدید</a></p>
+    {% else %}
+      <form method="post" class="formbox">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <label for="sms-phone">شماره موبایل</label>
+        <input id="sms-phone" name="phone" type="tel" dir="ltr" autocomplete="tel" maxlength="24" placeholder="۰۹xxxxxxxxx" required>
+        {% if binding %}
+          <label for="sms-password">رمز فعلی حساب</label>
+          <input id="sms-password" name="password" type="password" autocomplete="current-password" required>
+        {% endif %}
+        <button class="btn full">دریافت کد</button>
+      </form>
     {% endif %}
-    <form method="post" class="formbox">
-      {% csrf_token %}
-      <input type="hidden" name="next" value="{{ next }}">
-      <label for="sms-phone">شماره موبایل</label>
-      <input id="sms-phone" name="phone" type="tel" autocomplete="tel" maxlength="24" required>
-      {% if binding %}
-        <label for="sms-password">رمز فعلی حساب</label>
-        <input id="sms-password" name="password" type="password" autocomplete="current-password" required>
-      {% endif %}
-      <button class="btn full">دریافت کد</button>
-    </form>
-    {% if not binding %}<p>برای اولین بار، با رمز وارد شوید و شماره‌تان را از صفحهٔ حساب تأیید کنید.</p>{% endif %}
   {% else %}
     <p>ورود پیامکی در حال حاضر در دسترس نیست.</p>
   {% endif %}
-  {% if not binding %}<p><a href="{% url 'login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">ورود با رمز عبور</a></p>{% endif %}
+  {% if not binding %}
+    <p>حساب ندارید؟ <a href="{% url 'register' %}{% if next %}?next={{ next|urlencode }}{% endif %}">ساخت حساب کاربری</a></p>
+    <p>حساب دارید و هنوز شماره‌تان را تأیید نکرده‌اید؟ <a href="{% url 'login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">با رمز عبور وارد شوید</a> و شماره را از صفحهٔ حساب تأیید کنید.</p>
+  {% endif %}
 </div>
 {% endblock %}

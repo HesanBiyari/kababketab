@@ -192,6 +192,7 @@ def mobile_login(request):
                         error = "این شماره قبلاً برای حساب دیگری تأیید شده است."
                     else:
                         error = _issue(request, phone, request.user.pk, binding=True)
+                    submitted = not error
                 else:
                     owner = VerifiedMobile.objects.filter(
                         phone=phone, user__is_active=True, user__is_staff=False, user__is_superuser=False,

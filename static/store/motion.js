@@ -106,3 +106,29 @@
     }
   } catch {}
 })();
+
+const supportNotice = document.getElementById("support-notice");
+const supportCredit = document.querySelector(".shop-footer-bottom");
+if (supportNotice && supportCredit) {
+  let dismissed = false;
+  let creditVisible = false;
+  const noticeKey = "hideSupportStockNotice";
+  try {
+    dismissed = localStorage.getItem(noticeKey) === "1" || localStorage.getItem("hideStickyNotice") === "1";
+  } catch {}
+
+  const updateNotice = () => {
+    supportNotice.hidden = dismissed || creditVisible;
+  };
+  supportNotice.querySelector(".support-notice-close").addEventListener("click", () => {
+    dismissed = true;
+    updateNotice();
+    supportNotice.closest(".support-dock").querySelector(".support-float").focus();
+    try { localStorage.setItem(noticeKey, "1"); } catch {}
+  });
+  const creditObserver = new IntersectionObserver(([entry]) => {
+    creditVisible = entry.isIntersecting;
+    updateNotice();
+  });
+  creditObserver.observe(supportCredit);
+}

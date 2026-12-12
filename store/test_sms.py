@@ -59,7 +59,9 @@ class SMSTests(TestCase):
         self.client.logout()
         MobileChallenge.objects.all().delete()
         with patch("store.mobile_login.send_pattern") as send:
-            self.client.post(route, {"phone": "09123456789"})
+            response = self.client.post(route, {"phone": "09123456789"})
+            self.assertContains(response, 'id="sms-code"')
+            self.assertNotContains(response, 'id="sms-phone"')
             code = send.call_args.args[2]["code"]
             self.client.post(route, {"phone": "09123456789"})
             send.assert_called_once()
@@ -73,6 +75,16 @@ class SMSTests(TestCase):
         )
         self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
         self.assertEqual(MobileChallenge.objects.get().attempts_left, 0)
+
+    def test_login_targets_each_accounts_verified_number(self):
+        phones = ("+989121234567", "+989351234567")
+        with patch("store.mobile_login.send_pattern") as send:
+            for index, phone in enumerate(phones):
+                user = get_user_model().objects.create_user(username=f"customer-{index}")
+                VerifiedMobile.objects.create(user=user, phone=phone)
+                response = Client().post(reverse("mobile_login"), {"phone": phone})
+                self.assertEqual(response.status_code, 200)
+        self.assertEqual(tuple(call.args[1] for call in send.call_args_list), phones)
 
     def test_unknown_phone_does_not_send_or_create_a_challenge(self):
         with patch("store.mobile_login.send_pattern") as send:

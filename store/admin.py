@@ -125,8 +125,9 @@ class StorePageAdmin(admin.ModelAdmin):
 
 @admin.register(Publisher)
 class PublisherAdmin(admin.ModelAdmin):
-    list_display = ("name", "discount_percent", "homepage_position")
-    list_editable = ("discount_percent", "homepage_position")
+    list_display = ("name", "show_on_homepage", "homepage_position", "discount_percent")
+    list_editable = ("show_on_homepage", "homepage_position", "discount_percent")
+    list_filter = ("show_on_homepage",)
     search_fields = ("name",)
     prepopulated_fields = {"slug": ("name",)}
 

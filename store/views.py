@@ -70,8 +70,8 @@ def home(request):
     )
     bestsellers = Book.objects.select_related("author", "publisher").annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered")))).filter(sold_count__gt=0).order_by(Case(When(stock__gt=0, then=0), default=1), "-sold_count", "title")[:8]
     curated_books = list(store_settings.homepage_bestsellers.select_related("author", "publisher").order_by(Case(When(stock__gt=0, then=0), default=1), "title", "pk")[:8])
-    publishers = Publisher.objects.filter(books__isnull=False).distinct().prefetch_related(
-        Prefetch("books", queryset=available_first(Book.objects.select_related("author", "publisher"))[:4],
+    publishers = Publisher.objects.filter(show_on_homepage=True, books__isnull=False).distinct().prefetch_related(
+        Prefetch("books", queryset=available_first(Book.objects.select_related("author", "publisher"))[:12],
                  to_attr="homepage_books")
     )
     publishers = publishers.order_by(F("homepage_position").asc(nulls_last=True), "name", "pk")

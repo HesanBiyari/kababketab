@@ -96,6 +96,30 @@
 {% if articles %}<section class="section"><div class="sectionhead"><div><span class="shelf-kicker">مجلهٔ کباب و کتاب</span><h2>تازه از دنیای کتاب</h2></div><a href="{% url 'article_list' %}">خواندن همهٔ مطالب ←</a></div><div class="articlegrid">{% for article in articles %}<a class="articlecard" href="{% url 'article_detail' article.slug %}"><span class="articleicon">{% include 'store/_icon.html' with icon='book' only %}</span><div><h3>{{ article.title }}</h3><p>{{ article.excerpt|truncatechars:100 }}</p><small>خلاصهٔ کتاب</small></div></a>{% endfor %}</div></section>{% endif %}
 
 
+{% if discounted_books %}
+<section class="section" aria-labelledby="home-offer-title">
+  <a class="home-offer" href="{% url 'book_list' %}?discounted=1">
+    <div class="home-offer-copy">
+      <h2 id="home-offer-title">کتاب بعدی‌ات، با تخفیف</h2>
+      <p>کتاب‌های موجود را با قیمت ویژه پیدا کن.</p>
+      <span class="home-offer-cta">دیدن کتاب‌های تخفیف‌دار <span aria-hidden="true">←</span></span>
+    </div>
+    <div class="home-offer-art" aria-hidden="true">
+      {% for book in discounted_books|slice:":2" %}
+        <div class="home-offer-cover">
+          {% if book.cover_url %}
+            <img src="{{ book.cover_url }}" alt="" width="115" height="164" loading="lazy" decoding="async">
+          {% else %}
+            {% include 'store/_icon.html' with icon='book' only %}
+            <b>{{ book.title|truncatechars:42 }}</b>
+          {% endif %}
+        </div>
+      {% endfor %}
+      <span class="home-offer-percent">٪</span>
+    </div>
+  </a>
+</section>
+{% endif %}
 {% if publisher_rows %}
 <div id="publisher-shelves">
   {% for publisher in publisher_rows %}
