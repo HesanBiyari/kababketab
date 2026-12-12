@@ -53,7 +53,7 @@ def publisher_detail(request, slug):
 
 
 def home(request):
-    bestsellers = Book.objects.select_related("author", "publisher").annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered")))).filter(sold_count__gt=0).order_by("-sold_count", "title")[:8]
+    bestsellers = Book.objects.select_related("author", "publisher").annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered")))).filter(sold_count__gt=0).order_by(Case(When(stock__gt=0, then=0), default=1), "-sold_count", "title")[:8]
     publishers = Publisher.objects.filter(homepage_position__isnull=False).order_by("homepage_position", "name", "pk")
     publisher_links = list(publishers[:12])
     publisher_rows = []
@@ -63,7 +63,7 @@ def home(request):
             publisher_rows.append({"publisher": publisher, "books": books})
     topics = SummaryTopic.objects.all()[:12]
     custom_shelves = BookShelf.objects.filter(is_active=True).prefetch_related(
-        Prefetch("items", queryset=BookShelfItem.objects.select_related("book", "book__author", "book__publisher").order_by("position", "pk"))
+        Prefetch("items", queryset=BookShelfItem.objects.select_related("book", "book__author", "book__publisher").order_by(Case(When(book__stock__gt=0, then=0), default=1), "position", "pk"))
     )
     return render(request, "store/home.html", {
         "featured": Book.objects.select_related("author", "publisher").filter(is_featured=True, stock__gt=0)[:8],
