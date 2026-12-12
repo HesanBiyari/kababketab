@@ -468,10 +468,15 @@ def label_link_names(container, label: str) -> str:
     return "، ".join(dict.fromkeys(names))
 
 
-def detect_stock(block) -> str:
-    """تشخیص موجود/ناموجود از متن همان نسخه از کتاب."""
-    text = block.get_text(" ", strip=True)
-    return "ناموجود" if any(keyword in text for keyword in UNAVAILABLE_KEYWORDS) else "موجود"
+def detect_stock(block, actions) -> str:
+    if actions is not None:
+        if actions.select_one("button[data-product-reminder]"):
+            return "ناموجود"
+        if actions.select_one('button.update-cart[data-action="add"]:not([disabled]):not([aria-disabled="true"])'):
+            return "موجود"
+    if any(clean_text(node) in UNAVAILABLE_KEYWORDS for node in block.stripped_strings):
+        return "ناموجود"
+    return ""
 
 
 def extract_version(block, genres: str) -> BookRow:
@@ -491,8 +496,17 @@ def extract_version(block, genres: str) -> BookRow:
     latin_el = block.select_one("div.ltr.text-end")
     latin_title = clean_text(latin_el.get_text()) if latin_el else ""
 
-    # قیمت پشت جلد = قیمت خط‌خورده (بدون تخفیف سایت)
-    price_el = block.select_one("s.price")
+    actions = next(
+        (node for node in block.select(".wrapper-product-acts[data-id]") if node["data-id"] == code),
+        None,
+    )
+    # قیمت خط‌خورده اولویت دارد. در بلوک قیمت بدون تخفیف یک قیمت بیشتر نیست.
+    price_box = actions.parent.find_previous_sibling("div") if actions is not None else None
+    price_el = price_box.select_one("s.price") if price_box else None
+    if price_el is None:
+        price_el = block.select_one("s.price")
+    if price_el is None and price_box:
+        price_el = price_box.select_one("strong.toman")
     price = to_int(price_el.get_text()) if price_el else None
 
     # آدرس عکس جلد: اول عکس اصلی، بعد تصویر تامبنیل
@@ -505,9 +519,7 @@ def extract_version(block, genres: str) -> BookRow:
         if image_el and image_el.get("src"):
             image_url = image_el["src"].strip()
 
-    status = detect_stock(block)
-    if status == "موجود" and not price:
-        status = ""
+    status = detect_stock(block, actions)
 
     return BookRow(
         code=code,
@@ -594,8 +606,6 @@ class CsvStore:
                     # اطمینان از وجود همه ستون‌ها
                     row = {column: clean_text(raw.get(column) or "") for column in CSV_COLUMNS}
                     row["کد کتاب"] = code
-                    if not (to_int(row["قیمت پشت جلد (تومان)"]) or 0) > 0:
-                        row["وضعیت موجودی"] = "ناموجود"
                     self.rows[code] = row
             self.log.info("CSV قبلی خوانده شد: %d ردیف", len(self.rows))
         except (OSError, csv.Error) as exc:

@@ -531,7 +531,7 @@ class KababBookAdminSite(admin.AdminSite):
                     if result is not None:
                         messages.success(request, f"ورود CSV انجام شد؛ {result['created']} کتاب تازه و {result['updated']} کتاب به‌روزشده.")
                         if result["skipped"]:
-                            messages.info(request, f"{result['skipped']} ردیف کتاب منطبق نداشت.")
+                            messages.info(request, f"{result['skipped']} ردیف ثبت نشد؛ تطبیق کتاب یا اطلاعات لازم برای ایجاد کتاب تازه کامل نبود.")
                     if covers is not None:
                         linked, unmatched = covers
                         messages.info(request, f"{linked} جلد به کتاب‌ها وصل شد. {unmatched} عکس کد منطبق نداشت.")

@@ -175,6 +175,7 @@ def import_books_csv(uploaded_file, *, price_stock_only=False):
                     skipped += 1
                     continue
                 price_missing = not row.get("price")
+                source_availability = row.get("source_availability", "").replace("‌", "").replace("ي", "ی")
                 if is_new:
                     title = row.get("title", "").strip()
                     if not title:
@@ -182,7 +183,13 @@ def import_books_csv(uploaded_file, *, price_stock_only=False):
                     if not any(row.get(field, "").strip() for field in ("isbn", "code", "slug")):
                         raise ValueError("برای تطبیق یا ساخت کتاب، شابک یا کد کتاب لازم است.")
                     if price_missing:
+                        if source_availability in {"موجود", "ناموجود", "نامشخص"}:
+                            skipped += 1
+                            continue
                         raise ValueError("برای کتاب تازه، قیمت پشت جلد لازم است.")
+                    if source_availability == "نامشخص" and not row.get("stock"):
+                        skipped += 1
+                        continue
                     book = Book(title=title, slug=row.get("slug", "").strip() or _unique_slug(Book, title))
 
                 for field in (() if price_stock_only else TEXT_FIELDS):
@@ -209,12 +216,10 @@ def import_books_csv(uploaded_file, *, price_stock_only=False):
                 if row.get("price", "").strip() and not row.get("sale_price", "").strip():
                     book.sale_price = None
 
-                source_availability = row.get("source_availability")
-                if not row.get("stock"):
-                    if source_availability == "ناموجود" or (source_availability == "موجود" and price_missing and "price" in row):
-                        book.stock = 0
-                    elif source_availability == "موجود" and book.price > 0:
-                        book.stock = max(1, book.stock)
+                if source_availability == "ناموجود":
+                    book.stock = 0
+                elif source_availability == "موجود" and book.price > 0:
+                    book.stock = max(1, book.stock)
 
                 featured = row.get("is_featured", "").strip().casefold()
                 if featured:

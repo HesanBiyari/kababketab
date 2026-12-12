@@ -28,6 +28,7 @@ def read_baseline(path):
 
 def price_or_status_changed(row, previous):
     return any(
-        (value := (row.get(field) or "").strip()) and value != previous.get(field)
+        (value := (row.get(field) or "").strip()) not in {"", "نامشخص"}
+        and value != previous.get(field)
         for field in PRICE_AND_STATUS
     )

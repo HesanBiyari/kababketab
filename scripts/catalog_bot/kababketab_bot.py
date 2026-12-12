@@ -29,22 +29,17 @@ def package(run, destination, price_only=False, *, preserve_store_stock=False, b
     if len(eligible) != len(rows):
         print(f"نسخهٔ امضاشده حذف‌شده از بسته: {len(rows) - len(eligible)}")
     rows = eligible
-    if not price_only:
-        skipped = [row for row in rows if not (row.get(PRICE_COLUMNS[2]) or "").strip().isdecimal()
-                   or int(row[PRICE_COLUMNS[2]]) == 0]
-        if skipped:
-            (destination / "missing-prices.txt").write_text(
-                "\n".join(row.get("کد کتاب", "") for row in skipped), encoding="utf-8"
-            )
-            print(f"ردیف بدون قیمت معتبر: {len(skipped)}")
-            rows = [row for row in rows if (row.get(PRICE_COLUMNS[2]) or "").strip().isdecimal()
-                    and int(row[PRICE_COLUMNS[2]]) > 0]
+    missing_prices = []
     for row in rows:
+        if not row.get(PRICE_COLUMNS[3]):
+            row[PRICE_COLUMNS[3]] = "نامشخص"
         price = (row.get(PRICE_COLUMNS[2]) or "").strip()
         if not price.isdecimal() or int(price) == 0:
             row[PRICE_COLUMNS[2]] = ""
-            if row.get(PRICE_COLUMNS[3]) == "موجود":
-                row[PRICE_COLUMNS[3]] = ""
+            missing_prices.append(row["کد کتاب"])
+    if missing_prices:
+        (destination / "missing-prices.txt").write_text("\n".join(missing_prices), encoding="utf-8")
+        print(f"ردیف بدون قیمت معتبر: {len(missing_prices)}")
 
     for row in rows:
         row.pop("قیمت با تخفیف", None)

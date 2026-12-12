@@ -119,7 +119,9 @@ class BookCSVImportTests(TestCase):
     def test_supplier_price_and_availability_update_preserves_metadata(self):
         header = "کد کتاب,نام کتاب,قیمت پشت جلد (تومان),وضعیت موجودی\n"
         for price, availability, expected_price, expected_stock in [
-            ("", "ناموجود", 200_000, 0), ("250000", "موجود", 250_000, 1),
+            ("", "ناموجود", 200_000, 0),
+            ("", "موجود", 200_000, 1),
+            ("250000", "", 250_000, 1),
         ]:
             data = header + f"OLD-1,عنوان دیگری,{price},{availability}\n"
             uploaded = SimpleUploadedFile("books.csv", data.encode(), content_type="text/csv")
@@ -128,6 +130,16 @@ class BookCSVImportTests(TestCase):
             self.book.refresh_from_db()
             self.assertEqual((self.book.price, self.book.stock), (expected_price, expected_stock))
             self.assertEqual(self.book.title, "کتاب پیشین")
+
+    def test_full_import_adds_unavailable_book_at_source_list_price(self):
+        data = (
+            "کد کتاب,نام کتاب,قیمت پشت جلد (تومان),وضعیت موجودی\n"
+            "NEW-1,کتاب تازه,585000,ناموجود\n"
+        )
+        result = import_books_csv(SimpleUploadedFile("books.csv", data.encode()))
+        self.assertEqual(result["created"], 1)
+        book = Book.objects.get(code="NEW-1")
+        self.assertEqual((book.price, book.stock), (585_000, 0))
 
     def test_unauthorized_staff_cannot_open_csv_import(self):
         manager = get_user_model().objects.create_user(username="limited-manager", password="safe-password-123", is_staff=True)
