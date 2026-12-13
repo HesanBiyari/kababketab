@@ -354,3 +354,14 @@ body:not(.login) #container .breadcrumbs a { color: #155e58 !important; }
   body:not(.login) #header { grid-template-rows: auto auto auto; min-height: 0 !important; }
   body:not(.login) #header #user-tools { box-sizing: border-box; width: 100%; }
 }
+
+@media (min-width: 851px) {
+  body:not(.login) #header { flex-wrap: nowrap !important; }
+  body:not(.login) #header #user-tools { flex: 0 1 auto; min-width: 0; }
+}
+#main .content select:not([multiple]):not([size]) {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding-block: 4px !important;
+  line-height: 1.5;
+}
