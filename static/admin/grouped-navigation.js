@@ -10,6 +10,12 @@ if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
         group.open = true;
       }
     });
+    group.querySelector("summary").addEventListener("click", (event) => {
+      if (openedByHover && group.open) {
+        event.preventDefault();
+        openedByHover = false;
+      }
+    });
     group.addEventListener("pointerleave", () => {
       if (openedByHover && !group.contains(document.activeElement)) {
         group.open = false;
