@@ -1,0 +1,18 @@
+{% extends "admin/change_form.html" %}
+{% block form_top %}
+{{ block.super }}
+<div class="kb-field-guide">
+  <details class="kb-field-guide-toggle">
+    <summary aria-describedby="nav-link-guide">توضیحات</summary>
+  </details>
+  <div class="kb-field-guide-card" id="nav-link-guide">
+    <p>با این فرم می‌توانی به یک صفحهٔ موجود در منوی فروشگاه لینک بدهی. برای ساخت خود صفحه، به بخش «صفحه‌های سایت» برو.</p>
+    <dl>
+      <dt>عنوان پیوند</dt><dd>متنی که مشتری در منو می‌بیند، مثلاً «کتاب‌های نشر چشمه».</dd>
+      <dt>نشانی</dt><dd>لینک همان صفحه، مثلاً نشانی صفحهٔ کتاب‌های نشر چشمه. نشانی داخلی مثل <bdi dir="ltr">/books/</bdi> یا نشانی کامل را وارد کن.</dd>
+      <dt>ترتیب نمایش</dt><dd>عدد کوچک‌تر، لینک را زودتر در میان پیوندهای سفارشی نشان می‌دهد.</dd>
+      <dt>نمایش در منوی سایت</dt><dd>تیک را بزن تا لینک پس از ذخیره برای مشتری‌ها ظاهر شود.</dd>
+    </dl>
+  </div>
+</div>
+{% endblock %}
