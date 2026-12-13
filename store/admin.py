@@ -455,7 +455,7 @@ class KababBookAdminSite(admin.AdminSite):
             "orders": ("OrderSearch", "جست‌وجوی سفارش‌ها", "store-orders", "store.view_order"),
             "customers": ("CustomerSearch", "جست‌وجوی مشتریان", "store-customers", "store.view_order"),
             "inventory": ("SupplierSync", "همگام‌سازی تأمین‌کننده‌ها", "store-supplier-sync", "store.view_suppliersource"),
-            "catalog": ("BookImport", "بارگذاری کتاب‌ها با CSV", "store-book-csv-import", "store.change_book"),
+            "catalog": ("BookImport", "بارگذاری دستی CSV", "store-book-csv-import", "store.change_book"),
         }
         grouped = []
         used = set()
@@ -518,8 +518,19 @@ class KababBookAdminSite(admin.AdminSite):
             return self._permission_denied(request)
         form = CatalogBotForm(request.POST if request.method == "POST" else None)
         if request.method == "POST" and form.is_valid():
-            form.save()
-            messages.success(request, "درخواست در صف بات ثبت شد.")
+            from .catalog_bot import publisher_key
+
+            request_job = form.save(commit=False)
+            pending = CatalogBotJob.objects.filter(
+                status__in=(CatalogBotJob.Status.QUEUED, CatalogBotJob.Status.RUNNING),
+                mode=request_job.mode,
+                preview=request_job.preview,
+            ).values_list("publisher", flat=True)
+            if any(publisher_key(name) == publisher_key(request_job.publisher) for name in pending):
+                messages.info(request, "درخواست مشابه در صف است یا در حال اجراست.")
+            else:
+                request_job.save()
+                messages.success(request, "درخواست در صف بات ثبت شد.")
             return redirect("admin:store-catalog-bot")
         return TemplateResponse(request, "admin/store/catalog_bot.html", {
             **self.each_context(request),

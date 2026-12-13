@@ -311,3 +311,15 @@ body.login #header { background: #ba2029 !important; }
 @media (max-width: 600px) {
   .kb-field-guide-card { position: static; width: auto; }
 }
+
+.kb-catalog-form {
+  padding: 14px 18px;
+  margin-block: 12px 24px;
+  background: #fff;
+  border: 1px solid var(--wp-line);
+  border-radius: 8px;
+}
+.kb-catalog-form select { min-height: 38px; max-width: 100%; }
+.kb-catalog-report { overflow-x: auto; }
+.kb-catalog-report table { width: 100%; }
+#catalog-bot-guide { max-height: 65vh; overflow-y: auto; }

@@ -9,7 +9,7 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 
 from .book_cover_import import MAX_IMAGE_BYTES, import_book_covers
-from .book_csv_import import BookCSVImportError, HEADER_MAP, import_books_csv
+from .book_csv_import import BookCSVImportError, HEADER_MAP, _number, import_books_csv
 from .models import Book, CatalogBotJob
 
 
@@ -23,8 +23,19 @@ class CatalogBotForm(forms.ModelForm):
 
 def publisher_key(name):
     name = name.translate(str.maketrans("يك", "یک"))
-    name = re.sub(r"[\s\u200c]+", " ", name).strip()
+    name = normalize_title(name)
     return re.sub(r"^(?:انتشارات|نشر) ", "", name).strip()
+
+
+def normalize_title(value):
+    return re.sub(r"[\s‌]+", " ", value.translate(str.maketrans("يك", "یک"))).strip()
+
+
+def valid_list_price(value):
+    try:
+        return bool(_number(value, "price", 0))
+    except ValueError:
+        return False
 
 
 def source_rows(source, publisher):
@@ -61,7 +72,7 @@ def apply_covers(rows, existing, images, preview):
         books = existing.get(code, [])
         if len(books) != 1 or books[0].cover_url:
             continue
-        if publisher_key(books[0].title) != publisher_key(row["title"]):
+        if normalize_title(books[0].title) != normalize_title(row["title"]):
             continue
         image = images / f"{code}.jpg"
         if image.is_file() and 0 < image.stat().st_size <= MAX_IMAGE_BYTES:
@@ -90,14 +101,18 @@ def run_job(job, source):
         raise ValueError("برای محدودهٔ انتخابی ردیفی در خروجی بات پیدا نشد.")
 
     summary = dict(matched=0, new_candidates=0, created=0, updated=0,
-                   cover_candidates=0, covers=0, skipped=len(repeats), failed_batches=0)
+                   cover_candidates=0, covers=0, skipped=len(repeats), failed_batches=0,
+                   missing_price=0, isbn_review=0, ready_new=0)
     items = list(rows.values())
     for start in range(0, len(items), 16):
         batch = items[start:start + 16]
         codes = [row["code"] for row in batch]
         with transaction.atomic():
             matches = {}
-            for book in Book.objects.select_for_update().filter(code__in=codes).only("code", "title", "cover_url"):
+            books = Book.objects.filter(code__in=codes).only("code", "title", "cover_url")
+            if not job.preview:
+                books = books.select_for_update()
+            for book in books:
                 matches.setdefault(book.code, []).append(book)
             batch = [row for row in batch if len(matches.get(row["code"], [])) < 2]
             summary["matched"] += sum(row["code"] in matches for row in batch)
@@ -105,6 +120,9 @@ def run_job(job, source):
             summary["skipped"] += len(codes) - len(batch)
             if job.mode in {job.Mode.FULL, job.Mode.NEW, job.Mode.PRICE, job.Mode.DETAILS}:
                 records = []
+                unlinked_isbns = set(Book.objects.filter(
+                    code="", isbn__in={row["isbn"] for row in batch if row.get("isbn")},
+                ).values_list("isbn", flat=True))
                 for row in batch:
                     if job.mode == job.Mode.NEW and row["code"] in matches:
                         continue
@@ -114,6 +132,14 @@ def run_job(job, source):
                         row = {key: value for key, value in row.items()
                                if key not in {"price", "source_availability"}}
                         row["source_availability"] = "نامشخص"
+                    if job.mode in {job.Mode.FULL, job.Mode.NEW} and row["code"] not in matches:
+                        if job.mode == job.Mode.NEW and row.get("isbn") in unlinked_isbns:
+                            summary["isbn_review"] += 1
+                            continue
+                        if not valid_list_price(row.get("price", "")):
+                            summary["missing_price"] += 1
+                            continue
+                        summary["ready_new"] += 1
                     if job.mode in {job.Mode.FULL, job.Mode.NEW} and row["code"] not in matches and row["source_availability"] == "نامشخص":
                         # List a new title with unknown availability without offering it for purchase.
                         row = {**row, "stock": "0"}
@@ -127,7 +153,8 @@ def run_job(job, source):
                     try:
                         result = import_books_csv(ContentFile(output.getvalue().encode("utf-8")),
                                                   price_stock_only=job.mode == job.Mode.PRICE,
-                                                  existing_only=job.mode in {job.Mode.PRICE, job.Mode.DETAILS})
+                                                  existing_only=job.mode in {job.Mode.PRICE, job.Mode.DETAILS},
+                                                  create_only=job.mode == job.Mode.NEW)
                     except BookCSVImportError:
                         summary["failed_batches"] += 1
                         summary["skipped"] += len(records)

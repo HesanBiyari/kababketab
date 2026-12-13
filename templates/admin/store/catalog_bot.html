@@ -1,8 +1,23 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
-<p>بات از آخرین خروجی ایران‌کتاب روی سرور استفاده می‌کند. ابتدا پیش‌نمایش بگیرید. برای اعمال، گزینهٔ پیش‌نمایش را بردارید و دوباره همان نوع اجرا را ثبت کنید.</p>
-<p>برای انتخاب یک ناشر، نام آن را وارد کنید. برای همهٔ ناشران، فیلد را خالی بگذارید.</p>
-<form method="post">
+<div class="kb-field-guide">
+  <details class="kb-field-guide-toggle">
+    <summary aria-describedby="catalog-bot-guide">توضیحات</summary>
+  </details>
+  <div class="kb-field-guide-card" id="catalog-bot-guide">
+    <p>بات از آخرین خروجی ذخیره‌شدهٔ ایران‌کتاب استفاده می‌کند. نام ناشر را وارد کن یا برای همهٔ ناشران آن را خالی بگذار.</p>
+    <dl>
+      <dt>فقط ثبت کتاب‌های تازه</dt><dd>کتاب‌های تازهٔ واجد شرایط را ثبت می‌کند.</dd>
+      <dt>فقط قیمت و موجودی</dt><dd>قیمت پشت جلد و وضعیت فروش کتاب‌های موجود در سایت را به‌روز می‌کند.</dd>
+      <dt>فقط مشخصات</dt><dd>اطلاعاتی مثل نویسنده، مترجم و توضیحات را به‌روز می‌کند.</dd>
+      <dt>فقط جلدهای خالی</dt><dd>جلدهای آماده را برای کتاب‌هایی که نشانی جلد ندارند ثبت می‌کند.</dd>
+      <dt>به‌روزرسانی کامل</dt><dd>کتاب‌های تازه، اطلاعات کتاب‌های منطبق و جلدهای خالی را پردازش می‌کند.</dd>
+    </dl>
+    <p>اول با تیک «فقط پیش‌نمایش» گزارش بگیر. برای اعمال، تیک را بردار و یک‌بار ثبت کن. وضعیت را در جدول گزارش ببین.</p>
+  </div>
+</div>
+<p>نوع اجرا را انتخاب کن. برای بررسی نتیجه پیش از ثبت، «فقط پیش‌نمایش» را روشن بگذار.</p>
+<form method="post" class="kb-catalog-form">
   {% csrf_token %}
   {{ form.as_p }}
   <datalist id="catalog-publishers">{% for publisher in publishers %}<option value="{{ publisher }}">{% endfor %}</datalist>
@@ -10,7 +25,7 @@
 </form>
 <h2>گزارش اجراها</h2>
 <p><a href="{% url 'admin:store-catalog-bot' %}">تازه‌کردن گزارش</a></p>
-<table>
+<div class="kb-catalog-report"><table>
   <thead><tr><th>زمان</th><th>ناشر</th><th>نوع اجرا</th><th>وضعیت</th><th>نتیجه</th></tr></thead>
   <tbody>
     {% for job in jobs %}
@@ -21,6 +36,9 @@
       <td>{{ job.get_status_display }}</td>
       <td>{% if job.summary %}منطبق: {{ job.summary.matched|default_if_none:"—" }}،
         کد بی‌تطبیق: {{ job.summary.new_candidates|default_if_none:"—" }}،
+        آمادهٔ بررسی برای ثبت: {{ job.summary.ready_new|default_if_none:"—" }}،
+        قیمت نامعتبر یا خالی: {{ job.summary.missing_price|default_if_none:"—" }}،
+        شابک نیازمند بررسی: {{ job.summary.isbn_review|default_if_none:"—" }}،
         جدید: {{ job.summary.created|default_if_none:"—" }}،
         به‌روزشده: {{ job.summary.updated|default_if_none:"—" }}،
         جلد آماده: {{ job.summary.cover_candidates|default_if_none:"—" }}،
@@ -31,5 +49,5 @@
     </tr>
     {% empty %}<tr><td colspan="5">هنوز اجرایی ثبت نشده است.</td></tr>{% endfor %}
   </tbody>
-</table>
+</table></div>
 {% endblock %}
