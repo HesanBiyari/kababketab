@@ -356,7 +356,7 @@ body:not(.login) #container .breadcrumbs a { color: #155e58 !important; }
 }
 
 @media (min-width: 851px) {
-  body:not(.login) #header { flex-wrap: nowrap !important; }
+  body:not(.login) #header { flex-direction: row !important; flex-wrap: nowrap !important; }
   body:not(.login) #header #user-tools { flex: 0 1 auto; min-width: 0; }
 }
 #main .content select:not([multiple]):not([size]) {
