@@ -97,6 +97,30 @@ class SMSTests(TestCase):
         self.assertRedirects(self.client.post(route, {"action": "verify", "code": code}), reverse("home"))
         self.assertFalse(VerifiedMobile.objects.get().user.has_usable_password())
 
+    def test_send_limit_covers_multiple_numbers_and_sessions_on_same_ip(self):
+        with patch("store.middleware.time", return_value=1000), patch("store.mobile_login.send_pattern") as send:
+            for index in range(7):
+                response = Client().post(reverse("login"), {"phone": f"091234560{index:02d}"})
+        self.assertEqual(send.call_count, 6)
+        self.assertContains(response, "درخواست‌های پیامک از این اتصال زیاد بوده است")
+
+    @override_settings(RATELIMIT_RULES={})
+    def test_verification_limit_applies_across_resends(self):
+        route = reverse("login")
+        phone = "09123456789"
+        with patch("store.middleware.time", return_value=1000), patch("store.mobile_login.send_pattern") as send:
+            self.client.post(route, {"phone": phone})
+            for attempt in range(12):
+                if attempt in (5, 10):
+                    MobileChallenge.objects.update(resend_after=timezone.now())
+                    self.client.post(route, {"action": "resend"})
+                code = send.call_args.args[2]["code"]
+                wrong = "111111" if code != "111111" else "222222"
+                self.client.post(route, {"action": "verify", "code": wrong})
+            self.client.post(route, {"action": "verify", "code": code})
+        self.assertFalse(VerifiedMobile.objects.exists())
+        self.assertNotIn("_auth_user_id", self.client.session)
+
     def test_customer_otp_does_not_authenticate_staff(self):
         staff = get_user_model().objects.create_user(username="staff", is_staff=True)
         VerifiedMobile.objects.create(user=staff, phone="+989123456789")

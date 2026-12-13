@@ -59,12 +59,13 @@
       glow.setAttribute("aria-hidden", "true");
     }
     if (glow.parentElement !== layer) layer.append(glow);
-    glow.style.transform = `translate3d(${x - 37}px, ${y - 37}px, 0) scale(${contact ? 1.15 : 1})`;
+    glow.style.transform = `translate3d(${x - 37}px, ${y - 37}px, 0) scale(${contact ? 1.9 : 1.1})`;
     glowFade?.cancel();
-    glowFade = glow.animate([{opacity: .85}, {opacity: 0}], {duration: 310, easing: "ease-out"});
+    glowFade = glow.animate([{opacity: .85}, {opacity: 0}], {duration: contact ? 530 : 330, easing: "ease-out"});
 
     if (lastTrailPoint?.layer === layer && distance < 160) {
-      const index = trailIndex++ % 10;
+      const sample = trailIndex++;
+      const index = sample % 18;
       if (!trail[index]) {
         const spark = document.createElement("span");
         spark.className = "motion-pointer-spark";
@@ -74,17 +75,18 @@
       const particle = trail[index];
       const {spark} = particle;
       if (spark.parentElement !== layer) layer.append(spark);
-      spark.style.left = `${x - dx / 2}px`;
-      spark.style.top = `${y - dy / 2}px`;
-      spark.dataset.shape = index % 4 === 3 ? "diamond" : "streak";
-      spark.style.setProperty("--trail-width", `${Math.min(56, distance + 8)}px`);
+      spark.dataset.shape = sample % 5 === 3 ? "diamond" : "streak";
+      const scatter = spark.dataset.shape === "diamond" ? Math.min(9, distance * .35) * (sample % 2 ? 1 : -1) : 0;
+      spark.style.left = `${x - dx / 2 - dy / distance * scatter}px`;
+      spark.style.top = `${y - dy / 2 + dx / distance * scatter}px`;
+      spark.style.setProperty("--trail-width", `${Math.min(76, distance * 1.35 + 12)}px`);
       const angle = Math.atan2(dy, dx) * 180 / Math.PI;
       const origin = `translate(-50%, -50%) rotate(${angle}deg)`;
       particle.animation?.cancel();
       particle.animation = spark.animate([
         {transform: `${origin} scale(1)`, opacity: .9},
         {transform: `${origin} translateX(-8px) scale(.38)`, opacity: 0},
-      ], {duration: 290, easing: "ease-out"});
+      ], {duration: spark.dataset.shape === "streak" ? (contact ? 680 : 510) : 360, easing: "ease-out"});
     }
     lastTrailPoint = {x, y, time, layer};
   };
@@ -95,11 +97,12 @@
     paintTrail(event.clientX, event.clientY, event.timeStamp, event.target, event.pointerType !== "mouse");
     const ring = document.createElement("span");
     ring.className = "motion-tap";
+    if (event.pointerType !== "mouse") ring.classList.add("motion-tap-contact");
     ring.setAttribute("aria-hidden", "true");
     ring.style.left = `${event.clientX}px`;
     ring.style.top = `${event.clientY}px`;
     layerFor(event.target).append(ring);
-    setTimeout(() => ring.remove(), 550);
+    setTimeout(() => ring.remove(), 780);
   }, {passive: true});
 
   document.addEventListener("pointermove", event => {

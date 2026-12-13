@@ -40,6 +40,9 @@
           <button class="phone-auth-submit" type="submit">دریافت کد تأیید <span aria-hidden="true">←</span></button>
         {% endif %}
       </form>
+      {% if not pending_phone %}
+        <p class="phone-auth-policy"><a href="{% url 'privacy' %}">حریم خصوصی</a> و <a href="{% url 'terms' %}">شرایط استفاده</a></p>
+      {% endif %}
       {% if pending_phone %}
         <form method="post" class="phone-auth-options">
           {% csrf_token %}

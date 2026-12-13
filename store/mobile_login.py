@@ -16,7 +16,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from .middleware import reserve_quota
+from .middleware import client_ip, reserve_quota
 from .models import MobileChallenge, VerifiedMobile
 from .sms import SMSDeliveryError, configured, iranian_mobile, send_pattern
 from .utils import normalize_phone
@@ -62,6 +62,9 @@ def _issue(request, phone, owner, binding):
         state = request.session.get(SESSION_KEY, {})
         if challenge.attempts_left and challenge.expires_at > now and state.get("nonce") != challenge.nonce:
             return "برای دریافت کد تازه حداقل دو دقیقه صبر کنید."
+        allowed, _ = reserve_quota("otp-send-ip", client_ip(request), 6, 600)
+        if not allowed:
+            return "درخواست‌های پیامک از این اتصال زیاد بوده است. چند دقیقه دیگر دوباره تلاش کنید."
         allowed, _ = reserve_quota("otp", "global", settings.OTP_GLOBAL_HOURLY_LIMIT, 3600)
         if not allowed:
             return "ارسال پیامک فعلاً ممکن نیست. کمی بعد دوباره تلاش کنید."
@@ -89,6 +92,9 @@ def _consume_code(request, binding):
     with transaction.atomic():
         challenge = MobileChallenge.objects.select_for_update().filter(phone=state["phone"]).first()
         if not challenge or challenge.nonce != state["nonce"] or not challenge.attempts_left or challenge.expires_at <= timezone.now():
+            return None
+        allowed, _ = reserve_quota("otp-verify-phone", challenge.phone, 12, 3600)
+        if not allowed:
             return None
         if not constant_time_compare(challenge.digest, _digest(state["nonce"], code)):
             challenge.attempts_left -= 1

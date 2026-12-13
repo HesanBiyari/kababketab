@@ -38,4 +38,10 @@
     <path d="M16 3c1 8 5 12 13 13-8 1-12 5-13 13-1-8-5-12-13-13 8-1 12-5 13-13Z" fill="currentColor" fill-opacity=".25"/>
     <path d="M16 3c1 8 5 12 13 13-8 1-12 5-13 13-1-8-5-12-13-13 8-1 12-5 13-13Z"/>
   </symbol>
+  <symbol id="parcel-tracking" viewBox="0 0 32 32">
+    <path d="m3 8 9-5 9 5v10l-9 5-9-5z" fill="currentColor" fill-opacity=".16"/>
+    <path d="m3 8 9-5 9 5v7m-9 8-9-5V8l9 5 9-5m-9 5v10m-5-17 9 5"/>
+    <circle cx="21" cy="21" r="5"/>
+    <path d="m25 25 4 4"/>
+  </symbol>
 </svg>
