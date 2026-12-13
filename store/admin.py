@@ -504,10 +504,30 @@ class KababBookAdminSite(admin.AdminSite):
             path("store/order/<int:order_id>/print/", self.admin_view(self.print_order_view), name="store-order-print"),
             path("store/customers/detail/", self.admin_view(self.customer_detail_view), name="store-customer-detail"),
             path("store/suppliers/sync/", self.admin_view(self.supplier_sync_view), name="store-supplier-sync"),
+            path("store/catalog-bot/", self.admin_view(self.catalog_bot_view), name="store-catalog-bot"),
             path("store/books/import-csv/", self.admin_view(self.book_csv_import_view), name="store-book-csv-import"),
             path("store/books/import-csv/template/", self.admin_view(self.book_csv_template_view), name="store-book-csv-template"),
         ]
         return custom_urls + super().get_urls()
+
+    def catalog_bot_view(self, request):
+        from .catalog_bot import CatalogBotForm
+        from .models import CatalogBotJob
+
+        if not request.user.is_superuser:
+            return self._permission_denied(request)
+        form = CatalogBotForm(request.POST if request.method == "POST" else None)
+        if request.method == "POST" and form.is_valid():
+            form.save()
+            messages.success(request, "درخواست در صف بات ثبت شد.")
+            return redirect("admin:store-catalog-bot")
+        return TemplateResponse(request, "admin/store/catalog_bot.html", {
+            **self.each_context(request),
+            "title": "بات کاتالوگ ایران‌کتاب",
+            "form": form,
+            "jobs": CatalogBotJob.objects.order_by("-pk")[:30],
+            "publishers": Publisher.objects.order_by("name").values_list("name", flat=True),
+        })
 
     def book_csv_import_view(self, request):
         if not request.user.has_perm("store.change_book"):

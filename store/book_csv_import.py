@@ -153,7 +153,7 @@ def _find_book(row):
     return matches[0] if matches else None
 
 
-def import_books_csv(uploaded_file, *, price_stock_only=False):
+def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False):
     """Upsert books by ISBN/code/slug. Any invalid row rolls back the full file."""
     rows = _read_csv(uploaded_file)
     created = updated = skipped = 0
@@ -171,7 +171,7 @@ def import_books_csv(uploaded_file, *, price_stock_only=False):
                     ) if field in row}
                 book = _find_book(row)
                 is_new = book is None
-                if is_new and price_stock_only:
+                if is_new and (price_stock_only or existing_only):
                     skipped += 1
                     continue
                 price_missing = not row.get("price")
