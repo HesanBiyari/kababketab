@@ -189,6 +189,11 @@ class CheckoutTests(SetupMixin, TestCase):
         self.assertEqual(order.status, "pending")
         self.assertEqual(order.postal_credit, 8500)
         self.assertEqual(order.remaining_payment, 8500)
+        self.assertContains(self.client.get(reverse("account")), "خریدار تستی")
+        self._fill_cart()
+        checkout = self.client.get(reverse("checkout"))
+        self.assertEqual(checkout.context["form"].initial["customer_name"], "خریدار تستی")
+        self.assertEqual(checkout.context["form"].initial["address"], "تهران")
         wallet = WalletAccount.objects.get(user=self.user)
         self.assertFalse(KebabLedger.objects.filter(order=order, kind="purchase").exists())
         self.assertEqual(wallet.balance, 500_000 - order.wallet_amount)
@@ -255,17 +260,14 @@ class HistoricalOrderTests(SetupMixin, TestCase):
 class AuthTests(SetupMixin, TestCase):
     def test_register_login(self):
         with patch("store.mobile_login.configured", return_value=True), patch("store.mobile_login.send_pattern") as send:
-            self.client.post(reverse("register"), {
-                "phone": "09123456789", "username": "newuser",
-                "password1": "Strong-Pass-99", "password2": "Strong-Pass-99",
-            })
-            self.assertFalse(User.objects.filter(username="newuser").exists())
+            self.client.post(reverse("register"), {"phone": "09123456789"})
+            self.assertFalse(VerifiedMobile.objects.filter(phone="+989123456789").exists())
             code = send.call_args.args[2]["code"]
             r = self.client.post(reverse("register"), {"action": "verify", "code": code})
         self.assertRedirects(r, reverse("home"))
-        user = User.objects.get(username="newuser")
+        user = User.objects.get(verifiedmobile__phone="+989123456789")
         self.assertEqual(user.verifiedmobile.phone, "+989123456789")
-        self.assertTrue(user.check_password("Strong-Pass-99"))
+        self.assertFalse(user.has_usable_password())
 
     def test_review_requires_login_and_upsert(self):
         r = self.client.post(self.book.get_absolute_url(), {"rating": 5, "body": "عالی بود"})
@@ -303,9 +305,10 @@ class RateLimitAndSecurityTests(SetupMixin, TestCase):
     def test_rate_limit_blocks_after_threshold(self):
         from django.core.cache import cache
         cache.clear()
-        for _ in range(15):
-            r = self.client.post(reverse("login"), {"username": "x", "password": "y"})
-        r = self.client.post(reverse("login"), {"username": "x", "password": "y"})
+        with patch("store.middleware.time", return_value=1000):
+            for _ in range(15):
+                self.client.post(reverse("register"), {"phone": ""})
+            r = self.client.post(reverse("login"), {"phone": ""})
         self.assertEqual(r.status_code, 429)
 
     def test_cart_limit_uses_route_and_ignores_untrusted_forwarded_header(self):
@@ -334,8 +337,10 @@ class RateLimitAndSecurityTests(SetupMixin, TestCase):
         self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
         self.assertTrue(r.headers.get("X-Content-Type-Options", "").lower() in ("nosniff", ""))
 
-    def test_weak_password_rejected(self):
-        r = self.client.post(reverse("register"), {"username": "weakpw", "password1": "1234567890", "password2": "1234567890"})
-        form = r.context["form"]
-        self.assertFalse(form.is_valid())
-        self.assertTrue(any("عددی" in str(err) or "numeric" in str(err).lower() for errs in form.errors.values() for err in errs) or form.errors)
+    def test_customer_auth_pages_do_not_request_passwords(self):
+        with patch("store.mobile_login.configured", return_value=True):
+            for route in ("login", "register", "mobile_login"):
+                response = self.client.get(reverse(route))
+                self.assertContains(response, 'name="phone"')
+                self.assertNotContains(response, 'type="password"')
+                self.assertNotContains(response, 'name="username"')

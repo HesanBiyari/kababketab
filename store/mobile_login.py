@@ -5,6 +5,9 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login
+from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.views import LoginView
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -13,15 +16,28 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from .middleware import reserve_quota
+from .middleware import client_ip, reserve_quota
 from .models import MobileChallenge, VerifiedMobile
-from .forms import RegisterForm
 from .sms import SMSDeliveryError, configured, iranian_mobile, send_pattern
 from .utils import normalize_phone
 
 
 SESSION_KEY = "store_mobile_challenge"
 INVALID_CODE = "کد معتبر نیست یا منقضی شده است. در صورت نیاز کد تازه بگیرید."
+
+
+class LegacyAccountAuthenticationForm(AuthenticationForm):
+    def confirm_login_allowed(self, user):
+        super().confirm_login_allowed(user)
+        if user.is_staff or user.is_superuser or VerifiedMobile.objects.filter(user=user).exists():
+            raise ValidationError("برای ورود به این حساب از روش اصلی ورود استفاده کنید.")
+
+
+class LegacyAccountLogin(LoginView):
+    authentication_form = LegacyAccountAuthenticationForm
+
+    def get_success_url(self):
+        return self.get_default_redirect_url()
 
 
 def _digest(nonce, code):
@@ -46,6 +62,9 @@ def _issue(request, phone, owner, binding):
         state = request.session.get(SESSION_KEY, {})
         if challenge.attempts_left and challenge.expires_at > now and state.get("nonce") != challenge.nonce:
             return "برای دریافت کد تازه حداقل دو دقیقه صبر کنید."
+        allowed, _ = reserve_quota("otp-send-ip", client_ip(request), 6, 600)
+        if not allowed:
+            return "درخواست‌های پیامک از این اتصال زیاد بوده است. چند دقیقه دیگر دوباره تلاش کنید."
         allowed, _ = reserve_quota("otp", "global", settings.OTP_GLOBAL_HOURLY_LIMIT, 3600)
         if not allowed:
             return "ارسال پیامک فعلاً ممکن نیست. کمی بعد دوباره تلاش کنید."
@@ -74,6 +93,9 @@ def _consume_code(request, binding):
         challenge = MobileChallenge.objects.select_for_update().filter(phone=state["phone"]).first()
         if not challenge or challenge.nonce != state["nonce"] or not challenge.attempts_left or challenge.expires_at <= timezone.now():
             return None
+        allowed, _ = reserve_quota("otp-verify-phone", challenge.phone, 12, 3600)
+        if not allowed:
+            return None
         if not constant_time_compare(challenge.digest, _digest(state["nonce"], code)):
             challenge.attempts_left -= 1
             challenge.save(update_fields=["attempts_left"])
@@ -94,111 +116,63 @@ def _verify(request, binding):
             return None
         try:
             with transaction.atomic():
-                VerifiedMobile.objects.update_or_create(user=request.user, defaults={"phone": state["phone"]})
+                mobile, _ = VerifiedMobile.objects.get_or_create(user=request.user, defaults={"phone": state["phone"]})
         except IntegrityError:
             return None
-        return request.user
-    return get_user_model().objects.filter(
-        pk=state["owner"], verifiedmobile__phone=state["phone"], is_active=True,
-        is_staff=False, is_superuser=False,
-    ).first()
+        return request.user if mobile.phone == state["phone"] else None
+    verified = VerifiedMobile.objects.select_related("user").filter(phone=state["phone"]).first()
+    if state.get("owner") is not None and (not verified or verified.user_id != state["owner"]):
+        return None
+    if verified:
+        user = verified.user
+        if user.is_active and not user.is_staff and not user.is_superuser:
+            return user
+        return None
 
-
-@never_cache
-@require_http_methods(["GET", "POST"])
-def register(request):
-    if request.user.is_authenticated:
-        return redirect("account")
-    available = configured(settings.IPPANEL_LOGIN_PATTERN)
-    next_url = request.POST.get("next") or request.GET.get("next", "")
-    pending = request.session.get("mobile_registration")
-    action = request.POST.get("action")
-    form = RegisterForm(request.POST if request.method == "POST" and not action else None)
-    error = None
-    if available and request.method == "POST":
-        if action == "verify" and pending:
-            with transaction.atomic():
-                state = _consume_code(request, "register")
-                if state:
-                    request.session.pop("mobile_registration", None)
-                    pending = None
-                    try:
-                        with transaction.atomic():
-                            user = get_user_model().objects.create(**state["owner"])
-                            VerifiedMobile.objects.create(user=user, phone=state["phone"])
-                    except IntegrityError:
-                        error = "نام کاربری یا شماره موبایل قبلاً ثبت شده است."
-                    else:
-                        login(request, user, backend="django.contrib.auth.backends.ModelBackend")
-                        messages.success(request, "حساب شما ساخته شد.")
-                        if url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
-                            return redirect(next_url)
-                        return redirect("home")
-                else:
-                    error = INVALID_CODE
-        elif action == "resend" and pending:
-            error = _issue(request, pending["phone"], pending["owner"], binding="register")
-        elif action == "restart":
-            request.session.pop("mobile_registration", None)
-            pending = None
-        elif not action and form.is_valid():
-            phone = form.cleaned_data["phone"]
-            if VerifiedMobile.objects.filter(phone=phone).exists():
-                form.add_error("phone", "این شماره قبلاً تأیید شده است. از بخش ورود استفاده کنید.")
-            else:
-                user = form.save(commit=False)
-                owner = {"username": user.username, "password": user.password}
-                error = _issue(request, phone, owner, binding="register")
-                if not error:
-                    pending = {"phone": phone, "owner": owner}
-                    request.session["mobile_registration"] = pending
-    return render(request, "registration/register.html", {
-        "available": available, "form": form, "next": next_url, "pending_phone": pending and pending["phone"],
-        "error": error,
-    })
+    user = get_user_model().objects.create_user(username=f"customer-{secrets.token_hex(16)}")
+    VerifiedMobile.objects.create(user=user, phone=state["phone"])
+    return user
 
 
 @never_cache
 @require_http_methods(["GET", "POST"])
 def mobile_login(request):
     binding = request.user.is_authenticated
-    available = configured(settings.IPPANEL_LOGIN_PATTERN) and not (
-        binding and (request.user.is_staff or request.user.is_superuser)
-    )
+    if binding and (request.user.is_staff or request.user.is_superuser or
+                    VerifiedMobile.objects.filter(user=request.user).exists()):
+        return redirect("account")
+
+    available = configured(settings.IPPANEL_LOGIN_PATTERN)
     next_url = request.POST.get("next") or request.GET.get("next", "")
-    submitted = False
+    state = request.session.get(SESSION_KEY) or {}
+    pending_phone = state.get("phone") if state.get("binding") is binding else None
+    action = request.POST.get("action")
     error = None
     if available and request.method == "POST":
-        if request.POST.get("action") == "verify":
-            submitted = True
+        if action == "verify":
             user = _verify(request, binding)
             if user:
                 if not binding:
                     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+                messages.success(request, "شماره موبایل تأیید شد.", extra_tags="phone-auth-confirmed")
                 if url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
                     return redirect(next_url)
                 return redirect("account" if binding else "home")
             error = INVALID_CODE
+        elif action == "restart":
+            request.session.pop(SESSION_KEY, None)
+            pending_phone = None
         else:
-            phone = iranian_mobile(request.POST.get("phone"))
+            phone = pending_phone if action == "resend" else iranian_mobile(request.POST.get("phone", ""))
             if not phone:
                 error = "شماره موبایل ایران را وارد کنید."
-            elif binding and not request.user.check_password(request.POST.get("password", "")):
-                error = "رمز فعلی حساب درست نیست."
+            elif binding and VerifiedMobile.objects.filter(phone=phone).exclude(user=request.user).exists():
+                error = "این شماره برای حساب دیگری تأیید شده است."
             else:
-                submitted = True
-                if binding:
-                    if VerifiedMobile.objects.filter(phone=phone).exclude(user=request.user).exists():
-                        error = "این شماره قبلاً برای حساب دیگری تأیید شده است."
-                    else:
-                        error = _issue(request, phone, request.user.pk, binding=True)
-                    submitted = not error
-                else:
-                    owner = VerifiedMobile.objects.filter(
-                        phone=phone, user__is_active=True, user__is_staff=False, user__is_superuser=False,
-                    ).values_list("user_id", flat=True).first()
-                    if owner:
-                        _issue(request, phone, owner, binding=False)
+                error = _issue(request, phone, request.user.pk if binding else None, binding)
+                if not error:
+                    pending_phone = phone
     return render(request, "registration/mobile_login.html", {
-        "available": available, "binding": binding, "submitted": submitted, "error": error, "next": next_url,
+        "available": available, "binding": binding, "pending_phone": pending_phone,
+        "error": error, "next": next_url, "action": action,
     })

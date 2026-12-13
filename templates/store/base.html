@@ -1,7 +1,16 @@
 {% load static %}
 <!doctype html><html lang="fa" dir="rtl"><head><link rel="icon" type="image/svg+xml" href="{% static 'store/favicon.svg' %}?v=2"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}خرید آنلاین کتاب با تخفیف | کتابفروشی کباب و کتاب{% endblock %}</title><meta name="description" content="{% block meta_description %}خرید کتاب و خرید آنلاین کتاب از کتابفروشی کباب و کتاب؛ رمان، کتاب کودک و ادبیات با تخفیف، ارسال سریع، ضمانت سلامت و دسترسی به خلاصه کتاب‌ها{% endblock %}"><meta name="theme-color" content="#c32131"><link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}"><link rel="stylesheet" href="{% static 'store/site.css' %}"><link rel="stylesheet" href="{% static 'store/pages.css' %}"><link rel="stylesheet" href="{% static 'store/theme.css' %}"><link rel="stylesheet" href="{% static 'store/storefront_refresh.css' %}?v=20261213c"><link rel="stylesheet" href="{% static 'store/motion.css' %}">
 <script src="{% static 'store/motion.js' %}" defer></script>{% block extra_head %}{% endblock %}</head><body>
-<div class="topbar"><div class="wrap"><div class="topbar-phones">{% include 'store/_icon.html' with icon='phone' only %} <a href="tel:02166410976">۰۲۱-۶۶۴۱۰۹۷۶</a><a href="tel:09030925756">۰۹۰۳۰۹۲۵۷۵۶</a></div><div class="topbar-links"><a href="{% url 'shipping_info' %}">شرایط ارسال کتاب</a><a href="{% url 'pledge' %}">متعهّد می‌شویم …</a><a href="{% url 'bank_accounts' %}">شماره حساب‌ها</a><a href="{% url 'postal_tracking' %}">رهگیری مرسولات پستی</a></div></div></div>
+<div class="topbar">
+  <div class="wrap">
+    <div class="topbar-phones" aria-label="شماره‌های تماس">
+      {% include 'store/_icon.html' with icon='phone' only %}
+      <a href="tel:02166410976" dir="ltr">۰۲۱-۶۶۴۱۰۹۷۶</a>
+      <a href="tel:09030925756" dir="ltr">۰۹۰۳-۰۹۲۵۷۵۶</a>
+    </div>
+    <p class="topbar-stock">{% include 'store/_stock_notice_text.html' %}</p>
+  </div>
+</div>
 <header class="header wrap">
   <div class="header-account">
     {% if user.is_authenticated %}<a class="headbutton" href="{% url 'account' %}">حساب من</a><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="headbutton mutedbutton">خروج</button></form>{% else %}<a class="headbutton" href="{% url 'login' %}">ورود / عضویت</a>{% endif %}
@@ -10,22 +19,21 @@
   <a class="brand" href="{% url 'home' %}" aria-label="کتابفروشی کباب و کتاب"><img class="brand-logo" src="{% static 'store/kababoketab-logo.webp' %}" alt="کتابفروشی کباب و کتاب"></a>
   <form class="search" action="{% url 'book_list' %}" role="search"><input name="q" value="{{ request.GET.q }}" placeholder="جست‌وجوی کتاب، نویسنده، مترجم یا شابک …" aria-label="جست‌وجوی کتاب"><button aria-label="جستجو">⌕</button></form>
 </header>
-<nav class="nav" aria-label="منوی اصلی"><div class="wrap navlinks">
+<nav class="nav storefront-nav" aria-label="منوی اصلی"><div class="wrap navlinks">
   {% include "store/_catalog_menu.html" %}
-  <a href="{% url 'book_list' %}" class="{% if request.resolver_match.url_name == 'book_list' %}active{% endif %}">خرید کتاب</a>
-  <a href="{% url 'article_list' %}" class="{% if request.resolver_match.url_name == 'article_list' %}active{% endif %}">خلاصه کتاب</a>
-
-  <a href="{% url 'about' %}">درباره ما</a>
-  <a href="{% url 'postal_tracking' %}">رهگیری مرسولات پستی</a>
+  <a href="{% url 'book_list' %}"{% if request.resolver_match.url_name == 'book_list' or request.resolver_match.url_name == 'shop' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='shelves' only %}خرید کتاب</a>
+  <a href="{% url 'article_list' %}"{% if request.resolver_match.url_name == 'article_list' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='book' only %}خلاصه کتاب</a>
+  <a href="{% url 'about' %}"{% if request.resolver_match.url_name == 'about' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='spark' only %}درباره ما</a>
+  <a href="{% url 'postal_tracking' %}"{% if request.resolver_match.url_name == 'postal_tracking' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='parcel-tracking' only %}رهگیری مرسولات پستی</a>
   {% for nav_page in main_nav_pages %}<a href="{% url 'store_page_detail' nav_page.slug %}">{{ nav_page.title }}</a>{% endfor %}{% for nav_link in main_nav_links %}<a href="{{ nav_link.url }}">{{ nav_link.label }}</a>{% endfor %}
 </div></nav>
-<main class="wrap main">{% if messages %}<div class="messages">{% for message in messages %}<div class="message {{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}{% block content %}{% endblock %}</main>
+<main class="wrap main{% if request.resolver_match.url_name != 'home' %} storefront-inner{% endif %}">{% if messages %}<div class="messages">{% for message in messages %}<div class="message {{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}{% block content %}{% endblock %}</main>
 {% include 'store/_footer.html' %}
 <div class="support-dock">
   <aside class="support-notice" id="support-notice" aria-labelledby="support-notice-title" hidden>
     <button class="support-notice-close" type="button" aria-label="بستن پیام پشتیبانی">×</button>
     <strong id="support-notice-title">پیام پشتیبانی کباب و کتاب</strong>
-    <p>دنبال کتابی هستید که موجود نیست؟ برای استعلام موجودی، قیمت و آخرین ویرایش تماس بگیرید.</p>
+    <p>{% include 'store/_stock_notice_text.html' %}</p>
     <a href="tel:02166410976" dir="ltr">۰۲۱-۶۶۴۱۰۹۷۶</a>
   </aside>
   <a class="support-float" href="{% url 'tickets' %}">

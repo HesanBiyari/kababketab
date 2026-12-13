@@ -2,10 +2,10 @@
 {% block title %}کتاب‌های {{ publisher.name }} | کباب و کتاب{% endblock %}
 {% block content %}
 <section class="section">
-  <div class="sectionhead">
+  <header class="pagehead">
     <h1>کتاب‌های {{ publisher.name }}</h1>
     <a href="{% url 'publisher_list' %}">تمام ناشران ←</a>
-  </div>
+  </header>
   <div class="bookgrid">
     {% for book in page_obj %}{% include 'store/_book_card.html' with book=book %}
     {% empty %}<p>هنوز کتابی برای این ناشر ثبت نشده است.</p>{% endfor %}

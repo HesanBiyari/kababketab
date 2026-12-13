@@ -2,8 +2,8 @@
 {% block title %}تمام ناشران | کباب و کتاب{% endblock %}
 {% block content %}
 <section class="section">
-  <h1>تمام ناشران</h1>
-  <form method="get" role="search">
+  <header class="pagehead"><h1>تمام ناشران</h1></header>
+  <form method="get" role="search" class="lookup formbox">
     <label for="publisher-search">نام ناشر</label>
     <input id="publisher-search" name="q" value="{{ query }}" maxlength="100">
     <button class="btn" type="submit">جست‌وجو</button>

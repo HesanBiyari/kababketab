@@ -42,7 +42,7 @@ class RateLimitMiddleware:
 
     def process_view(self, request, view, args, kwargs):
         name = request.resolver_match.view_name
-        scope = {"my_tickets": "tickets", "shop": "book_list"}.get(name, name)
+        scope = {"my_tickets": "tickets", "shop": "book_list", "register": "login", "mobile_login": "login", "verify_existing_account": "login"}.get(name, name)
         rule = settings.RATELIMIT_RULES.get(scope, {}).get(request.method)
         if not rule:
             return None
@@ -50,7 +50,7 @@ class RateLimitMiddleware:
         identities = [f"ip:{client_ip(request)}"]
         if request.user.is_authenticated:
             identities.append(f"user:{request.user.pk}")
-        elif name in {"login", "admin:login"}:
+        elif name in {"admin:login", "verify_existing_account"}:
             username = request.POST.get("username", "").strip().casefold()[:150]
             if username:
                 identities.append(f"username:{username}")

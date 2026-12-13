@@ -22,11 +22,10 @@ from .sms import notify_order_status
 class SMSTests(TestCase):
     def test_registration_sms_limits_are_shared_across_sessions(self):
         route = reverse("register")
-        data = {"phone": "09123456789", "username": "customer", "password1": "Long-Test-Pass99",
-                "password2": "Long-Test-Pass99"}
+        data = {"phone": "09123456789"}
         with patch("store.mobile_login.send_pattern") as send:
             missing_phone = self.client.post(route, {**data, "phone": ""})
-            self.assertIn("phone", missing_phone.context["form"].errors)
+            self.assertContains(missing_phone, "شماره موبایل ایران را وارد کنید")
             send.assert_not_called()
             self.client.post(route, data)
             response = Client().post(route, {**data, "phone": "+989123456789"})
@@ -44,9 +43,7 @@ class SMSTests(TestCase):
         route = reverse("mobile_login")
         self.client.force_login(user)
         with patch("store.mobile_login.send_pattern") as send:
-            self.client.post(route, {"phone": "۰۹۱۲۳۴۵۶۷۸۹", "password": "wrong"})
-            send.assert_not_called()
-            self.client.post(route, {"phone": "۰۹۱۲۳۴۵۶۷۸۹", "password": "old-password"})
+            self.client.post(route, {"phone": "۰۹۱۲۳۴۵۶۷۸۹"})
             args = send.call_args.args
             self.assertEqual(args[:2], ("login", "+989123456789"))
             self.assertEqual(len(args[2]["code"]), 6)
@@ -86,12 +83,53 @@ class SMSTests(TestCase):
                 self.assertEqual(response.status_code, 200)
         self.assertEqual(tuple(call.args[1] for call in send.call_args_list), phones)
 
-    def test_unknown_phone_does_not_send_or_create_a_challenge(self):
+    def test_unknown_phone_only_creates_an_account_after_valid_code(self):
+        route = reverse("login")
         with patch("store.mobile_login.send_pattern") as send:
-            response = self.client.post(reverse("mobile_login"), {"phone": "09123456789"})
-        self.assertEqual(response.status_code, 200)
-        send.assert_not_called()
-        self.assertFalse(MobileChallenge.objects.exists())
+            response = self.client.post(route, {"phone": "09123456789"})
+        self.assertContains(response, 'id="sms-code"')
+        self.assertFalse(VerifiedMobile.objects.exists())
+        code = send.call_args.args[2]["code"]
+        wrong_code = "111111" if code != "111111" else "222222"
+        response = self.client.post(route, {"action": "verify", "code": wrong_code})
+        self.assertContains(response, 'aria-invalid="true"')
+        self.assertFalse(VerifiedMobile.objects.exists())
+        self.assertRedirects(self.client.post(route, {"action": "verify", "code": code}), reverse("home"))
+        self.assertFalse(VerifiedMobile.objects.get().user.has_usable_password())
+
+    def test_send_limit_covers_multiple_numbers_and_sessions_on_same_ip(self):
+        with patch("store.middleware.time", return_value=1000), patch("store.mobile_login.send_pattern") as send:
+            for index in range(7):
+                response = Client().post(reverse("login"), {"phone": f"091234560{index:02d}"})
+        self.assertEqual(send.call_count, 6)
+        self.assertContains(response, "درخواست‌های پیامک از این اتصال زیاد بوده است")
+
+    @override_settings(RATELIMIT_RULES={})
+    def test_verification_limit_applies_across_resends(self):
+        route = reverse("login")
+        phone = "09123456789"
+        with patch("store.middleware.time", return_value=1000), patch("store.mobile_login.send_pattern") as send:
+            self.client.post(route, {"phone": phone})
+            for attempt in range(12):
+                if attempt in (5, 10):
+                    MobileChallenge.objects.update(resend_after=timezone.now())
+                    self.client.post(route, {"action": "resend"})
+                code = send.call_args.args[2]["code"]
+                wrong = "111111" if code != "111111" else "222222"
+                self.client.post(route, {"action": "verify", "code": wrong})
+            self.client.post(route, {"action": "verify", "code": code})
+        self.assertFalse(VerifiedMobile.objects.exists())
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_customer_otp_does_not_authenticate_staff(self):
+        staff = get_user_model().objects.create_user(username="staff", is_staff=True)
+        VerifiedMobile.objects.create(user=staff, phone="+989123456789")
+        with patch("store.mobile_login.send_pattern") as send:
+            self.client.post(reverse("login"), {"phone": "09123456789"})
+        response = self.client.post(reverse("login"), {"action": "verify", "code": send.call_args.args[2]["code"]})
+        self.assertContains(response, 'aria-invalid="true"')
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(VerifiedMobile.objects.count(), 1)
 
     def test_status_uses_one_pattern_after_commit(self):
         order = SimpleNamespace(pk=123, tracking_code="KB-123", phone="09123456789", postal_tracking_code="123456789")
