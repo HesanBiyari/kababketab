@@ -24,7 +24,7 @@ from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, O
 from .wallet_services import process_wallet_transaction, settle_order_discounts
 from .models import PostalDispatchPage, SepPayment
 from .postal_dispatch import render_dispatch_upload
-from .sms import notify_order_status
+from .sms import iranian_mobile, notify_order_status
 
 
 @admin.register(SepPayment)
@@ -722,21 +722,23 @@ class KababBookAdminSite(admin.AdminSite):
                 customer["user"] = order.user
             if order.user_id:
                 users_with_orders.add(order.user_id)
-        users = User.objects.filter(is_staff=False).order_by("-date_joined")
+        users = User.objects.filter(is_staff=False).select_related("verifiedmobile").order_by("-date_joined", "-pk")
         if term:
             users = users.filter(
                 Q(username__icontains=term) | Q(first_name__icontains=term) |
                 Q(last_name__icontains=term) | Q(email__icontains=term) |
-                Q(orders__address__icontains=term) | Q(orders__postal_code__icontains=term) |
+                Q(verifiedmobile__phone=iranian_mobile(term) or term) |
+                Q(verifiedmobile__phone__icontains=term) | Q(orders__address__icontains=term) | Q(orders__postal_code__icontains=term) |
                 Q(orders__customer_note__icontains=term) | Q(orders__items__title_snapshot__icontains=term) |
                 Q(orders__items__book__title__icontains=term) | Q(orders__items__book__title_latin__icontains=term)
             ).distinct()
-        for user in users[:1000]:
+        for user in users.iterator(chunk_size=500):
             if user.pk in users_with_orders:
                 continue
             key = f"user:{user.pk}"
             customers_by_phone[key] = {
-                "name": (user.get_full_name() or user.username), "phone": "",
+                "name": (user.get_full_name() or user.username),
+                "phone": getattr(getattr(user, "verifiedmobile", None), "phone", ""),
                 "email": user.email, "order_count": 0, "latest_order": None,
                 "user": user, "user_id": user.pk,
             }
@@ -785,9 +787,11 @@ class KababBookAdminSite(admin.AdminSite):
             raise PermissionDenied
         phone = request.GET.get("phone", "").strip()
         user_id = request.GET.get("user_id", "").strip()
-        account = User.objects.filter(pk=user_id, is_staff=False).first() if user_id.isdigit() else None
+        account = User.objects.select_related("verifiedmobile").filter(pk=user_id, is_staff=False).first() if user_id.isdigit() else None
         orders = Order.objects.filter(user=account).select_related("user").prefetch_related("items").order_by("-created_at") if account else (Order.objects.filter(phone=phone).select_related("user").prefetch_related("items").order_by("-created_at") if phone else Order.objects.none())
         first_order = orders.first()
+        if account:
+            phone = getattr(getattr(account, "verifiedmobile", None), "phone", "") or (first_order.phone if first_order else "")
         user = account or (first_order.user if first_order else None)
         emails = sorted({email for email in orders.values_list("email", flat=True) if email})
         tickets = (user.tickets.order_by("-created_at")
@@ -796,6 +800,7 @@ class KababBookAdminSite(admin.AdminSite):
             **self.each_context(request), "title": "پرونده مشتری",
             "phone": phone, "first_order": first_order, "orders": orders,
             "emails": emails, "customer_user": user, "tickets": tickets,
+            "wallet": WalletAccount.objects.filter(user=user).first() if user and request.user.has_perm("store.view_walletaccount") else None,
             "opts": Order._meta, "has_permission": True,
         }
         return TemplateResponse(request, "admin/store_customer_detail.html", context)
