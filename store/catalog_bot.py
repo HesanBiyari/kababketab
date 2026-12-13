@@ -1,0 +1,151 @@
+import csv
+import io
+import re
+from pathlib import Path
+from zipfile import ZipFile
+
+from django import forms
+from django.core.files.base import ContentFile
+from django.db import transaction
+
+from .book_cover_import import MAX_IMAGE_BYTES, import_book_covers
+from .book_csv_import import BookCSVImportError, HEADER_MAP, import_books_csv
+from .models import Book, CatalogBotJob
+
+
+class CatalogBotForm(forms.ModelForm):
+    class Meta:
+        model = CatalogBotJob
+        fields = ("mode", "publisher", "preview")
+        labels = {"mode": "نوع اجرا", "publisher": "نام ناشر (خالی برای همه)", "preview": "فقط پیش‌نمایش"}
+        widgets = {"publisher": forms.TextInput(attrs={"list": "catalog-publishers"})}
+
+
+def publisher_key(name):
+    name = name.translate(str.maketrans("يك", "یک"))
+    name = re.sub(r"[\s\u200c]+", " ", name).strip()
+    return re.sub(r"^(?:انتشارات|نشر) ", "", name).strip()
+
+
+def source_rows(source, publisher):
+    with source.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if not reader.fieldnames:
+            raise ValueError("خروجی بات عنوان ستون ندارد.")
+        columns = {field: HEADER_MAP[field.strip().casefold()] for field in reader.fieldnames
+                   if field and field.strip().casefold() in HEADER_MAP}
+        # This specific crawler writes the back-cover price under its legacy heading.
+        if "price" not in columns.values() and "قیمت تخفیفی (تومان)" in reader.fieldnames:
+            columns["قیمت تخفیفی (تومان)"] = "price"
+        if not {"code", "title", "publisher"}.issubset(columns.values()):
+            raise ValueError("ستون‌های لازم در خروجی بات نیست.")
+        for raw in reader:
+            if None in raw or any(raw.get(field) is None for field in columns):
+                continue
+            row = {key: raw[field].strip() for field, key in columns.items()
+                   if key not in {"sale_price", "stock", "slug", "cover_url", "is_featured"}}
+            if not row.get("title") or not re.fullmatch(r"[0-9]{1,40}", row.get("code", "")):
+                continue
+            if publisher and publisher_key(row.get("publisher", "")) != publisher_key(publisher):
+                continue
+            row.setdefault("source_availability", "نامشخص")
+            if row["source_availability"].replace("‌", "") not in {"موجود", "ناموجود"}:
+                row["source_availability"] = "نامشخص"
+            yield row
+
+
+def apply_covers(rows, existing, images, preview):
+    selected = []
+    for row in rows:
+        code = row["code"]
+        books = existing.get(code, [])
+        if len(books) != 1 or books[0].cover_url:
+            continue
+        if publisher_key(books[0].title) != publisher_key(row["title"]):
+            continue
+        image = images / f"{code}.jpg"
+        if image.is_file() and 0 < image.stat().st_size <= MAX_IMAGE_BYTES:
+            selected.append(image)
+    if preview or not selected:
+        return len(selected), 0
+    data = io.BytesIO()
+    with ZipFile(data, "w") as archive:
+        for image in selected:
+            archive.write(image, image.name)
+    linked, _ = import_book_covers(ContentFile(data.getvalue()))
+    return len(selected), linked
+
+
+def run_job(job, source):
+    rows = {}
+    repeats = set()
+    for row in source_rows(source, job.publisher):
+        code = row["code"]
+        if code in rows:
+            repeats.add(code)
+        rows[code] = row
+    for code in repeats:
+        rows.pop(code)
+    if not rows:
+        raise ValueError("برای محدودهٔ انتخابی ردیفی در خروجی بات پیدا نشد.")
+
+    summary = dict(matched=0, new_candidates=0, created=0, updated=0,
+                   cover_candidates=0, covers=0, skipped=len(repeats), failed_batches=0)
+    items = list(rows.values())
+    for start in range(0, len(items), 16):
+        batch = items[start:start + 16]
+        codes = [row["code"] for row in batch]
+        with transaction.atomic():
+            matches = {}
+            for book in Book.objects.select_for_update().filter(code__in=codes).only("code", "title", "cover_url"):
+                matches.setdefault(book.code, []).append(book)
+            batch = [row for row in batch if len(matches.get(row["code"], [])) < 2]
+            summary["matched"] += sum(row["code"] in matches for row in batch)
+            summary["new_candidates"] += sum(row["code"] not in matches for row in batch)
+            summary["skipped"] += len(codes) - len(batch)
+            if job.mode in {job.Mode.FULL, job.Mode.NEW, job.Mode.PRICE, job.Mode.DETAILS}:
+                records = []
+                for row in batch:
+                    if job.mode == job.Mode.NEW and row["code"] in matches:
+                        continue
+                    if job.mode in {job.Mode.PRICE, job.Mode.DETAILS} and row["code"] not in matches:
+                        continue
+                    if job.mode == job.Mode.DETAILS:
+                        row = {key: value for key, value in row.items()
+                               if key not in {"price", "source_availability"}}
+                        row["source_availability"] = "نامشخص"
+                    if job.mode in {job.Mode.FULL, job.Mode.NEW} and row["code"] not in matches and row["source_availability"] == "نامشخص":
+                        # List a new title with unknown availability without offering it for purchase.
+                        row = {**row, "stock": "0"}
+                    records.append(row)
+                if records and not job.preview:
+                    output = io.StringIO(newline="")
+                    columns = sorted(set().union(*(row.keys() for row in records)))
+                    writer = csv.DictWriter(output, fieldnames=columns)
+                    writer.writeheader()
+                    writer.writerows(records)
+                    try:
+                        result = import_books_csv(ContentFile(output.getvalue().encode("utf-8")),
+                                                  price_stock_only=job.mode == job.Mode.PRICE,
+                                                  existing_only=job.mode in {job.Mode.PRICE, job.Mode.DETAILS})
+                    except BookCSVImportError:
+                        summary["failed_batches"] += 1
+                        summary["skipped"] += len(records)
+                    else:
+                        for field in ("created", "updated", "skipped"):
+                            summary[field] += result[field]
+
+            if job.mode in {job.Mode.COVERS, job.Mode.FULL}:
+                if job.mode == job.Mode.FULL and not job.preview:
+                    for book in Book.objects.select_for_update().filter(code__in=codes).only("code", "title", "cover_url"):
+                        if book.code not in matches:
+                            matches.setdefault(book.code, []).append(book)
+                try:
+                    candidates, linked = apply_covers(batch, matches, source.parent.parent / "images", job.preview)
+                except BookCSVImportError:
+                    summary["failed_batches"] += 1
+                else:
+                    summary["cover_candidates"] += candidates
+                    summary["covers"] += linked
+        CatalogBotJob.objects.filter(pk=job.pk).update(summary=summary)
+    return summary

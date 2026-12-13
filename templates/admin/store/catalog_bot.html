@@ -1,0 +1,35 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>بات از آخرین خروجی ایران‌کتاب روی سرور استفاده می‌کند. ابتدا پیش‌نمایش بگیرید. برای اعمال، گزینهٔ پیش‌نمایش را بردارید و دوباره همان نوع اجرا را ثبت کنید.</p>
+<p>برای انتخاب یک ناشر، نام آن را وارد کنید. برای همهٔ ناشران، فیلد را خالی بگذارید.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <datalist id="catalog-publishers">{% for publisher in publishers %}<option value="{{ publisher }}">{% endfor %}</datalist>
+  <input type="submit" value="ثبت در صف">
+</form>
+<h2>گزارش اجراها</h2>
+<p><a href="{% url 'admin:store-catalog-bot' %}">تازه‌کردن گزارش</a></p>
+<table>
+  <thead><tr><th>زمان</th><th>ناشر</th><th>نوع اجرا</th><th>وضعیت</th><th>نتیجه</th></tr></thead>
+  <tbody>
+    {% for job in jobs %}
+    <tr>
+      <td>{{ job.created_at }}</td>
+      <td>{{ job.publisher|default:"همه" }}</td>
+      <td>{{ job.get_mode_display }}{% if job.preview %} (پیش‌نمایش){% endif %}</td>
+      <td>{{ job.get_status_display }}</td>
+      <td>{% if job.summary %}منطبق: {{ job.summary.matched|default_if_none:"—" }}،
+        کد بی‌تطبیق: {{ job.summary.new_candidates|default_if_none:"—" }}،
+        جدید: {{ job.summary.created|default_if_none:"—" }}،
+        به‌روزشده: {{ job.summary.updated|default_if_none:"—" }}،
+        جلد آماده: {{ job.summary.cover_candidates|default_if_none:"—" }}،
+        جلد ثبت‌شده: {{ job.summary.covers|default_if_none:"—" }}،
+        ردشده: {{ job.summary.skipped|default_if_none:"—" }}،
+        بستهٔ ناموفق: {{ job.summary.failed_batches|default_if_none:"—" }}
+        {% if job.summary.error %}<p>{{ job.summary.error }}</p>{% endif %}{% endif %}</td>
+    </tr>
+    {% empty %}<tr><td colspan="5">هنوز اجرایی ثبت نشده است.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -20,6 +20,7 @@ class Category(models.Model):
     def __str__(self): return self.name
 
 class Publisher(models.Model):
+    logo_url = models.URLField("نشانی تصویر ناشر", max_length=500, blank=True)
     name = models.CharField("نام ناشر", max_length=160)
     slug = models.SlugField(unique=True, allow_unicode=True)
     show_on_homepage = models.BooleanField("نمایش در صفحهٔ اصلی", default=False)
@@ -599,3 +600,26 @@ class KebabLedger(models.Model):
 
 
 
+
+
+class CatalogBotJob(models.Model):
+    class Mode(models.TextChoices):
+        FULL = "full", "ثبت کتاب‌های تازه و به‌روزرسانی کامل"
+        NEW = "new", "فقط ثبت کتاب‌های تازه"
+        PRICE = "price", "فقط قیمت و موجودی"
+        DETAILS = "details", "فقط مشخصات"
+        COVERS = "covers", "فقط جلدهای خالی"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "در صف"
+        RUNNING = "running", "در حال اجرا"
+        DONE = "done", "انجام شد"
+        FAILED = "failed", "ناموفق"
+
+    publisher = models.CharField(max_length=160, blank=True)
+    mode = models.CharField(max_length=12, choices=Mode.choices)
+    preview = models.BooleanField(default=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.QUEUED)
+    summary = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)

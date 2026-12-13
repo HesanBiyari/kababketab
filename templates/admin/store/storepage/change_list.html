@@ -1,0 +1,9 @@
+{% extends "admin/change_list.html" %}
+{% block search %}
+<nav class="object-tools" aria-label="ویرایش محتوای سایت">
+  {% if perms.store.view_bookshelf %}<a href="{% url 'admin:store_bookshelf_changelist' %}">ردیف‌ها و اسلایدرهای صفحهٔ اصلی</a>{% endif %}
+  {% if perms.store.view_publisher %}<a href="{% url 'admin:store_publisher_changelist' %}">اسلایدر ناشران و نشان ناشر</a>{% endif %}
+  <a href="{% url 'admin:store_storepage_changelist' %}">همهٔ صفحه‌های سفارشی</a>
+</nav>
+{{ block.super }}
+{% endblock %}

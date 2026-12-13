@@ -4,7 +4,7 @@
 <div class="authbox auth-entry">
   <header class="auth-entry-header">
     <span class="auth-entry-icon">{% include 'store/_icon.html' with icon='shield' only %}</span>
-    <h1>ورود به حساب</h1>
+    <h1>تأیید شماره برای حساب قدیمی</h1>
   </header>
   {% if sms_login_enabled %}
     <p class="auth-method"><a href="{% url 'mobile_login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">ورود با شماره موبایل و کد پیامکی</a></p>
@@ -15,6 +15,6 @@
     <input type="hidden" name="next" value="{{ next }}">
     <button class="btn full">ورود</button>
   </form>
-  <p>حساب ندارید؟ <a href="{% url 'register' %}{% if next %}?next={{ next|urlencode }}{% endif %}">ثبت‌نام رایگان</a></p>
+  <p>حساب ندارید؟ <a href="{% url 'register' %}{% if next %}?next={{ next|urlencode }}{% endif %}">ورود یا عضویت پیامکی</a></p>
 </div>
 {% endblock %}

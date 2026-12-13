@@ -5,6 +5,9 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login
+from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.views import LoginView
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -21,6 +24,20 @@ from .utils import normalize_phone
 
 SESSION_KEY = "store_mobile_challenge"
 INVALID_CODE = "کد معتبر نیست یا منقضی شده است. در صورت نیاز کد تازه بگیرید."
+
+
+class LegacyAccountAuthenticationForm(AuthenticationForm):
+    def confirm_login_allowed(self, user):
+        super().confirm_login_allowed(user)
+        if user.is_staff or user.is_superuser or VerifiedMobile.objects.filter(user=user).exists():
+            raise ValidationError("برای ورود به این حساب از روش اصلی ورود استفاده کنید.")
+
+
+class LegacyAccountLogin(LoginView):
+    authentication_form = LegacyAccountAuthenticationForm
+
+    def get_success_url(self):
+        return self.get_default_redirect_url()
 
 
 def _digest(nonce, code):

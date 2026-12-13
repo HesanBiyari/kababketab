@@ -5,9 +5,9 @@
 {% if not book.stock %}<span class="outbadge">ناموجود</span>{% elif book.discount_percent %}<span class="discount">٪{{ book.discount_percent }}</span>{% endif %}
 </a>
 <div class="bookinfo">
-<a href="{{ book.get_absolute_url }}"><h3>{{ book.title }}</h3></a>
+<a href="{{ book.get_absolute_url }}"><h3>{% include 'store/_book_title.html' %}</h3></a>
 {% if book.title_latin %}<p class="book-latin-title" dir="ltr">{{ book.title_latin }}</p>{% endif %}
-<p>{{ book.author|default:'نویسنده نامشخص' }}{% if book.publisher %} · {{ book.publisher }}{% endif %}</p>
+{% if query and book.author %}<p>{{ book.author }}</p>{% endif %}
 <div class="price">
 {% if book.discount_amount %}<del>{{ book.price|fa_num }} تومان</del>{% endif %}
 <strong>{{ book.current_price|fa_num }} <small>تومان</small>{% if book.discount_percent %}<span class="offtag">٪{{ book.discount_percent }}</span>{% endif %}</strong>

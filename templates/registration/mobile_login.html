@@ -49,6 +49,9 @@
         </form>
       {% endif %}
     {% endif %}
+    {% if not binding and not pending_phone and available %}
+      <p class="phone-auth-legacy"><a href="{% url 'verify_existing_account' %}">تأیید شماره برای حساب قدیمی</a></p>
+    {% endif %}
   </div>
 </section>
 {% endblock %}
