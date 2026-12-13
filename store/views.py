@@ -201,12 +201,8 @@ def book_list(request):
     sort_params.pop("sort", None)
     category_params = query_params.copy()
     category_params.pop("category", None)
-    page_links = tuple(
-        None if page == page_obj.paginator.ELLIPSIS else page
-        for page in page_obj.paginator.get_elided_page_range(page_obj.number, on_each_side=1, on_ends=1)
-    )
     return render(request, "store/book_list.html", {
-        "books": page_obj.object_list, "page_obj": page_obj, "page_links": page_links,
+        "books": page_obj.object_list, "page_obj": page_obj,
         "query_string": query_params.urlencode(), "sort_query": sort_params.urlencode(),
         "category_query": category_params.urlencode(), "topic_groups": TOPIC_GROUPS,
         "query": query, "selected_category": category, "selected_category_obj": selected_obj,

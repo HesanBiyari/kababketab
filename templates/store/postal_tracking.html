@@ -24,11 +24,7 @@
           <img class="postal-sheet" src="{% url 'postal_dispatch_image' pk %}" alt="برگهٔ ارسال {{ selected_day|date:'Y/m/d' }}">
         </a>
       {% endfor %}
-      <nav class="postal-pagination" aria-label="ورق زدن برگه‌ها">
-        {% if dispatch_page.has_previous %}<a href="?day={{ selected_day|date:'Y-m-d' }}&amp;sheet={{ dispatch_page.previous_page_number }}">برگهٔ قبل</a>{% endif %}
-        <span>{{ dispatch_page.number|fa_num }} از {{ dispatch_page.paginator.num_pages|fa_num }}</span>
-        {% if dispatch_page.has_next %}<a href="?day={{ selected_day|date:'Y-m-d' }}&amp;sheet={{ dispatch_page.next_page_number }}">برگهٔ بعد</a>{% endif %}
-      </nav>
+      {% numbered_pages dispatch_page "sheet" %}
     {% else %}
       <p>در هفت روز اخیر برگه‌ای منتشر نشده است.</p>
     {% endif %}

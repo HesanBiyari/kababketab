@@ -1,0 +1,15 @@
+{% load fa %}
+{% if page %}
+<nav class="pagination catalog-pagination" aria-label="صفحه‌بندی">
+  <p>صفحهٔ <strong>{{ page.number|fa_num }}</strong> از <strong>{{ page.paginator.num_pages|fa_num }}</strong></p>
+  <div class="catalog-page-links">
+    {% if previous %}<a href="{{ previous }}" rel="prev">قبلی</a>{% endif %}
+    {% for item in options %}
+      {% if not item %}<span aria-hidden="true">…</span>
+      {% elif item.0 == page.number %}<span class="current" aria-current="page">{{ item.0|fa_num }}</span>
+      {% else %}<a href="{{ item.1 }}" aria-label="صفحهٔ {{ item.0|fa_num }}">{{ item.0|fa_num }}</a>{% endif %}
+    {% endfor %}
+    {% if following %}<a href="{{ following }}" rel="next">بعدی</a>{% endif %}
+  </div>
+</nav>
+{% endif %}

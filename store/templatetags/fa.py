@@ -25,3 +25,28 @@ def book_display_title(value):
 def publisher_display_name(value):
     name = value.strip()
     return name if name == "انتشارات" or name.startswith("انتشارات ") else f"انتشارات {name}"
+
+
+@register.inclusion_tag("store/_numbered_pages.html", takes_context=True)
+def numbered_pages(context, page, param="page", anchor=""):
+    if not page or not page.has_other_pages():
+        return {}
+    params = context["request"].GET.copy()
+    suffix = f"#{anchor}" if anchor else ""
+
+    def link(number):
+        params[param] = number
+        return f"?{params.urlencode()}{suffix}"
+
+    options = [
+        None if number == page.paginator.ELLIPSIS else (number, link(number))
+        for number in page.paginator.get_elided_page_range(
+            page.number, on_each_side=2, on_ends=2,
+        )
+    ]
+    return {
+        "page": page,
+        "options": options,
+        "previous": link(page.previous_page_number()) if page.has_previous() else None,
+        "following": link(page.next_page_number()) if page.has_next() else None,
+    }

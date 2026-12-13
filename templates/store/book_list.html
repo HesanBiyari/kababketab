@@ -73,20 +73,7 @@
 <div class="empty">کتابی با این مشخصات پیدا نشد. <a href="{% url 'tickets' %}">برای موجودی یا قیمت از پشتیبانی بپرسید</a>.</div>
 {% endfor %}
 </div>
-<nav class="pagination catalog-pagination" aria-label="صفحه‌های کتاب‌ها">
-<p>صفحهٔ <strong>{{ page_obj.number|fa_num }}</strong> از <strong>{{ page_obj.paginator.num_pages|fa_num }}</strong></p>
-{% if page_obj.has_other_pages %}
-<div class="catalog-page-links">
-  {% if page_obj.has_previous %}<a href="?{% if query_string %}{{ query_string }}&amp;{% endif %}page={{ page_obj.previous_page_number }}" rel="prev">قبلی</a>{% endif %}
-  {% for number in page_links %}
-    {% if not number %}<span aria-hidden="true">…</span>
-    {% elif number == page_obj.number %}<span class="current" aria-current="page">{{ number|fa_num }}</span>
-    {% else %}<a aria-label="صفحهٔ {{ number|fa_num }}" href="?{% if query_string %}{{ query_string }}&amp;{% endif %}page={{ number }}">{{ number|fa_num }}</a>{% endif %}
-  {% endfor %}
-  {% if page_obj.has_next %}<a href="?{% if query_string %}{{ query_string }}&amp;{% endif %}page={{ page_obj.next_page_number }}" rel="next">بعدی</a>{% endif %}
-</div>
-{% endif %}
-</nav>
+{% numbered_pages page_obj %}
 </div>
 </div>
 <script>if(matchMedia("(max-width: 700px)").matches)document.querySelector(".filter-panel")?.removeAttribute("open");</script>

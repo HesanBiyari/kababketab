@@ -130,13 +130,7 @@
       </div>
     </section>
   {% endfor %}
-  {% if publisher_rows.has_other_pages %}
-    <nav class="pagination" aria-label="صفحه‌بندی قفسه‌های ناشران">
-      {% if publisher_rows.has_previous %}<a href="?publishers_page={{ publisher_rows.previous_page_number }}#publisher-shelves">قفسه‌های قبلی</a>{% endif %}
-      <span>{{ publisher_rows.number }} از {{ publisher_rows.paginator.num_pages }}</span>
-      {% if publisher_rows.has_next %}<a href="?publishers_page={{ publisher_rows.next_page_number }}#publisher-shelves">قفسه‌های بعدی</a>{% endif %}
-    </nav>
-  {% endif %}
+  {% numbered_pages publisher_rows "publishers_page" "publisher-shelves" %}
 </div>
 {% endif %}
 <section class="section why-kabab" aria-labelledby="why-kabab-title">
