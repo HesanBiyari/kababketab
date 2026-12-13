@@ -116,7 +116,18 @@ def book_list(request):
                 normalized_isbn = Replace(normalized_isbn, Value(separator), Value(""))
             books = books.alias(_isbn_normalized=normalized_isbn)
             matching |= Q(_isbn_normalized__iexact=normalized)
-        books = books.filter(matching)
+        title_words = Q()
+        for word in query.split():
+            title_words &= Q(title__icontains=word)
+        books = books.filter(matching | title_words | Q(title_latin__icontains=query) | Q(description__icontains=query))
+        books = books.annotate(search_rank=Case(
+            When(Q(title__iexact=query) | Q(isbn__iexact=query), then=Value(0)),
+            When(title__istartswith=query, then=Value(1)),
+            When(title__icontains=query, then=Value(2)),
+            When(title_words, then=Value(3)),
+            When(matching | Q(title_latin__icontains=query), then=Value(4)),
+            default=Value(5),
+        ))
     selected_obj = None
     age_categories = {"0", "6", "9", "12", "15", "18"}
     if category in age_categories:
@@ -179,7 +190,10 @@ def book_list(request):
     elif sort == "rating":
         books = books.annotate(avg_rating=Avg("reviews__rating"))
     order_by = SORT_OPTIONS.get(sort)
-    books = books.order_by(*order_by) if order_by else available_first(books)
+    if query and not order_by:
+        books = books.order_by("search_rank", "-created_at", "-pk")
+    else:
+        books = books.order_by(*order_by) if order_by else available_first(books)
     page_obj = Paginator(books.distinct(), 24).get_page(request.GET.get("page"))
     query_params = request.GET.copy()
     query_params.pop("page", None)

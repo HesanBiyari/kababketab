@@ -124,7 +124,7 @@
 <div id="publisher-shelves">
   {% for publisher in publisher_rows %}
     <section class="section book-shelf-section">
-      <div class="sectionhead"><h2>{{ publisher.name }}</h2><a href="{% url 'publisher_detail' publisher.slug %}">تمام کتاب‌های این ناشر ←</a></div>
+      <div class="sectionhead"><h2 class="publisher-heading">{% if publisher.logo_url %}<img src="{{ publisher.logo_url }}" alt="" width="56" height="56" loading="lazy">{% endif %}{{ publisher.name }}</h2><a href="{% url 'publisher_detail' publisher.slug %}">تمام کتاب‌های این ناشر ←</a></div>
       <div class="book-shelf" data-shelf tabindex="0" aria-label="کتاب‌های {{ publisher.name }}">
         {% for book in publisher.homepage_books %}{% include 'store/_book_card.html' with book=book %}{% endfor %}
       </div>

@@ -16,7 +16,7 @@ urlpatterns = [
  path("support/tickets/",views.ticket_list,name="tickets"),
  path("pledge/",views.pledge,name="pledge"), path("bank-accounts/",views.bank_accounts,name="bank_accounts"),
  path("shipping/",views.shipping_info,name="shipping_info"), path("returns/",views.return_policy,name="return_policy"), path("returns/request/",views.return_request,name="return_request"), path("contact/",views.contact,name="contact"),
- path("wallet/",views.wallet_view,name="wallet"), path("accounts/me/",views.account,name="account"), path("my-account/",views.account,name="my_account"), path("my-account/orders/",views.account,name="my_orders"), path("my-account/tickets/",views.ticket_list,name="my_tickets"), path("accounts/register/",register,name="register"), path("accounts/login/",auth_views.LoginView.as_view(template_name="registration/login.html"),name="login"), path("accounts/logout/",auth_views.LogoutView.as_view(),name="logout"),
+ path("wallet/",views.wallet_view,name="wallet"), path("accounts/me/",views.account,name="account"), path("my-account/",views.account,name="my_account"), path("my-account/orders/",views.account,name="my_orders"), path("my-account/tickets/",views.ticket_list,name="my_tickets"), path("accounts/register/",register,name="register"), path("accounts/login/",mobile_login,name="login"), path("accounts/verify-existing/",auth_views.LoginView.as_view(template_name="registration/login.html", next_page="/accounts/sms/"),name="verify_existing_account"), path("accounts/logout/",auth_views.LogoutView.as_view(),name="logout"),
 ]
 
 

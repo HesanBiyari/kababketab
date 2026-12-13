@@ -37,7 +37,7 @@
   {% endif %}
   {% if not binding %}
     <p>حساب ندارید؟ <a href="{% url 'register' %}{% if next %}?next={{ next|urlencode }}{% endif %}">ساخت حساب کاربری</a></p>
-    <p>حساب دارید و هنوز شماره‌تان را تأیید نکرده‌اید؟ <a href="{% url 'login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">با رمز عبور وارد شوید</a> و شماره را از صفحهٔ حساب تأیید کنید.</p>
+    <p>حساب دارید و هنوز شماره‌تان را تأیید نکرده‌اید؟ <a href="{% url 'verify_existing_account' %}{% if next %}?next={{ next|urlencode }}{% endif %}">با رمز عبور وارد شوید</a> و شماره را از صفحهٔ حساب تأیید کنید.</p>
   {% endif %}
 </div>
 {% endblock %}

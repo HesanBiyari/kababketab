@@ -59,7 +59,7 @@
 <form method="get" action="{% url 'book_list' %}" class="sortbar">
 <span>مرتب‌سازی:</span>
 <div class="sortlinks">
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=" {% if not selected_sort %}class="active"{% endif %}>موجودها اول</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=" {% if not selected_sort %}class="active"{% endif %}>{% if query %}مرتبط‌ترین{% else %}موجودها اول{% endif %}</a>
 <a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=newest" {% if selected_sort == 'newest' %}class="active"{% endif %}>جدیدترین</a>
 <a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=popular" {% if selected_sort == 'popular' %}class="active"{% endif %}>محبوب‌ترین</a>
 <a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=cheap" {% if selected_sort == 'cheap' %}class="active"{% endif %}>ارزان‌ترین</a>
@@ -68,7 +68,7 @@
 </div>
 <span class="count">{{ page_obj.paginator.count }} کتاب — صفحهٔ {{ page_obj.number }} از {{ page_obj.paginator.num_pages }}</span>
 </form>
-<div class="bookgrid">
+<div class="bookgrid{% if query %} search-results{% endif %}">
 {% for book in books %}{% include 'store/_book_card.html' with book=book %}{% empty %}
 <div class="empty">کتابی با این مشخصات پیدا نشد. <a href="{% url 'tickets' %}">برای موجودی یا قیمت از پشتیبانی بپرسید</a>.</div>
 {% endfor %}

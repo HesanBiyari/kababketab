@@ -20,6 +20,7 @@ class Category(models.Model):
     def __str__(self): return self.name
 
 class Publisher(models.Model):
+    logo_url = models.URLField("نشانی تصویر ناشر", max_length=500, blank=True)
     name = models.CharField("نام ناشر", max_length=160)
     slug = models.SlugField(unique=True, allow_unicode=True)
     show_on_homepage = models.BooleanField("نمایش در صفحهٔ اصلی", default=False)

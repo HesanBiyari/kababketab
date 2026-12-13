@@ -116,6 +116,7 @@ class StoreNavLinkAdmin(admin.ModelAdmin):
 
 @admin.register(StorePage)
 class StorePageAdmin(admin.ModelAdmin):
+    change_list_template = "admin/store/storepage/change_list.html"
     list_display = ("title", "position", "is_published", "show_in_nav")
     list_editable = ("position", "is_published", "show_in_nav")
     search_fields = ("title", "slug", "intro", "books__title")
@@ -125,6 +126,7 @@ class StorePageAdmin(admin.ModelAdmin):
 
 @admin.register(Publisher)
 class PublisherAdmin(admin.ModelAdmin):
+    show_facets = admin.ShowFacets.NEVER
     list_display = ("name", "show_on_homepage", "homepage_position", "discount_percent")
     list_editable = ("show_on_homepage", "homepage_position", "discount_percent")
     list_filter = ("show_on_homepage",)
