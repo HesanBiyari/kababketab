@@ -323,3 +323,34 @@ body.login #header { background: #ba2029 !important; }
 .kb-catalog-report { overflow-x: auto; }
 .kb-catalog-report table { width: 100%; }
 #catalog-bot-guide { max-height: 65vh; overflow-y: auto; }
+
+/* Keep account controls readable in both desktop and stacked admin headers. */
+body:not(.login) #header {
+  height: auto !important;
+  overflow: visible;
+}
+body:not(.login) #header #user-tools {
+  position: static !important;
+  inset: auto !important;
+  justify-content: center;
+  flex-wrap: wrap;
+  min-height: 34px;
+  padding-inline: 8px !important;
+  background: #fff !important;
+  color: #202725 !important;
+  line-height: 1.65;
+  border-radius: 4px;
+  white-space: normal;
+}
+body:not(.login) #header #user-tools a,
+body:not(.login) #header #user-tools button,
+body:not(.login) #header #user-tools strong,
+body:not(.login) #header #user-tools svg {
+  color: #202725 !important;
+}
+body:not(.login) #container .breadcrumbs { color: #202725 !important; }
+body:not(.login) #container .breadcrumbs a { color: #155e58 !important; }
+@media (max-width: 850px) {
+  body:not(.login) #header { grid-template-rows: auto auto auto; min-height: 0 !important; }
+  body:not(.login) #header #user-tools { box-sizing: border-box; width: 100%; }
+}
