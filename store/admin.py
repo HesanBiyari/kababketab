@@ -440,8 +440,8 @@ class KababBookAdminSite(admin.AdminSite):
     index_title = "داشبورد فروشگاه"
 
     sections = (
-        ("catalog", "کتاب‌ها و صفحهٔ اصلی", {"Book", "BookShelf", "Category", "Publisher", "Author", "StorePage"}),
         ("orders", "سفارش‌ها و مرجوعی‌ها", {"Order", "ReturnRequest"}),
+        ("catalog", "کتاب‌ها و صفحهٔ اصلی", {"Book", "BookShelf", "Category", "Publisher", "Author", "StorePage"}),
         ("customers", "مشتریان", {"WalletAccount", "WalletTransaction"}),
         ("content", "محتوا و پشتیبانی", {"Article", "PodcastEpisode", "SummaryTopic", "SupportTicket", "Review", "PostalDispatchPage"}),
         ("inventory", "انبار و تأمین‌کننده‌ها", {"SupplierSource", "SupplierOffer"}),
@@ -462,10 +462,18 @@ class KababBookAdminSite(admin.AdminSite):
         for slug, title, model_names in self.sections:
             models = [model for model in store_models if model["object_name"] in model_names]
             used.update(model_names)
+            if slug == "orders":
+                models.sort(key=lambda model: model["object_name"] != "Order")
+            if slug == "settings":
+                models = [{**model, "name": "پیکربندی عمومی"} if model["object_name"] == "StoreSetting" else model
+                          for model in models]
             link = extra_links.get(slug)
             if link and app_label in (None, "store") and request.user.has_perm(link[3]):
                 name, label, route, _ = link
-                models.insert(0, {"object_name": name, "name": label, "admin_url": reverse(f"admin:{route}")})
+                position = 1 if slug == "orders" and models and models[0]["object_name"] == "Order" else 0
+                models.insert(position, {"object_name": name, "name": label, "admin_url": reverse(f"admin:{route}")})
+            if slug == "catalog" and app_label in (None, "store") and request.user.is_superuser:
+                models.append({"object_name": "CatalogBot", "name": "بات کاتالوگ", "admin_url": reverse("admin:store-catalog-bot")})
             if models:
                 grouped.append(self.store_section(slug, title, models))
         remaining = [model for model in store_models if model["object_name"] not in used]

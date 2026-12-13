@@ -1,0 +1,18 @@
+<div class="kb-admin-groups">
+  <a class="kb-admin-top-link" href="{% url 'admin:index' %}">پیشخوان</a>
+  {% for app in available_apps %}
+    <details class="kb-admin-group">
+      <summary>{{ app.name }}</summary>
+      <ul>
+        {% for model in app.models %}
+          {% if model.admin_url %}
+            <li><a href="{{ model.admin_url }}"{% if request.path == model.admin_url %} aria-current="page"{% endif %}>{{ model.name }}</a></li>
+          {% elif model.add_url %}
+            <li><a href="{{ model.add_url }}">{{ model.name }}</a></li>
+          {% endif %}
+        {% endfor %}
+      </ul>
+    </details>
+  {% endfor %}
+  <a class="kb-admin-top-link" href="{% url 'home' %}">مشاهدهٔ فروشگاه</a>
+</div>

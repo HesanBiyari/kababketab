@@ -365,3 +365,26 @@ body:not(.login) #container .breadcrumbs a { color: #155e58 !important; }
   padding-block: 4px !important;
   line-height: 1.5;
 }
+
+.kb-admin-groups { padding: 6px 8px; color: #202725; }
+.kb-admin-group,
+.kb-admin-top-link { border-bottom: 1px solid var(--wp-line); }
+.kb-admin-group summary,
+.kb-admin-top-link,
+.kb-admin-group a {
+  display: block;
+  padding: 8px;
+  color: #202725 !important;
+  text-decoration: none !important;
+}
+.kb-admin-group summary { display: list-item; cursor: pointer; font-weight: 700; }
+.kb-admin-group ul { margin: 0; padding: 0 8px 6px 0; list-style: none; }
+.kb-admin-group li { list-style: none; }
+.kb-admin-group a:hover,
+.kb-admin-group a:focus-visible,
+.kb-admin-group a[aria-current="page"],
+.kb-admin-top-link:hover { color: #155e58 !important; background: #e9f4f2; border-radius: 4px; }
+@media (max-width: 850px) {
+  .kb-admin-mobile-links > details { background: white; color: #202725; max-height: 55vh; overflow-y: auto; }
+  .kb-admin-mobile-links > details > summary { cursor: pointer; padding: 7px; }
+}
