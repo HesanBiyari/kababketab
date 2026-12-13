@@ -1,25 +1,6 @@
 from django import forms
-from django.contrib.auth import get_user_model
-from django.contrib.auth.forms import UserCreationForm
 from .models import Order, ReturnRequest, Review, SupportTicket, ShippingRate
 from .utils import normalize_phone
-from .sms import iranian_mobile
-
-class RegisterForm(UserCreationForm):
-    phone = forms.CharField(label="شماره موبایل", max_length=24, widget=forms.TextInput(
-        attrs={"type": "tel", "autocomplete": "tel", "placeholder": "09123456789", "dir": "ltr"},
-    ))
-
-    def clean_phone(self):
-        phone = iranian_mobile(self.cleaned_data["phone"])
-        if not phone:
-            raise forms.ValidationError("شماره موبایل معتبر ایران را وارد کنید.")
-        return phone
-
-    class Meta(UserCreationForm.Meta):
-        model = get_user_model()
-        fields = ("phone", "username")
-        labels = {"username": "نام کاربری"}
 
 class ReviewForm(forms.ModelForm):
     class Meta:

@@ -353,10 +353,13 @@ def checkout(request):
     store_settings = StoreSetting.load()
     if not request.session.get("checkout_key"):
         request.session["checkout_key"] = secrets.token_hex(32)
+    latest, delivery = customer_order_details(request.user)
     initial = {
         "phone": "0" + mobile.phone[-10:],
-        "customer_name": request.user.get_full_name() if request.user.is_authenticated else "",
-        "email": request.user.email if request.user.is_authenticated else "",
+        "customer_name": latest.customer_name if latest else request.user.get_full_name(),
+        "email": latest.email if latest else request.user.email,
+        "address": delivery.address if delivery else "",
+        "postal_code": delivery.postal_code if delivery else "",
     }
     form = CheckoutForm(request.POST or None, initial=initial)
     form.fields["phone"].disabled = True
@@ -620,11 +623,20 @@ def return_request(request):
 
 def shipping_info(request): return render(request,"store/shipping.html")
 def contact(request): return render(request,"store/contact.html")
+def customer_order_details(user):
+    history = Order.objects.filter(user=user).order_by("-created_at", "-pk")
+    return history.first(), history.exclude(address="").first()
+
+
 @login_required
 def account(request):
-    orders=Order.objects.filter(user=request.user).prefetch_related("items")
+    orders = Order.objects.filter(user=request.user).prefetch_related("items")
+    latest, delivery = customer_order_details(request.user)
     wallet, _ = WalletAccount.objects.get_or_create(user=request.user)
-    return render(request,"store/account.html",{"orders":orders,"wallet":wallet})
+    return render(request, "store/account.html", {
+        "orders": orders, "wallet": wallet, "latest": latest, "delivery": delivery,
+        "mobile": VerifiedMobile.objects.filter(user=request.user).first(),
+    })
 def pledge(request):
     return render(request, "store/pledge.html")
 

@@ -1,43 +1,54 @@
 {% extends 'store/base.html' %}
-{% block title %}ورود پیامکی | کباب و کتاب{% endblock %}
+{% block title %}ورود و عضویت | کباب و کتاب{% endblock %}
 {% block content %}
-<div class="authbox auth-entry">
-  <header class="auth-entry-header">
-    <span class="auth-entry-icon">{% include 'store/_icon.html' with icon='phone' only %}</span>
-    <h1>{% if binding %}تأیید شماره موبایل{% else %}ورود با کد پیامکی{% endif %}</h1>
-  </header>
-  {% if error %}<p class="message error" role="alert">{{ error }}</p>{% endif %}
-  {% if available %}
-    {% if submitted %}
-      {% if not error %}<p>کد فقط برای شماره‌ای ارسال می‌شود که قبلاً برای یک حساب تأیید شده باشد. اعتبار کد پنج دقیقه است.</p>{% endif %}
-      <form method="post" class="formbox">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ next }}">
-        <input type="hidden" name="action" value="verify">
-        <label for="sms-code">کد شش‌رقمی</label>
-        <input id="sms-code" name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required autofocus>
-        <button class="btn full">تأیید کد</button>
-      </form>
-      <p><a href="{% url 'mobile_login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">تغییر شماره یا درخواست کد جدید</a></p>
+<section class="phone-auth" aria-labelledby="phone-auth-title">
+  <div class="phone-auth-panel">
+    <div class="phone-auth-masthead">
+      <span class="phone-auth-stamp">{% include 'store/_icon.html' with icon='phone' only %}</span>
+      <span>حساب کباب و کتاب</span>
+    </div>
+    <div class="phone-auth-steps" aria-label="مراحل ورود">
+      <span {% if not pending_phone %}aria-current="step"{% endif %}>۱. شماره موبایل</span>
+      <span {% if pending_phone %}aria-current="step"{% endif %}>۲. کد تأیید</span>
+    </div>
+    <h1 id="phone-auth-title">{% if pending_phone %}کد پیامک را وارد کنید{% elif binding %}شماره موبایل را تأیید کنید{% else %}ورود و عضویت{% endif %}</h1>
+    {% if not available %}
+      <p class="phone-auth-error" role="status">ورود پیامکی فعلاً در دسترس نیست.</p>
     {% else %}
-      <form method="post" class="formbox">
+      {% if pending_phone %}
+        <p>کد شش‌رقمی ارسال‌شده به <bdi dir="ltr">{{ pending_phone }}</bdi> تا پنج دقیقه اعتبار دارد.</p>
+      {% else %}
+        <p>شماره موبایل‌تان را وارد کنید تا کد تأیید را پیامک کنیم.</p>
+      {% endif %}
+      {% if error %}<p class="phone-auth-error" id="phone-auth-error" role="alert">{{ error }}</p>{% endif %}
+      <form method="post" class="phone-auth-form">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">
-        <label for="sms-phone">شماره موبایل</label>
-        <input id="sms-phone" name="phone" type="tel" dir="ltr" autocomplete="tel" maxlength="24" placeholder="۰۹xxxxxxxxx" required>
-        {% if binding %}
-          <label for="sms-password">رمز فعلی حساب</label>
-          <input id="sms-password" name="password" type="password" autocomplete="current-password" required>
+        {% if pending_phone %}
+          <label for="sms-code">کد شش‌رقمی</label>
+          <div class="phone-auth-field">
+            <input id="sms-code" name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9۰-۹٠-٩]{6}" placeholder="••••••" required {% if error and action == 'verify' %}aria-invalid="true" aria-describedby="phone-auth-error"{% endif %}>
+            <div class="phone-auth-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <button class="phone-auth-submit" type="submit" name="action" value="verify">تأیید و ورود <span aria-hidden="true">←</span></button>
+        {% else %}
+          <label for="sms-phone">شماره موبایل</label>
+          <div class="phone-auth-field">
+            <input id="sms-phone" name="phone" type="tel" dir="ltr" autocomplete="tel" maxlength="24" placeholder="۰۹۱۲۳۴۵۶۷۸۹" required {% if error %}aria-invalid="true" aria-describedby="phone-auth-error"{% endif %}>
+            <div class="phone-auth-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <button class="phone-auth-submit" type="submit">دریافت کد تأیید <span aria-hidden="true">←</span></button>
         {% endif %}
-        <button class="btn full">دریافت کد</button>
       </form>
+      {% if pending_phone %}
+        <form method="post" class="phone-auth-options">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ next }}">
+          <button name="action" value="restart">تغییر شماره</button>
+          <button name="action" value="resend">ارسال دوبارهٔ کد</button>
+        </form>
+      {% endif %}
     {% endif %}
-  {% else %}
-    <p>ورود پیامکی در حال حاضر در دسترس نیست.</p>
-  {% endif %}
-  {% if not binding %}
-    <p>حساب ندارید؟ <a href="{% url 'register' %}{% if next %}?next={{ next|urlencode }}{% endif %}">ساخت حساب کاربری</a></p>
-    <p>حساب دارید و هنوز شماره‌تان را تأیید نکرده‌اید؟ <a href="{% url 'login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">با رمز عبور وارد شوید</a> و شماره را از صفحهٔ حساب تأیید کنید.</p>
-  {% endif %}
-</div>
+  </div>
+</section>
 {% endblock %}

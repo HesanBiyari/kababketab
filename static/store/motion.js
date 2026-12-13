@@ -38,17 +38,125 @@
     }, 5500);
   }
 
+  const trail = [];
+  let lastTrailPoint;
+  let trailIndex = 0;
+  let glow;
+  let glowFade;
+  const layerFor = target => target.closest("dialog[open]") || document.body;
+
+  const paintTrail = (x, y, time, target, contact) => {
+    if (reduced.matches) return;
+    const dx = x - (lastTrailPoint?.x ?? x);
+    const dy = y - (lastTrailPoint?.y ?? y);
+    const distance = Math.hypot(dx, dy);
+    if (lastTrailPoint && (time - lastTrailPoint.time < 24 || distance < 8)) return;
+
+    const layer = layerFor(target);
+    if (!glow) {
+      glow = document.createElement("span");
+      glow.className = "motion-pointer-glow";
+      glow.setAttribute("aria-hidden", "true");
+    }
+    if (glow.parentElement !== layer) layer.append(glow);
+    glow.style.transform = `translate3d(${x - 37}px, ${y - 37}px, 0) scale(${contact ? 1.15 : 1})`;
+    glowFade?.cancel();
+    glowFade = glow.animate([{opacity: .85}, {opacity: 0}], {duration: 310, easing: "ease-out"});
+
+    if (lastTrailPoint?.layer === layer && distance < 160) {
+      const index = trailIndex++ % 10;
+      if (!trail[index]) {
+        const spark = document.createElement("span");
+        spark.className = "motion-pointer-spark";
+        spark.setAttribute("aria-hidden", "true");
+        trail[index] = {spark};
+      }
+      const particle = trail[index];
+      const {spark} = particle;
+      if (spark.parentElement !== layer) layer.append(spark);
+      spark.style.left = `${x - dx / 2}px`;
+      spark.style.top = `${y - dy / 2}px`;
+      spark.dataset.shape = index % 4 === 3 ? "diamond" : "streak";
+      spark.style.setProperty("--trail-width", `${Math.min(56, distance + 8)}px`);
+      const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+      const origin = `translate(-50%, -50%) rotate(${angle}deg)`;
+      particle.animation?.cancel();
+      particle.animation = spark.animate([
+        {transform: `${origin} scale(1)`, opacity: .9},
+        {transform: `${origin} translateX(-8px) scale(.38)`, opacity: 0},
+      ], {duration: 290, easing: "ease-out"});
+    }
+    lastTrailPoint = {x, y, time, layer};
+  };
+
   document.addEventListener("pointerdown", event => {
-    if (reduced.matches || event.button !== 0 ||
-        !event.target.closest('a[href], button:not(:disabled), summary, input[type="submit"], [role="button"]')) return;
+    if (reduced.matches || !event.isPrimary || event.button !== 0) return;
+    lastTrailPoint = undefined;
+    paintTrail(event.clientX, event.clientY, event.timeStamp, event.target, event.pointerType !== "mouse");
     const ring = document.createElement("span");
     ring.className = "motion-tap";
     ring.setAttribute("aria-hidden", "true");
     ring.style.left = `${event.clientX}px`;
     ring.style.top = `${event.clientY}px`;
-    ring.addEventListener("animationend", () => ring.remove(), {once: true});
-    document.body.append(ring);
-  });
+    layerFor(event.target).append(ring);
+    setTimeout(() => ring.remove(), 550);
+  }, {passive: true});
+
+  document.addEventListener("pointermove", event => {
+    if (!event.isPrimary || event.pointerType === "touch") return;
+    paintTrail(event.clientX, event.clientY, event.timeStamp, event.target, event.pointerType === "pen");
+  }, {passive: true});
+
+  // Touch events keep reporting positions while the browser handles native scrolling.
+  document.addEventListener("touchmove", event => {
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    paintTrail(touch.clientX, touch.clientY, event.timeStamp, event.target, true);
+  }, {passive: true});
+  for (const type of ["touchend", "touchcancel", "pointerleave"]) {
+    document.addEventListener(type, () => { lastTrailPoint = undefined; }, {passive: true});
+  }
+
+  const authInput = document.querySelector(".phone-auth-field input");
+  if (authInput) {
+    const field = authInput.parentElement;
+    const marks = [...field.querySelectorAll(".phone-auth-meter i")];
+    const isCode = authInput.id === "sms-code";
+    const plainDigits = "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩";
+    const showProgress = () => {
+      const value = authInput.value.replace(/[۰-۹٠-٩]/g, digit => plainDigits.indexOf(digit) % 10).replace(/[\s()\-]/g, "");
+      const count = (value.match(/[0-9]/g) || []).length;
+      const ready = isCode ? /^[0-9]{6}$/.test(value) : /^(?:09|(?:0098|98|[+]98)9)[0-9]{9}$/.test(value) && authInput.validity.valid;
+      const progress = isCode ? count : Math.floor(count * marks.length / 11);
+      marks.forEach((mark, index) => mark.classList.toggle("is-filled", index < progress));
+      field.dataset.state = ready ? "ready" : "";
+    };
+    const showError = () => {
+      field.dataset.state = "error";
+      if (reduced.matches) return;
+      field.querySelector(".phone-auth-particles")?.remove();
+      const particles = document.createElement("span");
+      particles.className = "phone-auth-particles";
+      particles.setAttribute("aria-hidden", "true");
+      [..."۳۷۲۹۶"].forEach((value, index) => {
+        const glyph = document.createElement("b");
+        glyph.textContent = value;
+        glyph.style.setProperty("--start", `${12 + 17 * index}%`);
+        glyph.style.setProperty("--delay", `${index * 45}ms`);
+        glyph.style.setProperty("--turn", `${(index - 2) * 23}deg`);
+        particles.append(glyph);
+      });
+      field.append(particles);
+      setTimeout(() => particles.remove(), 850);
+    };
+    authInput.addEventListener("input", () => {
+      authInput.removeAttribute("aria-invalid");
+      showProgress();
+    });
+    authInput.addEventListener("invalid", showError);
+    showProgress();
+    if (authInput.getAttribute("aria-invalid") === "true") showError();
+  }
 
   let selectedCover;
   document.addEventListener("click", event => {

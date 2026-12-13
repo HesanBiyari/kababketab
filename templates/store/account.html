@@ -1,3 +1,18 @@
-{% extends "store/base.html" %}{% load fa %}{% block title %}حساب من | کباب و کتاب{% endblock %}{% block content %}<div class="pagehead"><span class="eyebrow">خوش آمدید {{ user.username }}</span><h1>حساب من</h1><p>سفارش‌ها و پشتیبانی شما</p>{% if sms_login_enabled and not user.is_staff and not user.is_superuser %}<p><a href="{% url 'mobile_login' %}">تأیید شماره برای ورود پیامکی</a></p>{% endif %}</div><section class="wallet-summary"><div><small>موجودی کیف پول</small><strong>{{ wallet.balance|floatformat:0 }} تومان</strong></div><a class="btn" href="{% url 'wallet' %}">مدیریت کیف پول</a></section><section class="section"><div class="sectionhead"><h2>سفارش‌های من</h2><a href="{% url 'order_lookup' %}">رهگیری مهمان</a></div>{% for order in orders %}<article class="ticket"><b>{{ order.tracking_code }}</b><small>{{ order.created_at|date:'Y/m/d H:i' }} · {{ order.get_status_display }}</small><p>{{ order.total|fa_num }} تومان · {{ order.get_shipping_method_display }}</p></article>{% empty %}<p class="empty">سفارشی به این حساب متصل نیست. سفارش مهمان را از صفحه رهگیری دنبال کنید.</p>{% endfor %}</section><section class="section"><div class="sectionhead"><h2>پشتیبانی</h2><a href="{% url 'tickets' %}">رفتن به تیکت‌ها ←</a></div></section>{% endblock %}
+{% extends "store/base.html" %}{% load fa %}{% block title %}حساب من | کباب و کتاب{% endblock %}{% block content %}<div class="pagehead"><span class="eyebrow">{% if latest %}خوش آمدید، {{ latest.customer_name }}{% elif user.get_full_name %}خوش آمدید، {{ user.get_full_name }}{% else %}خوش آمدید{% endif %}</span><h1>حساب من</h1><p>سفارش‌ها و پشتیبانی شما</p>{% if sms_login_enabled and not mobile and not user.is_staff and not user.is_superuser %}<p><a href="{% url 'mobile_login' %}">تأیید شماره برای ورود پیامکی</a></p>{% endif %}</div>
+<section class="summary" aria-labelledby="account-details">
+  <h2 id="account-details">اطلاعات حساب و تحویل</h2>
+  {% if mobile %}<p>شماره موبایل <bdi dir="ltr">{{ mobile.phone }}</bdi></p>{% endif %}
+  {% if latest %}
+    <p>نام تحویل‌گیرنده <strong>{{ latest.customer_name }}</strong></p>
+    {% if latest.email %}<p>ایمیل <bdi>{{ latest.email }}</bdi></p>{% endif %}
+  {% else %}
+    <p>نام و اطلاعات تحویل هنگام ثبت اولین سفارش اضافه می‌شوند.</p>
+  {% endif %}
+  {% if delivery %}
+    <p>آخرین نشانی ارسال <span>{{ delivery.address }}</span></p>
+    {% if delivery.postal_code %}<p>کد پستی <bdi>{{ delivery.postal_code }}</bdi></p>{% endif %}
+  {% endif %}
+</section>
+<section class="wallet-summary"><div><small>موجودی کیف پول</small><strong>{{ wallet.balance|floatformat:0 }} تومان</strong></div><a class="btn" href="{% url 'wallet' %}">مدیریت کیف پول</a></section><section class="section"><div class="sectionhead"><h2>سفارش‌های من</h2><a href="{% url 'order_lookup' %}">رهگیری مهمان</a></div>{% for order in orders %}<article class="ticket"><b>{{ order.tracking_code }}</b><small>{{ order.created_at|date:'Y/m/d H:i' }} · {{ order.get_status_display }}</small><p>{{ order.total|fa_num }} تومان · {{ order.get_shipping_method_display }}</p></article>{% empty %}<p class="empty">سفارشی به این حساب متصل نیست. سفارش مهمان را از صفحه رهگیری دنبال کنید.</p>{% endfor %}</section><section class="section"><div class="sectionhead"><h2>پشتیبانی</h2><a href="{% url 'tickets' %}">رفتن به تیکت‌ها ←</a></div></section>{% endblock %}
 
 
