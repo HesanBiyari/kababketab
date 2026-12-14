@@ -194,3 +194,18 @@
 
 .publisher-heading { display: flex; align-items: center; gap: .75rem; }
 .publisher-heading img { object-fit: contain; }
+
+.storefront-nav .search-sticky-mobile { display: none; }
+@media (max-width: 700px) {
+  .header .search-desktop { display: none !important; }
+  .header { grid-template-rows: auto auto; }
+  .storefront-nav .search-sticky-mobile {
+    display: flex;
+    width: calc(100% - 24px);
+    max-width: none;
+    margin: 0 auto;
+    padding-block: 4px 8px;
+  }
+  .search-sticky-mobile input { flex: 1 1 auto; min-width: 0; background: #fff; }
+  .search-sticky-mobile button { flex: 0 0 42px; }
+}
