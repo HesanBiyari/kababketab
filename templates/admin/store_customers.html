@@ -2,10 +2,22 @@
 {% load i18n fa %}
 {% block extrastyle %}{{ block.super }}<style>
 .customer-page{direction:rtl;font-family:Tahoma,sans-serif}.customer-page h1{margin-bottom:18px}.customer-search{position:relative;display:flex;gap:8px;margin:16px 0 22px}.customer-search input{max-width:500px;flex:1;padding:11px;border:1px solid var(--border-color,#ccc);border-radius:7px}.customer-search button,.customer-search a{padding:10px 16px;border:0;border-radius:2px;background:#16877f!important;color:#fff!important;text-decoration:none;cursor:pointer}.customer-table{width:100%;border-collapse:collapse;background:var(--body-bg,#fff)}.customer-table th,.customer-table td{padding:12px 10px;border-bottom:1px solid var(--hairline-color,#ddd);text-align:right}.customer-table th{background:var(--darkened-bg,#f3f3f3)}.customer-table a{font-weight:bold}.customer-pagination{display:flex;gap:14px;align-items:center;margin:18px 0}.customer-muted{color:var(--body-quiet-color,#777)}
+
+.customer-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;margin:18px 0}
+.customer-summary div{border:1px solid var(--hairline-color);background:var(--body-bg);padding:16px}
+.customer-summary small,.customer-summary strong{display:block}
+.customer-summary strong{font-size:24px;margin-top:8px}
+.customer-report{border:1px solid var(--hairline-color);overflow:auto}
+.customer-report caption{text-align:right;font-size:16px;font-weight:bold;padding:16px}
 </style>{% endblock %}
 {% block content %}<main class="customer-page">
-<h1>مشتریان و سوابق سفارش</h1>
-<p class="customer-muted">با یک حرف هم جست‌وجو را شروع کنید: نام، موبایل، شهر یا نشانی، ایمیل، کد سفارش و نام کتاب‌های سفارش‌داده‌شده بررسی می‌شوند. پیشنهادها هنگام تایپ نمایش داده می‌شوند.</p>
+<h1>گزارشات مشتریان</h1>
+<section class="customer-summary" aria-label="خلاصه مشتریان">
+  <div><small>تعداد مشتریان</small><strong>{{ customer_count|fa_num }}</strong></div>
+  <div><small>نرخ مشتریان فعال</small><strong>{{ active_rate|floatformat:1 }}٪</strong></div>
+  <div><small>میانگین تعداد سفارش‌ کاربرها</small><strong>{{ average_orders|floatformat:1 }}</strong></div>
+  <div><small>تعداد سفارشات</small><strong>{{ order_count|fa_num }}</strong></div>
+</section>
 <form class="customer-search" method="get"><input id="customer-search" name="q" value="{{ query }}" list="customer-search-suggestions" autocomplete="off" placeholder="نام، شهر، موبایل، کتاب سفارش‌داده‌شده یا هر بخش از اطلاعات" autofocus><datalist id="customer-search-suggestions"></datalist><button type="submit">جست‌وجو</button>{% if query %}<a href="{% url 'admin:store-customers' %}">پاک کردن</a>{% endif %}</form>
 <script>
 (() => {
@@ -33,10 +45,26 @@
   });
 })();
 </script>
-<p class="customer-muted">{% if query %}نتیجهٔ جست‌وجو{% else %}کل مشتریان{% endif %} {{ page_obj.paginator.count|fa_num }}</p>
-<table class="customer-table"><thead><tr><th>نام مشتری</th><th>موبایل</th><th>ایمیل</th><th>تعداد سفارش</th><th>آخرین سفارش</th><th>پرونده</th></tr></thead><tbody>
-{% for customer in customers %}<tr><td>{{ customer.name }}</td><td><bdi dir="ltr">{{ customer.phone|default:"—" }}</bdi></td><td>{{ customer.email|default:"—" }}</td><td>{{ customer.order_count }}</td><td>{% if customer.latest_order %}<a href="{% url 'admin:store_order_change' customer.latest_order.pk %}">{{ customer.latest_order.tracking_code }}</a> <span class="customer-muted">{{ customer.latest_order.created_at|date:"Y/m/d" }}</span>{% else %}—{% endif %}</td><td>{% if customer.user %}<a href="{% url 'admin:store-customer-detail' %}?user_id={{ customer.user.pk }}">مشاهده</a>{% elif customer.phone %}<a href="{% url 'admin:store-customer-detail' %}?phone={{ customer.phone|urlencode }}">مشاهده</a>{% else %}—{% endif %}</td></tr>
-{% empty %}<tr><td colspan="6">{% if query %}مشتری یا سفارشی با این مشخصات پیدا نشد.{% else %}هنوز مشتری ثبت نشده است.{% endif %}</td></tr>{% endfor %}
-</tbody></table>
+<div class="customer-report">
+<table class="customer-table">
+  <caption>مشتریان</caption>
+  <thead><tr><th>نام و نام خانوادگی</th><th>نام کاربری</th><th>ایمیل</th><th>استان و شهر</th><th>سفارش‌ها</th><th>مجموع هزینه سفارش‌ها</th><th>آخرین سفارش</th></tr></thead>
+  <tbody>
+  {% for customer in customers %}
+    <tr>
+      <td>{% if customer.user %}<a href="{% url 'admin:store-customer-detail' %}?user_id={{ customer.user.pk }}">{{ customer.name }}</a>{% elif customer.phone %}<a href="{% url 'admin:store-customer-detail' %}?phone={{ customer.phone|urlencode }}">{{ customer.name }}</a>{% else %}{{ customer.name|default:"—" }}{% endif %}</td>
+      <td><bdi>{{ customer.user.username|default:"—" }}</bdi></td>
+      <td><bdi>{{ customer.email|default:"—" }}</bdi></td>
+      <td>{% if customer.latest_order.province or customer.latest_order.city %}{{ customer.latest_order.province }}{% if customer.latest_order.province and customer.latest_order.city %}، {% endif %}{{ customer.latest_order.city }}{% else %}—{% endif %}</td>
+      <td>{{ customer.order_count|fa_num }}</td>
+      <td>{{ customer.total_spent|fa_num }} تومان</td>
+      <td>{% if customer.latest_order %}<a href="{% url 'admin:store_order_change' customer.latest_order.pk %}">{{ customer.latest_order.created_at|date:"Y/m/d" }}</a>{% else %}—{% endif %}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="7">مشتری‌ای پیدا نشد.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
 {% if page_obj.paginator.num_pages > 1 %}<nav class="customer-pagination">{% if page_obj.has_previous %}<a href="?q={{ query|urlencode }}&page={{ page_obj.previous_page_number }}">صفحه قبل</a>{% endif %}<span>صفحه {{ page_obj.number }} از {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?q={{ query|urlencode }}&page={{ page_obj.next_page_number }}">صفحه بعد</a>{% endif %}</nav>{% endif %}
 </main>{% endblock %}

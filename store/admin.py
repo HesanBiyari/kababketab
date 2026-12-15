@@ -818,9 +818,11 @@ class KababBookAdminSite(admin.AdminSite):
             key = f"user:{order.user_id}" if order.user_id else (iranian_mobile(order.phone) or order.phone or f"order:{order.pk}")
             customer = customers_by_phone.setdefault(key, {
                 "name": order.customer_name, "phone": order.phone, "email": order.email,
-                "order_count": 0, "latest_order": order, "user": order.user,
+                "order_count": 0, "total_spent": 0, "latest_order": order, "user": order.user,
             })
             customer["order_count"] += 1
+            if order.status in {"paid", "preparing", "ready", "shipped", "delivered"}:
+                customer["total_spent"] += order.total
             if not customer["email"] and order.email:
                 customer["email"] = order.email
             if not customer["user"] and order.user:
@@ -844,14 +846,20 @@ class KababBookAdminSite(admin.AdminSite):
             customers_by_phone[key] = {
                 "name": (user.get_full_name() or user.username),
                 "phone": getattr(getattr(user, "verifiedmobile", None), "phone", ""),
-                "email": user.email, "order_count": 0, "latest_order": None,
+                "email": user.email, "order_count": 0, "total_spent": 0, "latest_order": None,
                 "user": user, "user_id": user.pk,
             }
         customers = sorted(customers_by_phone.values(), key=lambda row: row["latest_order"].created_at if row["latest_order"] else row["user"].date_joined, reverse=True)
+        order_count = sum(customer["order_count"] for customer in customers)
+        active_count = sum(bool(customer["order_count"]) for customer in customers)
+        customer_count = len(customers)
         page = Paginator(customers, 30).get_page(request.GET.get("page"))
         context = {
             **self.each_context(request), "title": "جست‌وجوی مشتریان",
             "query": term, "page_obj": page, "customers": page.object_list,
+            "customer_count": customer_count, "order_count": order_count,
+            "active_rate": 100 * active_count / customer_count if customer_count else 0,
+            "average_orders": order_count / customer_count if customer_count else 0,
             "opts": Order._meta, "has_permission": True,
         }
         return TemplateResponse(request, "admin/store_customers.html", context)
