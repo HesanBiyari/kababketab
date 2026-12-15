@@ -1,0 +1,46 @@
+.admin-conversation {
+  max-width: 760px;
+  overflow: hidden;
+  border: 1px solid var(--hairline-color);
+  border-radius: 14px;
+  background: var(--body-bg);
+  color: var(--body-fg);
+}
+.admin-conversation-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 17px;
+  color: #fff;
+  background: linear-gradient(120deg, #12334d, #176474);
+}
+.admin-conversation-header h2,
+.admin-conversation-header p { margin: 0; color: inherit; }
+.admin-conversation-header p { margin-top: 5px; }
+.admin-conversation-state { padding: .3rem .55rem; background: #ffffff24; border-radius: 8px; }
+.admin-conversation-messages {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  background: var(--darkened-bg);
+}
+.admin-conversation-bubble {
+  justify-self: start;
+  max-width: 88%;
+  padding: .7rem .85rem;
+  border: 1px solid var(--hairline-color);
+  border-radius: 12px 4px 12px 12px;
+  background: var(--body-bg);
+}
+.admin-conversation-answer {
+  justify-self: end;
+  color: #fff;
+  background: #1b5973;
+  border-radius: 4px 12px 12px 12px;
+}
+.admin-conversation-bubble p { margin: .35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-conversation-compose { display: grid; gap: .55rem; padding: 17px; }
+.admin-conversation-compose textarea { box-sizing: border-box; width: 100%; min-height: 84px; resize: vertical; }
+.admin-conversation-controls { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; }

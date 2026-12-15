@@ -286,11 +286,20 @@ class OrderItemInline(admin.TabularInline):
 OrderAdmin.inlines = [OrderItemInline]
 
 class SupportTicketAdmin(admin.ModelAdmin):
-    list_display = ("subject", "user", "created_at", "closed")
+    change_form_template = "admin/store/supportticket/conversation.html"
+    list_display = ("subject", "user", "created_at", "conversation_status")
     list_filter = ("closed", "created_at")
     search_fields = ("subject", "message", "reply", "user__username", "user__email")
-    list_editable = ("closed",)
-    readonly_fields = ("user", "subject", "message", "created_at")
+    fields = ("reply", "closed")
+
+    @admin.display(description="وضعیت گفت‌وگو")
+    def conversation_status(self, conversation):
+        if conversation.closed:
+            return "بسته"
+        return "پاسخ داده شده" if conversation.reply else "در انتظار پاسخ"
+
+    def has_add_permission(self, request):
+        return False
 
 class ReturnRequestAdmin(admin.ModelAdmin):
     list_display = ("order", "created_at", "approved")

@@ -1,0 +1,39 @@
+{% extends "admin/change_form.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/support-conversation.css' %}">{% endblock %}
+{% block field_sets %}
+<section class="admin-conversation" aria-labelledby="conversation-title">
+  <header class="admin-conversation-header">
+    <div>
+      <h2 id="conversation-title">{{ original.subject }}</h2>
+      <p>{{ original.user.get_full_name|default:original.user.get_username }} · {{ original.created_at|date:"Y/m/d H:i" }}</p>
+    </div>
+    <span class="admin-conversation-state">{% if original.closed %}بسته{% elif original.reply %}پاسخ داده شده{% else %}در انتظار پاسخ{% endif %}</span>
+  </header>
+  <div class="admin-conversation-messages">
+    <div class="admin-conversation-bubble">
+      <strong>مشتری</strong>
+      <p>{{ original.message }}</p>
+    </div>
+    {% if original.reply %}
+      <div class="admin-conversation-bubble admin-conversation-answer">
+        <strong>پشتیبانی</strong>
+        <p>{{ original.reply }}</p>
+      </div>
+    {% endif %}
+  </div>
+  {% if has_change_permission %}
+    <div class="admin-conversation-compose">
+      <label for="{{ adminform.form.reply.id_for_label }}">{% if original.reply %}ویرایش پاسخ پشتیبانی{% else %}پاسخ به مشتری{% endif %}</label>
+      {{ adminform.form.reply.errors }}
+      {{ adminform.form.reply }}
+      <div class="admin-conversation-controls">
+        <label>{{ adminform.form.closed }} بستن گفت‌وگو</label>
+        {{ adminform.form.closed.errors }}
+        <button type="submit" class="button default" name="_continue" value="1">{% if original.reply %}ذخیرهٔ پاسخ{% else %}ارسال پاسخ{% endif %}</button>
+      </div>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
+{% block submit_buttons_bottom %}{% endblock %}

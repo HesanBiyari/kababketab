@@ -273,6 +273,23 @@ class SupportChatTests(TestCase):
         self.assertEqual(len(conversations), 1)
         self.assertEqual(conversations[0]["reply"], "پاسخ فروشگاه")
 
+    def test_staff_reply_in_conversation_is_visible_in_customer_chat(self):
+        from .models import SupportTicket
+
+        customer = User.objects.create_user(username="conversation-customer")
+        admin = User.objects.create_superuser(username="conversation-admin")
+        conversation = SupportTicket.objects.create(user=customer, subject="استعلام", message="این کتاب موجود است؟")
+        self.client.force_login(admin)
+        path = reverse("admin:store_supportticket_change", args=[conversation.pk])
+        response = self.client.get(path)
+        self.assertContains(response, "admin-conversation-bubble")
+        self.assertContains(response, conversation.message)
+        result = self.client.post(path, {"reply": "بله، موجود است.", "_continue": "1"})
+        self.assertEqual(result.status_code, 302)
+        self.client.force_login(customer)
+        response = self.client.get(reverse("tickets"), HTTP_ACCEPT="application/json")
+        self.assertEqual(response.json()["conversations"][0]["reply"], "بله، موجود است.")
+
 
 class AuthTests(SetupMixin, TestCase):
     def test_register_login(self):
