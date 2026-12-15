@@ -1,4 +1,18 @@
 {% extends "admin/change_list.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/order-preview.css' %}">{% endblock %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'admin/order-preview.js' %}" defer></script>{% endblock %}
+{% block content %}
+{{ block.super }}
+<dialog id="kb-order-preview" aria-label="پیش‌نمایش سفارش">
+  <form method="dialog"><button type="submit" aria-label="بستن پیش‌نمایش">×</button></form>
+  <div class="kb-order-preview-content"></div>
+</dialog>
+{% endblock %}
+{% block object-tools-items %}
+<li><a href="{% url 'admin:store-order-export' %}">خروجی سفارشات</a></li>
+{{ block.super }}
+{% endblock %}
 {% block search %}
 <nav class="kb-order-statuses" aria-label="وضعیت سفارش‌ها">
   {% for tab in order_status_tabs %}

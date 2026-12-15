@@ -1,0 +1,27 @@
+#kb-order-preview {
+  width: min(720px, 92vw);
+  max-height: 85vh;
+  padding: clamp(14px, 4vw, 28px);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  color: var(--body-fg);
+  background: var(--body-bg);
+}
+#kb-order-preview::backdrop { background: rgb(12 28 31 / 55%); }
+#kb-order-preview > form { float: inline-end; }
+#kb-order-preview > form button {
+  cursor: pointer;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--darkened-bg);
+  color: inherit;
+  font-size: 20px;
+}
+.kb-order-preview-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.kb-order-preview-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.kb-order-preview-details section { padding: 12px; background: var(--darkened-bg); border-radius: 8px; overflow-wrap: anywhere; }
+#kb-order-preview table { width: 100%; }
+.kb-order-preview svg { vertical-align: middle; }
+
+.kb-order-status-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 16px; }
+.kb-order-status-actions button { cursor: pointer; }

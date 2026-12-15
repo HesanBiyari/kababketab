@@ -470,10 +470,10 @@ def label_link_names(container, label: str) -> str:
 
 def detect_stock(block, actions) -> str:
     if actions is not None:
-        if actions.select_one("button[data-product-reminder]"):
-            return "ناموجود"
-        if actions.select_one('button.update-cart[data-action="add"]:not([disabled]):not([aria-disabled="true"])'):
-            return "موجود"
+        add_button = actions.select_one(
+            'button.update-cart[data-action="add"]:not([disabled]):not([hidden]):not([aria-disabled="true"])'
+        )
+        return "موجود" if add_button else "ناموجود"
     if any(clean_text(node) in UNAVAILABLE_KEYWORDS for node in block.stripped_strings):
         return "ناموجود"
     return ""

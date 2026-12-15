@@ -9,9 +9,9 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, F, Q, Sum, Value
-from django.db.models.functions import Greatest
-from django.http import Http404, HttpResponse, JsonResponse
+from django.db.models import Count, F, Prefetch, Q, Sum, Value
+from django.db.models.functions import Coalesce, Greatest
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
@@ -19,11 +19,14 @@ from django.utils import formats, timezone
 from django.utils.html import format_html
 from django.utils.dateparse import parse_date
 from django.urls import path, reverse
-from datetime import timedelta
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
 from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction
 from .wallet_services import process_wallet_transaction, settle_order_discounts
 from .models import PostalDispatchPage, SepPayment
 from .postal_dispatch import render_dispatch_upload
+from .order_export import build_order_workbook
+from .shipping import DESCRIPTIONS
 from .sms import iranian_mobile, notify_order_status
 
 
@@ -159,6 +162,43 @@ class CustomerTypeFilter(admin.SimpleListFilter):
         return queryset
 
 
+class OrderExportForm(forms.Form):
+    start = forms.DateField(label="از تاریخ سفارش", widget=forms.DateInput(attrs={"type": "date"}))
+    end = forms.DateField(label="تا تاریخ سفارش", widget=forms.DateInput(attrs={"type": "date"}))
+
+    def clean(self):
+        values = super().clean()
+        if values.get("start") and values.get("end") and values["start"] > values["end"]:
+            self.add_error("end", "تاریخ پایان باید برابر یا بعد از تاریخ شروع باشد.")
+        return values
+
+
+def excel_response(orders):
+    orders = orders.select_related("user").annotate(
+        export_quantity=Coalesce(Sum("items__quantity"), Value(0)),
+        export_item_count=Count("items"),
+    ).prefetch_related(
+        Prefetch("items", queryset=OrderItem.objects.select_related("book__publisher").order_by("pk")),
+        Prefetch("sep_payments", queryset=SepPayment.objects.filter(state="paid"), to_attr="verified_payments"),
+    )
+    return FileResponse(
+        build_order_workbook(orders.iterator(chunk_size=200)),
+        as_attachment=True,
+        filename=f"orders-{timezone.localdate()}.xlsx",
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+def render_postal_labels(request, orders):
+    orders = orders.prefetch_related(
+        Prefetch("items", queryset=OrderItem.objects.select_related("book__publisher").order_by("pk"))
+    )
+    return TemplateResponse(request, "admin/store/order/postal_labels.html", {
+        "labels": [{"order": order, "shipping_details": DESCRIPTIONS.get(order.shipping_method, "")}
+                   for order in orders],
+    })
+
+
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
     change_form_template = "admin/store/order/change_form.html"
@@ -168,12 +208,15 @@ class OrderAdmin(admin.ModelAdmin):
     search_fields = ("tracking_code", "postal_tracking_code", "customer_name", "phone", "email")
     search_help_text = "کد سفارش، کد رهگیری پستی، نام، موبایل یا ایمیل"
     list_filter = ("created_at", "sales_channel", CustomerTypeFilter, "shipping_method")
-    actions = ("mark_ready", "mark_shipped")
+    actions = (
+        "mark_ready", "mark_shipped", "mark_delivered", "mark_incomplete",
+        "mark_price_difference", "mark_out_of_stock", "mark_ordered", "export_selected", "print_postal_labels",
+    )
     list_per_page = 40
     date_hierarchy = "created_at"
     readonly_fields = ("tracking_code", "created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount")
     fieldsets = (
-        ("مشتری و دریافت", {"fields": ("user", "customer_name", "phone", "email", "address", "postal_code", "customer_note")}),
+        ("مشتری و دریافت", {"fields": ("user", "customer_name", "phone", "email", "province", "city", "address", "postal_code", "customer_note")}),
         ("وضعیت سفارش", {"fields": ("tracking_code", "status", "shipping_method", "postal_tracking_code", "received_at")}),
         ("مبالغ", {"fields": ("subtotal", "coupon_discount", "wallet_amount", "shipping_cost")}),
         ("زمان", {"fields": ("created_at",)}),
@@ -208,6 +251,14 @@ class OrderAdmin(admin.ModelAdmin):
         context["order_status_tabs"] = tabs
         return response
 
+    @admin.action(description="خروجی اکسل سفارش‌های انتخاب‌شده", permissions=["view"])
+    def export_selected(self, request, queryset):
+        return excel_response(queryset)
+
+    @admin.action(description="چاپ برچسب پستی سفارش‌های انتخاب‌شده", permissions=["view"])
+    def print_postal_labels(self, request, queryset):
+        return render_postal_labels(request, queryset)
+
     @admin.display(description="سفارش", ordering="tracking_code")
     def order_label(self, order):
         return f"{order.tracking_code} · {order.customer_name}"
@@ -228,9 +279,14 @@ class OrderAdmin(admin.ModelAdmin):
     @admin.display(description="عملیات")
     def row_actions(self, order):
         return format_html(
-            '<a href="{}">جزئیات</a> · <a href="{}">چاپ</a>',
+            '<a class="kb-order-preview" href="{}" aria-label="پیش‌نمایش سفارش" title="پیش‌نمایش سفارش">'
+            '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
+            '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></a>'
+            ' · <a href="{}">جزئیات</a> · <a href="{}">چاپ فاکتور</a> · <a href="{}">برچسب پستی</a>',
+            reverse("admin:store-order-preview", args=[order.pk]),
             reverse("admin:store_order_change", args=[order.pk]),
             reverse("admin:store-order-print", args=[order.pk]),
+            reverse("admin:store-order-label", args=[order.pk]),
         )
 
     @admin.display(description="مبدأ", ordering="sales_channel")
@@ -241,11 +297,16 @@ class OrderAdmin(admin.ModelAdmin):
         with transaction.atomic():
             orders = list(Order.objects.select_for_update().filter(
                 pk__in=queryset.values("pk"), status__in=allowed, stock_released=False,
-            ).order_by("pk"))
+            ).exclude(status=status).order_by("pk"))
             for order in orders:
                 order.status = status
-                order.save(update_fields=["status"])
-                notify_order_status(order)
+                fields = ["status"]
+                if status == "delivered" and not order.received_at:
+                    order.received_at = timezone.now()
+                    fields.append("received_at")
+                order.save(update_fields=fields)
+                if status == "shipped":
+                    notify_order_status(order)
                 self.log_change(request, order, f"تغییر گروهی وضعیت به {order.get_status_display()}")
         self.message_user(request, f"وضعیت {len(orders)} سفارش واجد شرایط تغییر کرد.")
 
@@ -256,6 +317,28 @@ class OrderAdmin(admin.ModelAdmin):
     @admin.action(description="علامت‌گذاری سفارش‌های آماده به‌عنوان ارسال‌شده", permissions=["change"])
     def mark_shipped(self, request, queryset):
         self._bulk_fulfilment(request, queryset, "shipped", ("ready",))
+
+    @admin.action(description="تغییر وضعیت سفارش‌های ارسال‌شده به تکمیل‌شده", permissions=["change"])
+    def mark_delivered(self, request, queryset):
+        self._bulk_fulfilment(request, queryset, "delivered", ("shipped",))
+
+    processing_statuses = ("paid", "preparing", "ready", "ordered", "price_difference", "out_of_stock", "incomplete")
+
+    @admin.action(description="تغییر وضعیت به ناقص", permissions=["change"])
+    def mark_incomplete(self, request, queryset):
+        self._bulk_fulfilment(request, queryset, "incomplete", self.processing_statuses)
+
+    @admin.action(description="تغییر وضعیت به اختلاف قیمت", permissions=["change"])
+    def mark_price_difference(self, request, queryset):
+        self._bulk_fulfilment(request, queryset, "price_difference", self.processing_statuses)
+
+    @admin.action(description="تغییر وضعیت به ناموجود", permissions=["change"])
+    def mark_out_of_stock(self, request, queryset):
+        self._bulk_fulfilment(request, queryset, "out_of_stock", self.processing_statuses)
+
+    @admin.action(description="تغییر وضعیت به سفارش داده‌شده", permissions=["change"])
+    def mark_ordered(self, request, queryset):
+        self._bulk_fulfilment(request, queryset, "ordered", self.processing_statuses)
 
     def save_model(self, request, obj, form, change):
         with transaction.atomic():
@@ -270,7 +353,8 @@ class OrderAdmin(admin.ModelAdmin):
             super().save_model(request, obj, form, change)
             if previous != obj.status:
                 settle_order_discounts(obj, obj.status, request.user)
-                notify_order_status(obj)
+                if obj.status == "shipped":
+                    notify_order_status(obj)
             elif obj.status == "shipped" and obj.postal_tracking_code.strip() and (
                 obj.postal_tracking_code.strip() != previous_tracking.strip()
             ):
@@ -313,7 +397,7 @@ for model in (Review, OrderItem, SummaryTopic):
 
 @admin.register(StoreSetting)
 class StoreSettingAdmin(admin.ModelAdmin):
-    list_display = ("announcement", "free_shipping_threshold", "updated_at")
+    list_display = ("announcement", "updated_at")
     autocomplete_fields = ("hero_book_1", "hero_book_2", "hero_book_3", "homepage_bestsellers")
     fieldsets = (
         ("چیدمان صفحهٔ اصلی", {
@@ -321,7 +405,6 @@ class StoreSettingAdmin(admin.ModelAdmin):
             "description": "کتاب‌های بنر را به ترتیب انتخاب کنید. جای خالی بنر خودکار پر می‌شود. بدون انتخاب پرفروش‌ها، رتبه‌بندی واقعی فروش نمایش داده می‌شود. حداکثر هشت کتاب در ویترین پرفروش‌ها دیده می‌شود.",
         }),
         ("اعلان سایت", {"fields": ("announcement",), "description": "خالی باشد نمایش داده نمی‌شود"}),
-        ("ارسال رایگان", {"fields": ("free_shipping_threshold",), "description": "خرید بالای این مبلغ، ارسال رایگان می‌گیرد؛ ۰ یعنی غیرفعال"}),
     )
     def has_add_permission(self, request): return False
     def has_delete_permission(self, request, obj=None): return False
@@ -379,8 +462,9 @@ class SupplierOfferAdmin(admin.ModelAdmin):
 
 @admin.register(ShippingRate)
 class ShippingRateAdmin(admin.ModelAdmin):
-    list_display = ("code", "price", "per_kg_cost", "active")
-    list_editable = ("price", "per_kg_cost", "active")
+    list_display = ("code", "price", "postal_percent", "postal_increment", "active")
+    list_editable = ("price", "postal_percent", "postal_increment", "active")
+    fields = ("code", "price", "postal_percent", "postal_increment", "active")
 
 @admin.register(PodcastEpisode)
 class PodcastEpisodeAdmin(admin.ModelAdmin):
@@ -481,6 +565,12 @@ class KababBookAdminSite(admin.AdminSite):
                 name, label, route, _ = link
                 position = 1 if slug == "orders" and models and models[0]["object_name"] == "Order" else 0
                 models.insert(position, {"object_name": name, "name": label, "admin_url": reverse(f"admin:{route}")})
+            if slug == "orders" and app_label in (None, "store") and request.user.has_perm("store.view_order"):
+                models.insert(1, {
+                    "object_name": "OrderExport",
+                    "name": "خروجی سفارشات",
+                    "admin_url": reverse("admin:store-order-export"),
+                })
             if slug == "catalog" and app_label in (None, "store") and request.user.is_superuser:
                 models.append({"object_name": "CatalogBot", "name": "بات کاتالوگ", "admin_url": reverse("admin:store-catalog-bot")})
             if models:
@@ -518,6 +608,9 @@ class KababBookAdminSite(admin.AdminSite):
             path("store/customers/suggest/", self.admin_view(self.customer_suggestions_view), name="store-customer-suggest"),
             path("store/orders/", self.admin_view(self.order_search_view), name="store-orders"),
             path("store/books/suggest/", self.admin_view(self.book_suggestions_view), name="store-book-suggest"),
+            path("store/orders/export/", self.admin_view(never_cache(self.export_orders_view)), name="store-order-export"),
+            path("store/order/<int:order_id>/preview/", self.admin_view(never_cache(require_http_methods(["GET", "HEAD", "POST"])(self.preview_order_view))), name="store-order-preview"),
+            path("store/order/<int:order_id>/label/", self.admin_view(never_cache(self.postal_label_view)), name="store-order-label"),
             path("store/order/<int:order_id>/print/", self.admin_view(self.print_order_view), name="store-order-print"),
             path("store/customers/detail/", self.admin_view(self.customer_detail_view), name="store-customer-detail"),
             path("store/suppliers/sync/", self.admin_view(self.supplier_sync_view), name="store-supplier-sync"),
@@ -715,11 +808,14 @@ class KababBookAdminSite(admin.AdminSite):
         term = request.GET.get("q", "").strip()
         orders = Order.objects.select_related("user").order_by("-created_at")
         if term:
-            orders = orders.filter(customer_order_search_query(term)).distinct()
+            matches = orders.filter(customer_order_search_query(term)).order_by()
+            orders = orders.filter(
+                Q(pk__in=matches.values("pk")) | Q(user_id__in=matches.exclude(user=None).values("user_id"))
+            )
         customers_by_phone = {}
         users_with_orders = set()
-        for order in orders[:1000]:
-            key = order.phone or f"order:{order.pk}"
+        for order in orders.iterator(chunk_size=500):
+            key = f"user:{order.user_id}" if order.user_id else (iranian_mobile(order.phone) or order.phone or f"order:{order.pk}")
             customer = customers_by_phone.setdefault(key, {
                 "name": order.customer_name, "phone": order.phone, "email": order.email,
                 "order_count": 0, "latest_order": order, "user": order.user,
@@ -780,6 +876,58 @@ class KababBookAdminSite(admin.AdminSite):
             "opts": Order._meta, "has_permission": True,
         }
         return TemplateResponse(request, "admin/store_orders.html", context)
+
+    def export_orders_view(self, request):
+        order_admin = self._registry[Order]
+        if not order_admin.has_view_or_change_permission(request):
+            raise PermissionDenied
+        form = OrderExportForm(request.POST if request.method == "POST" else None)
+        if form.is_valid():
+            values = form.cleaned_data
+            orders = order_admin.get_queryset(request).filter(
+                created_at__date__range=(values["start"], values["end"]),
+                status="paid",
+            )
+            return excel_response(orders)
+        return TemplateResponse(request, "admin/store/order/export.html", {
+            **self.each_context(request), "title": "خروجی سفارشات", "form": form,
+            "opts": Order._meta,
+        })
+
+    def preview_order_view(self, request, order_id):
+        order_admin = self._registry[Order]
+        order = get_object_or_404(order_admin.get_queryset(request), pk=order_id)
+        if not order_admin.has_view_or_change_permission(request, order):
+            raise PermissionDenied
+        can_edit = order_admin.has_change_permission(request, order)
+        actions = {
+            "ready": order_admin.mark_ready, "shipped": order_admin.mark_shipped,
+            "delivered": order_admin.mark_delivered, "price_difference": order_admin.mark_price_difference,
+            "out_of_stock": order_admin.mark_out_of_stock, "ordered": order_admin.mark_ordered,
+            "incomplete": order_admin.mark_incomplete,
+        }
+        if request.method == "POST":
+            if not can_edit:
+                raise PermissionDenied
+            action = actions.get(request.POST.get("status", ""))
+            if action is None:
+                raise Http404
+            action(request, Order.objects.filter(pk=order.pk))
+            return redirect("admin:store_order_changelist")
+        return TemplateResponse(request, "admin/store/order/_preview.html", {
+            "order": order,
+            "items": order.items.order_by("pk"),
+            "can_edit": can_edit,
+            "status_actions": [(code, label) for code, label in Order.STATUS if code in actions and order.status != code],
+        })
+
+    def postal_label_view(self, request, order_id):
+        order_admin = self._registry[Order]
+        queryset = order_admin.get_queryset(request).filter(pk=order_id)
+        order = get_object_or_404(queryset)
+        if not order_admin.has_view_or_change_permission(request, order):
+            raise PermissionDenied
+        return render_postal_labels(request, queryset)
 
     def print_order_view(self, request, order_id):
         if not request.user.has_perm("store.view_order"):

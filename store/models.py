@@ -321,7 +321,7 @@ class Order(models.Model):
     STATUS = [
         ("pending", "در انتظار پرداخت"),
         ("in_review", "در انتظار بررسی"),
-        ("paid", "پرداخت‌شده"),
+        ("paid", "در حال انجام"),
         ("preparing", "در حال آماده‌سازی"),
         ("ready", "آماده"),
         ("shipped", "ارسال‌شده"),
@@ -329,11 +329,13 @@ class Order(models.Model):
         ("cancelled", "لغوشده"),
         ("out_of_stock", "ناموجود"),
         ("incomplete", "ناقص"),
+        ("price_difference", "اختلاف قیمت"),
+        ("ordered", "سفارش داده‌شده"),
         ("refunded", "مستردشده"),
     ]
     SALES_CHANNELS = [("web", "فروشگاه اینترنتی"), ("admin", "مدیر وب")]
     sales_channel = models.CharField("کانال فروش", max_length=12, choices=SALES_CHANNELS, blank=True)
-    SHIPPING = [("tehran_express", "پیک ویژه تهران با بیمه"), ("tehran_courier", "پیک تهران (بازهٔ ۱۵ تا ۲۱)"), ("post_insured", "پست پیشتاز با بسته‌بندی ویژه و بیمه"), ("post_standard", "پست پیشتاز با بسته‌بندی معمولی"), ("freight", "باربری سفارش حجیم"), ("pickup", "تحویل حضوری تهران")]
+    SHIPPING = [("tehran_express", "پیک ویژه تهران با بیمه"), ("tehran_courier", "پیک تهران (بازهٔ ۱۵ تا ۲۱)"), ("post_insured", "پست پیشتاز با بسته‌بندی ویژه و بیمه"), ("post_standard", "پست پیشتاز با بسته‌بندی معمولی"), ("freight", "ارسال با باربری"), ("pickup", "تحویل حضوری تهران")]
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="orders")
     tracking_code = models.CharField("کد سفارش", max_length=24, unique=True)
     customer_name = models.CharField("نام تحویل‌گیرنده", max_length=150)
@@ -343,6 +345,8 @@ class Order(models.Model):
     postal_code = models.CharField("کد پستی", max_length=20, blank=True)
     customer_note = models.TextField("یادداشت مشتری", blank=True)
     postal_tracking_code = models.CharField("کد رهگیری پستی", max_length=40, blank=True)
+    province = models.CharField("استان", max_length=80, blank=True)
+    city = models.CharField("شهر", max_length=80, blank=True)
     shipping_method = models.CharField("روش ارسال", max_length=24, choices=SHIPPING)
     received_at = models.DateTimeField("تاریخ دریافت", null=True, blank=True)
     status = models.CharField("وضعیت", max_length=16, choices=STATUS, default="pending")
@@ -410,6 +414,8 @@ class ShippingRate(models.Model):
     code = models.CharField("روش ارسال", max_length=24, choices=Order.SHIPPING, unique=True)
     price = models.PositiveIntegerField("هزینه (تومان)")
     per_kg_cost = models.PositiveIntegerField("هزینه هر کیلوگرم اضافه (تومان)", default=0)
+    postal_percent = models.DecimalField("درصد پست برای یک کتاب", max_digits=5, decimal_places=2, default=5)
+    postal_increment = models.DecimalField("افزایش درصد پست به‌ازای هر کتاب اضافه", max_digits=5, decimal_places=2, default="0.5")
     active = models.BooleanField("فعال", default=True)
     def __str__(self): return f"{self.get_code_display()} — {self.price} تومان"
     class Meta:
@@ -420,6 +426,9 @@ class OrderItem(models.Model):
     book = models.ForeignKey(Book, null=True, on_delete=models.SET_NULL)
     title_snapshot = models.CharField("عنوان کتاب", max_length=240)
     unit_price = models.PositiveIntegerField("قیمت واحد (تومان)")
+    list_price_snapshot = models.PositiveIntegerField("قیمت پشت‌جلد هنگام خرید", null=True, blank=True)
+    discount_snapshot = models.DecimalField("درصد تخفیف هنگام خرید", max_digits=5, decimal_places=2, null=True, blank=True)
+    publisher_snapshot = models.CharField("ناشر هنگام خرید", max_length=160, blank=True)
     quantity = models.PositiveSmallIntegerField("تعداد")
     @property
     def line_total(self): return self.unit_price * self.quantity

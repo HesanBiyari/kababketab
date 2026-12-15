@@ -1,0 +1,18 @@
+body { margin: 18px; font: 15px/1.65 Tahoma, sans-serif; color: #17241f; }
+.postal-label { margin: 0 auto 18px; max-width: 1050px; padding: 14px; border: 5px double #15645d; }
+.label-addresses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid #435851; }
+.label-addresses section, .label-items, .label-postage { padding: 9px 14px; overflow-wrap: anywhere; }
+.label-addresses section + section { border-inline-start: 1px solid #435851; }
+.label-addresses img { display: block; width: min(230px, 100%); height: auto; margin: 0 auto; }
+.label-items, .label-postage { border: solid #435851; border-width: 0 1px 1px; }
+h2 { font-size: 15px; margin: 4px 0; }
+p { margin: 3px 0; }
+.label-toolbar { display: flex; justify-content: center; gap: 12px; }
+.label-toolbar button, .label-toolbar a { color: white; background: #15645d; border: 0; border-radius: 4px; padding: 8px 16px; font: inherit; text-decoration: none; cursor: pointer; }
+@media print {
+  @page { margin: 10mm; }
+  body { margin: 0; font-size: 11pt; }
+  .label-toolbar { display: none; }
+  .postal-label { break-inside: avoid; break-after: page; margin: 0; }
+  .postal-label:last-of-type { break-after: auto; }
+}

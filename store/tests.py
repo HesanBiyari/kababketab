@@ -52,8 +52,7 @@ class SetupMixin:
         cls.cheap = Book.objects.create(title="ارزان", slug="cheap-book", price=20_000, stock=10, publisher=cls.publisher)
         cls.cheap.categories.add(cls.category)
         cls.out = Book.objects.create(title="ناموجود", slug="out-book", price=50_000, stock=0)
-        ShippingRate.objects.create(code="post_insured", price=60_000, per_kg_cost=10_000)
-        ShippingRate.objects.create(code="pickup", price=0)
+
         cls.user = User.objects.create_user(username="buyer", password="pass-123456", first_name="خریدار", last_name="تستی")
         WalletAccount.objects.create(user=cls.user, balance=500_000)
         cls.kebab = KebabAccount.objects.create(user=cls.user)
@@ -157,7 +156,7 @@ class CheckoutTests(SetupMixin, TestCase):
         self._fill_cart()
         self.client.get(reverse("checkout"))
         data = {
-            "customer_name": "مشتری", "phone": "09129999999", "shipping_method": "pickup",
+            "customer_name": "مشتری", "phone": "09129999999", "province": "تهران", "city": "تهران", "shipping_method": "pickup",
             "checkout_key": self.client.session["checkout_key"],
         }
         for _ in range(2):
@@ -183,7 +182,7 @@ class CheckoutTests(SetupMixin, TestCase):
         self._fill_cart()
         r = self._submit({
             "customer_name": "خریدار تستی", "phone": "09120000000",
-            "address": "تهران", "shipping_method": "pickup", "use_wallet": "on",
+            "address": "تهران", "province": "تهران", "city": "تهران", "shipping_method": "pickup", "use_wallet": "on",
         })
         order = Order.objects.latest("pk")
         self.assertEqual(order.status, "paid")
@@ -205,23 +204,39 @@ class CheckoutTests(SetupMixin, TestCase):
         self._fill_cart()
         r = self._submit({
             "customer_name": "م", "phone": "09120000000", "address": "تهران",
-            "shipping_method": "pickup", "coupon_code": "SAVE10", "use_wallet": False,
+            "province": "تهران", "city": "تهران", "shipping_method": "pickup", "coupon_code": "SAVE10", "use_wallet": False,
         })
         order = Order.objects.latest("pk")
         self.assertEqual(order.coupon_discount, 0)
         self.assertIsNone(order.coupon_id)
 
-    def test_free_shipping_threshold(self):
-        self.settings_obj.free_shipping_threshold = 150_000
-        self.settings_obj.save()
+    def test_postal_fee_and_order_without_payment(self):
         self._verified_login()
         self._fill_cart()
-        self._submit({
-            "customer_name": "م", "phone": "09120000000", "address": "تهران",
-            "postal_code": "1234567890", "shipping_method": "post_insured", "use_wallet": "",
+        wallet = WalletAccount.objects.get(user=self.user)
+        starting_balance = wallet.balance
+        response = self._submit({
+            "customer_name": "مشتری", "province": "تهران", "city": "شهریار",
+            "address": "نشانی نمونه", "postal_code": "1234567890", "shipping_method": "post_insured",
         })
-        order = Order.objects.latest("pk")
-        self.assertEqual(order.shipping_cost, 0)
+        self.assertRedirects(response, reverse("order_confirmation"))
+        order = Order.objects.get()
+        self.assertEqual(order.status, "pending")
+        self.assertEqual(order.shipping_cost, 240_000 + order.subtotal * 55 // 1000)
+        self.assertEqual(order.items.get().quantity, 2)
+        self.assertEqual(order.wallet_amount, 0)
+        self.assertFalse(order.sep_payments.exists())
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.balance, starting_balance)
+
+    def test_pickup_is_rejected_outside_tehran_city(self):
+        self._verified_login()
+        self._fill_cart()
+        response = self._submit({
+            "customer_name": "مشتری", "province": "تهران", "city": "شهریار", "shipping_method": "pickup",
+        })
+        self.assertContains(response, "این روش ارسال برای شهر مقصد در دسترس نیست.")
+        self.assertFalse(Order.objects.exists())
 
 
 class HistoricalOrderTests(SetupMixin, TestCase):

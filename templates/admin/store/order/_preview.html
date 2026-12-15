@@ -1,0 +1,46 @@
+{% load fa %}
+<header class="kb-order-preview-heading">
+  <h2>سفارش {{ order.tracking_code }}</h2>
+  <span class="kb-order-badge" data-status="{{ order.status }}">{{ order.get_status_display }}</span>
+</header>
+<div class="kb-order-preview-details">
+  <section>
+    <h3>اطلاعات مشتری</h3>
+    <p>{{ order.customer_name }}</p>
+    {% if order.email %}<p>ایمیل {{ order.email }}</p>{% endif %}
+    <p>موبایل <bdi>{{ order.phone }}</bdi></p>
+    {% if order.customer_note %}<p>یادداشت مشتری {{ order.customer_note|linebreaksbr }}</p>{% endif %}
+  </section>
+  <section>
+    <h3>جزئیات حمل و نقل</h3>
+    <p>{{ order.get_shipping_method_display }}</p>
+    {% if order.province or order.city %}<p>{{ order.province }} {{ order.city }}</p>{% endif %}
+    {% if order.address %}<p>{{ order.address|linebreaksbr }}</p>{% endif %}
+    {% if order.postal_code %}<p>کد پستی <bdi>{{ order.postal_code }}</bdi></p>{% endif %}
+    {% if order.postal_tracking_code %}<p>کد رهگیری پستی <bdi>{{ order.postal_tracking_code }}</bdi></p>{% endif %}
+  </section>
+</div>
+<h3>کتاب‌ها</h3>
+<table>
+  <thead><tr><th>کتاب</th><th>تعداد</th><th>قیمت واحد در سفارش</th><th>جمع</th></tr></thead>
+  <tbody>
+    {% for item in items %}
+    <tr><td>{{ item.title_snapshot }}</td><td>{{ item.quantity|fa_num }}</td><td>{{ item.unit_price|fa_num }} تومان</td><td>{{ item.line_total|fa_num }} تومان</td></tr>
+    {% empty %}
+    <tr><td colspan="4">این سفارش ردیف کتاب ندارد.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p>هزینه ارسال {{ order.shipping_cost|fa_num }} تومان</p>
+<p><strong>مبلغ کل سفارش {{ order.total|fa_num }} تومان</strong></p>
+<a class="button" href="{% url 'admin:store-order-label' order.pk %}">برچسب پستی</a>
+<a class="button" href="{% url 'admin:store-order-print' order.pk %}">چاپ فاکتور</a>
+{% if can_edit %}
+<form action="{% url 'admin:store-order-preview' order.pk %}" method="post" class="kb-order-status-actions">
+  {% csrf_token %}
+  {% for code,label in status_actions %}
+  <button type="submit" class="button" name="status" value="{{ code }}">{{ label }}</button>
+  {% endfor %}
+</form>
+<a class="button" href="{% url 'admin:store_order_change' order.pk %}">ویرایش سفارش</a>
+{% endif %}

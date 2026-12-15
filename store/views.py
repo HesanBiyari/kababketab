@@ -16,6 +16,7 @@ from .forms import CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewFo
 from .models import Article, Book, BookShelf, BookShelfItem, Category, Membership, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
 from .public_topics import PUBLIC_TOPICS, TOPIC_GROUPS, topic_category_ids
+from .shipping import DESCRIPTIONS, METHODS, POSTAL, shipping_available, shipping_cost
 from .sms import notify_order_status
 import secrets
 from datetime import timedelta
@@ -269,15 +270,7 @@ def cart_detail(request):
     notice = request.session.pop("cart_notice", None)
     if notice:
         messages.warning(request, notice)
-    store_settings = StoreSetting.load()
-    threshold = store_settings.free_shipping_threshold
-    free_ship_remaining = max(0, threshold - total) if threshold and threshold > total else None
-    free_ship_active = bool(threshold) and total >= threshold
-    return render(request, "store/cart.html", {
-        "lines": lines, "total": total,
-        "free_ship_remaining": free_ship_remaining, "free_ship_active": free_ship_active,
-        "free_ship_threshold": threshold,
-    })
+    return render(request, "store/cart.html", {"lines": lines, "total": total})
 
 @require_POST
 def cart_add(request, book_id):
@@ -358,7 +351,6 @@ def checkout(request):
     if not lines:
         messages.info(request, "سبد خرید شما خالی است.")
         return redirect("book_list")
-    store_settings = StoreSetting.load()
     if not request.session.get("checkout_key"):
         request.session["checkout_key"] = secrets.token_hex(32)
     latest, delivery = customer_order_details(request.user)
@@ -366,12 +358,17 @@ def checkout(request):
         "phone": "0" + mobile.phone[-10:],
         "customer_name": latest.customer_name if latest else request.user.get_full_name(),
         "email": latest.email if latest else request.user.email,
+        "province": latest.province if latest else "",
+        "city": latest.city if latest else "",
         "address": delivery.address if delivery else "",
         "postal_code": delivery.postal_code if delivery else "",
     }
-    form = CheckoutForm(request.POST or None, initial=initial)
+    form = CheckoutForm(
+        request.POST or None, initial=initial, subtotal=subtotal,
+        book_count=sum(line["quantity"] for line in lines),
+    )
     form.fields["phone"].disabled = True
-    extras_form = CheckoutExtrasForm(request.POST or None, initial={"use_wallet": request.user.is_authenticated})
+    extras_form = CheckoutExtrasForm(request.POST or None)
     wallet = WalletAccount.objects.filter(user=request.user).first() if request.user.is_authenticated else None
 
     def render_checkout():
@@ -399,7 +396,7 @@ def checkout(request):
                 return render_checkout()
             cart = request.session.get("cart", {})
             cart_ids = [int(key) for key in cart if str(key).isdigit()]
-            locked_books = {book.pk: book for book in Book.objects.select_for_update().filter(pk__in=cart_ids).order_by("pk")}
+            locked_books = {book.pk: book for book in Book.objects.select_for_update(of=("self",)).select_related("publisher").filter(pk__in=cart_ids).order_by("pk")}
             locked_lines, unavailable = [], []
             for key, raw_quantity in cart.items():
                 if not str(key).isdigit() or int(key) not in locked_books:
@@ -428,13 +425,7 @@ def checkout(request):
             if not rate:
                 form.add_error("shipping_method", "هزینه این روش ارسال هنوز در سامانه تنظیم نشده است؛ لطفاً روش دیگری انتخاب کنید یا با پشتیبانی تماس بگیرید.")
                 return render_checkout()
-            weight_grams = sum(line["book"].weight_grams * line["quantity"] for line in locked_lines)
-            extra_kilos = max(0, (weight_grams - 1000 + 999) // 1000) if order.shipping_method in ("post_insured", "post_standard") else 0
-            shipping_cost = rate.price + extra_kilos * rate.per_kg_cost
-            if subtotal >= store_settings.free_shipping_threshold and store_settings.free_shipping_threshold > 0:
-                shipping_cost = 0
-                order.customer_note = (order.customer_note + "\n" if order.customer_note else "") + "ارسال رایگان (خرید بالای سقف تعیین‌شده)"
-            order.shipping_cost = shipping_cost
+            order.shipping_cost = shipping_cost(rate, subtotal, sum(line["quantity"] for line in locked_lines))
 
             if request.user.is_authenticated and extras_form.cleaned_data["use_wallet"]:
                 wallet = WalletAccount.objects.select_for_update().filter(user=request.user).first()
@@ -452,7 +443,14 @@ def checkout(request):
                 request.session["last_order_id"] = existing.pk
                 return redirect("order_confirmation")
             for line in locked_lines:
-                OrderItem.objects.create(order=order, book=line["book"], title_snapshot=line["book"].title, unit_price=line["book"].current_price, quantity=line["quantity"])
+                book = line["book"]
+                OrderItem.objects.create(
+                    order=order, book=book, title_snapshot=book.title,
+                    unit_price=book.current_price, quantity=line["quantity"],
+                    list_price_snapshot=book.price,
+                    discount_snapshot=book.publisher.discount_percent if book.publisher_id else 0,
+                    publisher_snapshot=book.publisher.name if book.publisher_id else "",
+                )
             if order.wallet_amount and wallet:
                 wallet.balance -= order.wallet_amount
                 wallet.save(update_fields=["balance", "updated_at"])
@@ -606,7 +604,20 @@ def return_request(request):
             return redirect("return_request")
     return render(request,"store/return_request.html",{"form":form})
 
-def shipping_info(request): return render(request,"store/shipping.html")
+def shipping_info(request):
+    rates = {rate.code: rate for rate in ShippingRate.objects.filter(active=True)}
+    return render(request, "store/shipping.html", {
+        "zones": [
+            {
+                "name": label,
+                "methods": [
+                    {"rate": rates[code], "details": DESCRIPTIONS[code], "is_postal": code in POSTAL}
+                    for code in METHODS if code in rates and shipping_available(code, tehran)
+                ],
+            }
+            for tehran, label in ((True, "شهر تهران"), (False, "سایر شهرهای ایران"))
+        ],
+    })
 def contact(request): return render(request,"store/contact.html")
 def customer_order_details(user):
     history = Order.objects.filter(user=user).order_by("-created_at", "-pk")

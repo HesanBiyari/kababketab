@@ -1,0 +1,53 @@
+{% load static fa %}
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>برچسب پستی سفارش‌ها</title>
+  <link rel="stylesheet" href="{% static 'admin/order-postal-label.css' %}">
+  <script src="{% static 'admin/order-postal-label.js' %}" defer></script>
+</head>
+<body>
+{% for label in labels %}
+{% with order=label.order %}
+<article class="postal-label">
+  <div class="label-addresses">
+    <section>
+      <h2>گیرنده</h2>
+      <p>{{ order.province }} {{ order.city }} {{ order.address|linebreaksbr }}</p>
+      <p><b>نام کامل</b> {{ order.customer_name }}</p>
+      <p><b>کد پستی</b> <bdi>{{ order.postal_code|default:"—" }}</bdi></p>
+      <p><b>تلفن</b> <bdi>{{ order.phone }}</bdi></p>
+      <p><b>تاریخ سفارش</b> <time datetime="{{ order.created_at|date:"c" }}">{{ order.created_at|date:"Y/m/d H:i" }}</time></p>
+    </section>
+    <section>
+      <img src="{% static 'store/kababoketab-logo.webp' %}" alt="کباب و کتاب">
+      <h2>فرستنده · کتابفروشی کباب و کتاب</h2>
+      <p>تهران، خیابان انقلاب، خیابان ۱۲ فروردین، خیابان روان‌مهر شرقی، بن‌بست اول، پلاک ۱</p>
+      <p><b>کد پستی</b> <bdi>۱۳۱۴۸۴۳۸۹۱</bdi></p>
+      <p><b>تلفن</b> <bdi>۰۲۱۶۶۴۱۰۹۷۶</bdi></p>
+      <p><b>وب‌سایت</b> <bdi>kababoketab.com</bdi></p>
+    </section>
+  </div>
+  <section class="label-items">
+    {% for item in order.items.all %}
+    <p>{{ forloop.counter|fa_num }}. {{ item.title_snapshot }}{% if item.publisher_snapshot %} | انتشارات {{ item.publisher_snapshot }}{% elif item.book.publisher %} | انتشارات {{ item.book.publisher.name }}{% endif %} · تعداد {{ item.quantity|fa_num }}</p>
+    {% empty %}
+    <p>کتابی برای این سفارش ثبت نشده است.</p>
+    {% endfor %}
+  </section>
+  <section class="label-postage">
+    <h2>مبلغ حمل و نقل</h2>
+    <p>{{ order.shipping_cost|fa_num }} تومان</p>
+    <p>{{ order.get_shipping_method_display }}{% if label.shipping_details %} · {{ label.shipping_details }}{% endif %}</p>
+  </section>
+</article>
+{% endwith %}
+{% endfor %}
+<nav class="label-toolbar">
+  <button type="button" id="print-labels">چاپ برچسب‌ها</button>
+  <a href="{% url 'admin:store_order_changelist' %}">بازگشت به سفارش‌ها</a>
+</nav>
+</body>
+</html>
