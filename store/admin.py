@@ -171,11 +171,11 @@ class OrderAdmin(admin.ModelAdmin):
     actions = ("mark_ready", "mark_shipped")
     list_per_page = 40
     date_hierarchy = "created_at"
-    readonly_fields = ("tracking_code", "created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount", "postal_credit")
+    readonly_fields = ("tracking_code", "created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount")
     fieldsets = (
         ("مشتری و دریافت", {"fields": ("user", "customer_name", "phone", "email", "address", "postal_code", "customer_note")}),
         ("وضعیت سفارش", {"fields": ("tracking_code", "status", "shipping_method", "postal_tracking_code", "received_at")}),
-        ("مبالغ", {"fields": ("subtotal", "coupon_discount", "wallet_amount", "shipping_cost", "postal_credit")}),
+        ("مبالغ", {"fields": ("subtotal", "coupon_discount", "wallet_amount", "shipping_cost")}),
         ("زمان", {"fields": ("created_at",)}),
     )
     inlines = []

@@ -89,7 +89,6 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 LANGUAGE_CODE = "fa-ir"
 TIME_ZONE = "Asia/Tehran"
-APIIR_TOKEN = os.environ.get("APIIR_TOKEN", "").strip()
 USE_I18N = True
 USE_TZ = True
 NUMBER_GROUPING = 3
@@ -111,7 +110,7 @@ RATELIMIT_RULES = {
     "mobile_login": {"POST": (20, 300)},
     "register": {"POST": (10, 3600)},
     "order_lookup": {"POST": (40, 300)},
-    "postal_tracking": {"GET": (40, 300), "POST": (20, 300)},
+    "postal_tracking": {"GET": (40, 300)},
     "return_request": {"POST": (10, 3600)},
     "checkout": {"POST": (12, 600)},
     "cart_add": {"POST": (90, 300)},

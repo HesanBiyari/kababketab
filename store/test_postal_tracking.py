@@ -1,7 +1,5 @@
 from datetime import timedelta
 from io import BytesIO
-from unittest.mock import patch
-from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -20,30 +18,12 @@ class PostalTrackingTests(TestCase):
         self.wallet = WalletAccount.objects.create(user=self.user, balance=8500)
         self.client.force_login(self.user)
         self.url = reverse("postal_tracking")
-        self.payload = {"code": "۱۲۳۴۵۶", "request_id": str(uuid4())}
 
-    @patch("store.views.fetch_postal_events", return_value=[{"event": "Delivered"}])
-    def test_successful_lookup_charges_once(self, lookup):
-        self.assertContains(self.client.post(self.url, self.payload), "Delivered")
-        self.client.post(self.url, self.payload)
-        self.client.get(self.url, {"code": "123456"})
-        self.wallet.refresh_from_db()
-        self.assertEqual(self.wallet.balance, 6800)
-        lookup.assert_called_once_with("123456")
-
-    @patch("store.views.fetch_postal_events", return_value=None)
-    def test_provider_error_does_not_charge(self, lookup):
-        response = self.client.post(self.url, self.payload)
-        self.assertEqual(response.status_code, 200)
+    def test_archive_rejects_paid_lookup_requests(self):
+        self.assertEqual(self.client.post(self.url, {"code": "۱۲۳۴۵۶"}).status_code, 405)
         self.wallet.refresh_from_db()
         self.assertEqual(self.wallet.balance, 8500)
-
-    @patch("store.views.fetch_postal_events")
-    def test_insufficient_credit_does_not_call_provider(self, lookup):
-        self.wallet.balance = 1699
-        self.wallet.save()
-        self.client.post(self.url, self.payload)
-        lookup.assert_not_called()
+        self.assertNotContains(self.client.get(self.url), "استعلام وضعیت مرسوله")
 
     def test_gateway_credits_wallet_once(self):
         order = Order.objects.create(user=self.user, customer_name="Buyer", phone="09120000000",

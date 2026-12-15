@@ -194,7 +194,7 @@
   try {
     const cover = JSON.parse(sessionStorage.getItem(flightKey));
     sessionStorage.removeItem(flightKey);
-    const badge = document.querySelector(".cart-badge");
+    const badge = document.querySelector(".header-account .cart-badge");
     if (cover?.src && cover.path === location.pathname && Date.now() - cover.at < 10000 &&
         badge && document.querySelector(".cart-added") && !reduced.matches) {
       const target = badge.getBoundingClientRect();
@@ -217,29 +217,3 @@
     }
   } catch {}
 })();
-
-const supportNotice = document.getElementById("support-notice");
-const supportCredit = document.querySelector(".shop-footer-bottom");
-if (supportNotice && supportCredit) {
-  let dismissed = false;
-  let creditVisible = false;
-  const noticeKey = "hideSupportStockNotice";
-  try {
-    dismissed = localStorage.getItem(noticeKey) === "1" || localStorage.getItem("hideStickyNotice") === "1";
-  } catch {}
-
-  const updateNotice = () => {
-    supportNotice.hidden = dismissed || creditVisible;
-  };
-  supportNotice.querySelector(".support-notice-close").addEventListener("click", () => {
-    dismissed = true;
-    updateNotice();
-    supportNotice.closest(".support-dock").querySelector(".support-float").focus();
-    try { localStorage.setItem(noticeKey, "1"); } catch {}
-  });
-  const creditObserver = new IntersectionObserver(([entry]) => {
-    creditVisible = entry.isIntersecting;
-    updateNotice();
-  });
-  creditObserver.observe(supportCredit);
-}

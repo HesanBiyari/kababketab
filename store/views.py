@@ -19,10 +19,8 @@ from .public_topics import PUBLIC_TOPICS, TOPIC_GROUPS, topic_category_ids
 from .sms import notify_order_status
 import secrets
 from datetime import timedelta
-from uuid import UUID, uuid4
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from .models import PostalDispatchPage
-from .postal_tracking import CHECKOUT_CREDIT, LOOKUP_PRICE, fetch_postal_events
 
 MAX_CART_LINES = 40
 MAX_LINE_QUANTITY = 20
@@ -385,7 +383,6 @@ def checkout(request):
             "form": form, "extras_form": extras_form, "lines": lines, "subtotal": subtotal,
             "checkout_key": request.session["checkout_key"],
             "wallet_balance": wallet.balance if wallet else 0,
-            "postal_credit": CHECKOUT_CREDIT,
         })
 
     if notice and request.method == "POST":
@@ -442,12 +439,11 @@ def checkout(request):
                 shipping_cost = 0
                 order.customer_note = (order.customer_note + "\n" if order.customer_note else "") + "ارسال رایگان (خرید بالای سقف تعیین‌شده)"
             order.shipping_cost = shipping_cost
-            order.postal_credit = CHECKOUT_CREDIT
 
             if request.user.is_authenticated and extras_form.cleaned_data["use_wallet"]:
                 wallet = WalletAccount.objects.select_for_update().filter(user=request.user).first()
             wallet_available = wallet.balance if wallet and extras_form.cleaned_data["use_wallet"] else 0
-            order.wallet_amount = min(wallet_available, order.total - order.postal_credit)
+            order.wallet_amount = min(wallet_available, order.total)
             order.status = "paid" if order.wallet_amount == order.total else "pending"
             order.checkout_key = checkout_key
             try:
@@ -563,59 +559,38 @@ def postal_dispatch_image(request, pk):
 
 
 @never_cache
-@require_http_methods(["GET", "POST"])
+@require_http_methods(["GET", "HEAD"])
 def postal_tracking(request):
-    code = request.POST.get("code", "").strip()
-    events = None
-    error = ""
-    if request.method == "POST":
-        if not request.user.is_authenticated:
-            return redirect(f"{reverse('login')}?next={reverse('postal_tracking')}")
-        code = code.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
-        try:
-            request_id = UUID(request.POST.get("request_id", ""))
-        except ValueError:
-            request_id = None
-        if not (1 <= len(code) <= 40 and code.isascii() and code.isdecimal()):
-            error = "کد رهگیری را فقط با ارقام وارد کنید."
-        elif not request_id:
-            error = "فرم استعلام منقضی شده است. دوباره تلاش کنید."
-        else:
-            with transaction.atomic():
-                wallet, _ = WalletAccount.objects.select_for_update().get_or_create(user=request.user)
-                if WalletTransaction.objects.filter(user=request.user, postal_request_id=request_id).exists():
-                    error = "این درخواست قبلاً پردازش شده است."
-                elif wallet.balance < LOOKUP_PRICE:
-                    error = "موجودی کیف پول برای استعلام کافی نیست."
-                else:
-                    events = fetch_postal_events(code)
-                    if events:
-                        wallet.balance -= LOOKUP_PRICE
-                        wallet.save(update_fields=["balance", "updated_at"])
-                        WalletTransaction.objects.create(
-                            user=request.user, kind="postal_lookup", direction="debit",
-                            amount=LOOKUP_PRICE, status="posted", processed_at=timezone.now(),
-                            postal_request_id=request_id,
-                        )
-                    elif events is None:
-                        error = "استعلام آنلاین فعلاً در دسترس نیست."
-                    else:
-                        error = "هنوز رویدادی برای این کد در پاسخ سامانه ثبت نشده است."
     days = list(recent_dispatch_pages().order_by("-dispatch_date").values_list("dispatch_date", flat=True).distinct())
     selected_day = next((day for day in days if day.isoformat() == request.GET.get("day")), days[0] if days else None)
     pages = recent_dispatch_pages().filter(dispatch_date=selected_day).values_list("pk", flat=True)
     dispatch_page = Paginator(pages, 1).get_page(request.GET.get("sheet"))
     return render(request, "store/postal_tracking.html", {
-        "events": events, "error": error, "code": code, "days": days, "selected_day": selected_day,
-        "dispatch_page": dispatch_page, "request_id": uuid4(), "lookup_price": LOOKUP_PRICE,
+        "days": days, "selected_day": selected_day, "dispatch_page": dispatch_page,
     })
 
+
+@never_cache
 @login_required
+@require_http_methods(["GET", "POST"])
 def ticket_list(request):
-    form=TicketForm(request.POST or None)
-    if request.method=="POST" and form.is_valid():
-        ticket=form.save(commit=False); ticket.user=request.user; ticket.save(); messages.success(request,"تیکت شما ثبت شد."); return redirect("tickets")
-    return render(request,"store/tickets.html",{"tickets":SupportTicket.objects.filter(user=request.user).order_by("-pk")[:50],"form":form})
+    wants_json = request.headers.get("Accept") == "application/json"
+    form = TicketForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST":
+        if form.is_valid():
+            ticket = form.save(commit=False)
+            ticket.user = request.user
+            ticket.save()
+            if wants_json:
+                return JsonResponse({"id": ticket.pk, "subject": ticket.subject, "message": ticket.message}, status=201)
+            messages.success(request, "پیام شما برای پشتیبانی ثبت شد.")
+            return redirect("tickets")
+        if wants_json:
+            return JsonResponse({"error": "موضوع و متن پیام را بررسی کنید."}, status=400)
+    tickets = SupportTicket.objects.filter(user=request.user).order_by("-pk")[:50]
+    if wants_json:
+        return JsonResponse({"conversations": list(tickets.values("id", "subject", "message", "reply", "closed"))})
+    return render(request, "store/tickets.html", {"tickets": tickets, "form": form})
 
 def return_policy(request): return render(request,"store/return_policy.html")
 @transaction.atomic
