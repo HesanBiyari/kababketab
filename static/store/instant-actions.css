@@ -1,0 +1,5 @@
+.search[data-suggestions] { position: relative; overflow: visible; }
+.book-suggestions { position: absolute; inset: 100% 0 auto; z-index: 20; margin: 4px 0 0; padding: 4px; background: #fff; color: #172b35; border: 1px solid #d5e0e5; border-radius: 6px; list-style: none; box-shadow: 0 6px 18px #172b3526; }
+.book-suggestions a { display: block; padding: .5rem; border-radius: 4px; }
+.book-suggestions a:hover, .book-suggestions a:focus-visible { background: #edf5f5; }
+#cart-action-notice { position: fixed; z-index: 1000; inset: auto 1rem 1rem auto; max-width: min(27rem, 90vw); padding: .75rem 1rem; border-radius: 6px; background: #173a40; color: white; box-shadow: 0 6px 20px #0003; }

@@ -1,1 +1,1 @@
-<form class="search {{ search_class }}" action="{% url 'book_list' %}" role="search"><input name="q" value="{{ request.GET.q }}" placeholder="جست‌وجوی کتاب، نویسنده، مترجم یا شابک …" aria-label="جست‌وجوی کتاب"><button aria-label="جستجو">⌕</button></form>
+<form class="search {{ search_class }}" action="{% url 'book_list' %}" role="search" data-suggestions="{% url 'book_suggestions' %}"><input name="q" value="{{ request.GET.q }}" placeholder="جست‌وجوی کتاب، نویسنده، مترجم یا شابک …" aria-label="جست‌وجوی کتاب"><button aria-label="جستجو">⌕</button></form>

@@ -13,9 +13,9 @@
 <div class="stock {% if book.stock %}ok{% else %}none{% endif %}">{% if book.stock %}موجود{% else %}ناموجود{% endif %}</div>
 <div class="product-actions">
   {% if book.stock %}
-  <form method="post" action="{% url 'cart_add' book.id %}">{% csrf_token %}
+  <form method="post" data-cart-add action="{% url 'cart_add' book.id %}">{% csrf_token %}
     <input type="hidden" name="next" value="{% url 'cart' %}">
-    <label for="quantity">تعداد خرید</label><input id="quantity" type="number" name="quantity" value="1" min="1" max="20">
+    <label for="quantity">تعداد خرید</label><input id="quantity" type="number" name="quantity" value="1" min="1" max="100">
     <button class="addbtn">افزودن به سبد خرید</button>
   </form>
   {% else %}

@@ -24,7 +24,7 @@ from django.http import HttpResponse, JsonResponse
 from .models import PostalDispatchPage
 
 MAX_CART_LINES = 40
-MAX_LINE_QUANTITY = 20
+MAX_LINE_QUANTITY = 100
 
 SORT_OPTIONS = {
     "newest": ("-created_at", "-pk"),
@@ -99,6 +99,21 @@ def _filter_number(value, max_digits=18):
     if len(value) <= max_digits and value.isdecimal():
         return int(value)
     return None
+
+
+def book_suggestions(request):
+    query = request.GET.get("q", "").strip()[:100]
+    if len(query) < 2:
+        return JsonResponse({"books": []})
+    words = Q()
+    for word in query.split():
+        words &= Q(title__icontains=word)
+    books = Book.objects.filter(words | Q(title_latin__icontains=query)).annotate(
+        rank=Case(When(title__istartswith=query, then=Value(0)), default=Value(1))
+    ).order_by("rank", "title", "pk")[:8]
+    return JsonResponse({"books": [
+        {"title": book.title, "url": book.get_absolute_url()} for book in books
+    ]})
 
 
 def book_list(request):
@@ -278,10 +293,15 @@ def cart_add(request, book_id):
     cart = request.session.get("cart", {})
     if not isinstance(cart, dict):
         cart = {}
+    asynchronous = request.headers.get("Accept") == "application/json"
     if str(book_id) not in cart and len(cart) >= MAX_CART_LINES:
+        if asynchronous:
+            return JsonResponse({"message": "سبد خرید به سقف تعداد اقلام رسیده است."}, status=409)
         messages.warning(request, "سبد خرید به سقف تعداد اقلام رسیده است.")
         return redirect("cart")
     if book.stock < 1:
+        if asynchronous:
+            return JsonResponse({"message": "این کتاب فعلاً موجود نیست."}, status=409)
         messages.error(request, "این کتاب فعلاً موجود نیست.")
     else:
         try:
@@ -291,6 +311,10 @@ def cart_add(request, book_id):
             requested, existing = 1, 0
         cart[str(book.pk)] = min(existing + requested, book.stock, MAX_LINE_QUANTITY)
         request.session["cart"] = cart
+        if asynchronous:
+            from .context_processors import cart_summary
+            message = "کتاب به سبد خرید اضافه شد." if cart[str(book.pk)] > existing else "تعداد این کتاب در سبد به سقف قابل خرید رسیده است."
+            return JsonResponse({"message": message, "count": cart_summary(request)["cart_count"]})
         messages.success(request, "کتاب به سبد خرید اضافه شد.", extra_tags="cart-added")
     next_url = request.POST.get("next", "")
     if not request.user.is_authenticated:

@@ -13,7 +13,7 @@
 <strong>{{ book.current_price|fa_num }} <small>تومان</small>{% if book.discount_percent %}<span class="offtag">٪{{ book.discount_percent }}</span>{% endif %}</strong>
 </div>
 </div>
-<form method="post" action="{% url 'cart_add' book.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+<form method="post" data-cart-add action="{% url 'cart_add' book.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
 <button class="addbtn" {% if not book.stock %}disabled{% endif %}>{% if book.stock %}افزودن به سبد خرید{% else %}ناموجود · استعلام تلفنی{% endif %}</button>
 </form>
 </article>
