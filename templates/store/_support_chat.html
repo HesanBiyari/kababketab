@@ -1,0 +1,39 @@
+{% load static %}
+<a class="support-float support-dock" href="{% url 'tickets' %}" data-open-support aria-haspopup="dialog">
+  <span class="support-robot" aria-hidden="true"><i></i><span class="robot-hand"></span></span>
+  <span>پشتیبانی</span>
+</a>
+<dialog class="support-chat" id="support-chat" aria-labelledby="support-chat-title" data-endpoint="{% url 'tickets' %}">
+  <header class="support-chat-header">
+    <span class="support-robot" aria-hidden="true"><i></i><span class="robot-hand"></span></span>
+    <div class="support-chat-heading"><h2 id="support-chat-title">گفت‌وگو با پشتیبانی</h2><small>راهنمای خودکار و پاسخ همکاران فروشگاه</small></div>
+    <form method="dialog"><button aria-label="بستن گفت‌وگو" autofocus>×</button></form>
+  </header>
+  <div class="support-chat-body">
+    <p class="chat-bubble chat-bubble-stock">{% include 'store/_stock_notice_text.html' %}</p>
+    <p class="chat-bubble">سلام، من ربات راهنمای کباب و کتابم. موضوع‌تان را انتخاب کنید. اگر پیام بفرستید، همکاران پشتیبانی در اولین فرصت همین‌جا پاسخ می‌دهند.</p>
+    <h3 id="support-chat-topics-title" class="support-chat-topic-title">موضوع گفت‌وگو</h3>
+    <div class="support-chat-topics" aria-labelledby="support-chat-topics-title">
+      <button type="button" aria-pressed="false" data-topic="استعلام کتاب"><span class="support-chat-topic-icon">{% include 'store/_icon.html' with icon='book' only %}</span><span>استعلام کتاب</span></button>
+      <button type="button" aria-pressed="false" data-topic="سبد خرید و پرداخت"><span class="support-chat-topic-icon">{% include 'store/_icon.html' with icon='cart-basket' only %}</span><span>سبد خرید و پرداخت</span></button>
+      <button type="button" aria-pressed="false" data-topic="سفارش و ارسال"><span class="support-chat-topic-icon">{% include 'store/_icon.html' with icon='truck' only %}</span><span>سفارش و ارسال</span></button>
+      <button type="button" aria-pressed="false" data-topic="حساب و سایر پرسش‌ها"><span class="support-chat-topic-icon">{% include 'store/_icon.html' with icon='spark' only %}</span><span>حساب و پرسش‌ها</span></button>
+    </div>
+    <p class="chat-bubble" data-chat-bot role="status" hidden></p>
+    {% if user.is_authenticated %}
+      <div data-chat-history aria-label="پیام‌ها و پاسخ‌های پشتیبانی"></div>
+      <form class="support-chat-compose" method="post" action="{% url 'tickets' %}" hidden>
+        {% csrf_token %}
+        <input type="hidden" name="subject">
+        <label for="support-chat-message">پیام شما</label>
+        <textarea id="support-chat-message" name="message" rows="2" maxlength="4000" required></textarea>
+        <button class="btn" type="submit">ارسال پیام</button>
+      </form>
+    {% else %}
+      {% url 'tickets' as support_url %}
+      <p data-chat-guest hidden><a class="btn" href="{% url 'login' %}?next={{ support_url|add:'?chat=1'|urlencode }}">ورود برای ارسال پیام</a></p>
+    {% endif %}
+    <p class="support-chat-status" data-chat-status role="status"></p>
+  </div>
+</dialog>
+<script src="{% static 'store/support-chat.js' %}" defer></script>

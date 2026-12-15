@@ -178,7 +178,7 @@ class CheckoutTests(SetupMixin, TestCase):
         VerifiedMobile.objects.create(user=self.user, phone="+989120000000")
         self.client.force_login(self.user)
 
-    def test_wallet_pays_for_books_and_checkout_reserves_gateway_credit(self):
+    def test_wallet_pays_for_checkout_without_tracking_credit(self):
         self._verified_login()
         self._fill_cart()
         r = self._submit({
@@ -186,9 +186,9 @@ class CheckoutTests(SetupMixin, TestCase):
             "address": "تهران", "shipping_method": "pickup", "use_wallet": "on",
         })
         order = Order.objects.latest("pk")
-        self.assertEqual(order.status, "pending")
-        self.assertEqual(order.postal_credit, 8500)
-        self.assertEqual(order.remaining_payment, 8500)
+        self.assertEqual(order.status, "paid")
+        self.assertEqual(order.postal_credit, 0)
+        self.assertEqual(order.remaining_payment, 0)
         self.assertContains(self.client.get(reverse("account")), "خریدار تستی")
         self._fill_cart()
         checkout = self.client.get(reverse("checkout"))
@@ -255,6 +255,40 @@ class HistoricalOrderTests(SetupMixin, TestCase):
         settle_order_discounts(order, "refunded")
         self.book.refresh_from_db()
         self.assertEqual(self.book.stock, 5)
+
+
+class SupportChatTests(TestCase):
+    def test_chat_delivers_messages_and_only_returns_the_current_users_replies(self):
+        from .models import SupportTicket
+
+        user = User.objects.create_user(username="chat-user")
+        another = User.objects.create_user(username="another-chat-user")
+        SupportTicket.objects.create(user=another, subject="Other", message="Private")
+        self.client.force_login(user)
+        url = reverse("tickets")
+        result = self.client.post(url, {"subject": "استعلام کتاب", "message": "نام کتاب"}, HTTP_ACCEPT="application/json")
+        self.assertEqual(result.status_code, 201)
+        SupportTicket.objects.filter(pk=result.json()["id"], user=user).update(reply="پاسخ فروشگاه")
+        conversations = self.client.get(url, HTTP_ACCEPT="application/json").json()["conversations"]
+        self.assertEqual(len(conversations), 1)
+        self.assertEqual(conversations[0]["reply"], "پاسخ فروشگاه")
+
+    def test_staff_reply_in_conversation_is_visible_in_customer_chat(self):
+        from .models import SupportTicket
+
+        customer = User.objects.create_user(username="conversation-customer")
+        admin = User.objects.create_superuser(username="conversation-admin")
+        conversation = SupportTicket.objects.create(user=customer, subject="استعلام", message="این کتاب موجود است؟")
+        self.client.force_login(admin)
+        path = reverse("admin:store_supportticket_change", args=[conversation.pk])
+        response = self.client.get(path)
+        self.assertContains(response, "admin-conversation-bubble")
+        self.assertContains(response, conversation.message)
+        result = self.client.post(path, {"reply": "بله، موجود است.", "_continue": "1"})
+        self.assertEqual(result.status_code, 302)
+        self.client.force_login(customer)
+        response = self.client.get(reverse("tickets"), HTTP_ACCEPT="application/json")
+        self.assertEqual(response.json()["conversations"][0]["reply"], "بله، موجود است.")
 
 
 class AuthTests(SetupMixin, TestCase):

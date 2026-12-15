@@ -50,6 +50,8 @@ class WalletTopUpForm(forms.Form):
     amount = forms.IntegerField(label="مبلغ شارژ (تومان)", min_value=10000, max_value=50000000, widget=forms.NumberInput(attrs={"step": "1", "placeholder": "مثلاً ۳۰۰۰۰۰"}))
 
 class TicketForm(forms.ModelForm):
+    message = forms.CharField(label="متن پیام", max_length=4000, widget=forms.Textarea(attrs={"rows": 3}))
+
     class Meta:
         model = SupportTicket
         fields = ("subject", "message")

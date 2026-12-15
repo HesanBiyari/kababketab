@@ -9,7 +9,7 @@
       </div>
       <address>تهران، خیابان انقلاب، خیابان ۱۲ فروردین، خیابان روان‌مهر شرقی (بین خیابان ۱۲ فروردین و فخر رازی)، بن‌بست اول، پلاک ۱</address>
       <a href="{% url 'contactus' %}">ساعات پاسخ‌گویی و راه‌های تماس</a>
-      <a href="{% url 'tickets' %}">ثبت و پیگیری تیکت</a>
+      <a href="{% url 'tickets' %}" data-open-support>گفت‌وگو با پشتیبانی</a>
     </section>
     <nav aria-labelledby="footer-shop-title">
       <h2 id="footer-shop-title">فروشگاه</h2>
@@ -33,6 +33,11 @@
       <a href="{% url 'terms' %}">قوانین و مقررات</a>
       <a href="{% url 'privacy' %}">حریم خصوصی</a>
       <a href="{% url 'bank_accounts' %}">شماره حساب‌ها</a>
+    </nav>
+    <nav class="footer-socials" aria-label="شبکه‌های اجتماعی">
+      <a href="https://www.instagram.com/kababoketab.ir" class="social-instagram" aria-label="اینستاگرام">{% include 'store/_icon.html' with icon='instagram' only %}</a>
+      <a href="https://t.me/kababoketab_ir" class="social-telegram" aria-label="تلگرام">{% include 'store/_icon.html' with icon='telegram' only %}</a>
+      <a href="https://ble.ir/kababoketab" class="social-bale" aria-label="بله">{% include 'store/_icon.html' with icon='bale' only %}</a>
     </nav>
     <small>طراحی و توسعهٔ سایت <span class="shop-footer-names">علیرضا کنعانی <span aria-hidden="true">·</span> <a href="https://karlancer.com/profile/1068373">حسان بیاری</a></span></small>
   </div>

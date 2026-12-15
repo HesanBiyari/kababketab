@@ -171,11 +171,11 @@ class OrderAdmin(admin.ModelAdmin):
     actions = ("mark_ready", "mark_shipped")
     list_per_page = 40
     date_hierarchy = "created_at"
-    readonly_fields = ("tracking_code", "created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount", "postal_credit")
+    readonly_fields = ("tracking_code", "created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount")
     fieldsets = (
         ("مشتری و دریافت", {"fields": ("user", "customer_name", "phone", "email", "address", "postal_code", "customer_note")}),
         ("وضعیت سفارش", {"fields": ("tracking_code", "status", "shipping_method", "postal_tracking_code", "received_at")}),
-        ("مبالغ", {"fields": ("subtotal", "coupon_discount", "wallet_amount", "shipping_cost", "postal_credit")}),
+        ("مبالغ", {"fields": ("subtotal", "coupon_discount", "wallet_amount", "shipping_cost")}),
         ("زمان", {"fields": ("created_at",)}),
     )
     inlines = []
@@ -286,11 +286,20 @@ class OrderItemInline(admin.TabularInline):
 OrderAdmin.inlines = [OrderItemInline]
 
 class SupportTicketAdmin(admin.ModelAdmin):
-    list_display = ("subject", "user", "created_at", "closed")
+    change_form_template = "admin/store/supportticket/conversation.html"
+    list_display = ("subject", "user", "created_at", "conversation_status")
     list_filter = ("closed", "created_at")
     search_fields = ("subject", "message", "reply", "user__username", "user__email")
-    list_editable = ("closed",)
-    readonly_fields = ("user", "subject", "message", "created_at")
+    fields = ("reply", "closed")
+
+    @admin.display(description="وضعیت گفت‌وگو")
+    def conversation_status(self, conversation):
+        if conversation.closed:
+            return "بسته"
+        return "پاسخ داده شده" if conversation.reply else "در انتظار پاسخ"
+
+    def has_add_permission(self, request):
+        return False
 
 class ReturnRequestAdmin(admin.ModelAdmin):
     list_display = ("order", "created_at", "approved")

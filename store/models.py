@@ -474,8 +474,8 @@ class SupportTicket(models.Model):
     def __str__(self): return self.subject
     class Meta:
         ordering = ["-created_at"]
-        verbose_name = "تیکت پشتیبانی"
-        verbose_name_plural = "تیکت‌های پشتیبانی"
+        verbose_name = "گفت‌وگوی پشتیبانی"
+        verbose_name_plural = "گفت‌وگوهای پشتیبانی"
 
 class ReturnRequest(models.Model):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="return_requests")
