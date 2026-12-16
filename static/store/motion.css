@@ -539,6 +539,35 @@ footer.shop-footer {
   right: max(14px, env(safe-area-inset-right));
   bottom: max(14px, env(safe-area-inset-bottom));
 }
+.support-notice {
+  position: fixed;
+  z-index: 35;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: calc(70px + env(safe-area-inset-bottom));
+  width: min(320px, calc(100vw - 28px));
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #85ccbf;
+  border-radius: 14px;
+  background: #103744;
+  color: #fff;
+  box-shadow: 0 6px 22px #14334255;
+}
+.support-notice[hidden] { display: none; }
+.support-notice p { margin: 0; font-size: .85rem; line-height: 1.8; }
+.support-notice button {
+  flex: none;
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: #ffffff24;
+  color: inherit;
+  cursor: pointer;
+}
 .robot-hand {
   position: absolute;
   left: -6px;

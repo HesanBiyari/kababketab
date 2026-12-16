@@ -287,10 +287,34 @@ OrderAdmin.inlines = [OrderItemInline]
 
 class SupportTicketAdmin(admin.ModelAdmin):
     change_form_template = "admin/store/supportticket/conversation.html"
-    list_display = ("subject", "user", "created_at", "conversation_status")
+    list_display = ("subject", "customer_identity", "created_at", "conversation_status")
+    list_select_related = ("user", "user__verifiedmobile")
     list_filter = ("closed", "created_at")
-    search_fields = ("subject", "message", "reply", "user__username", "user__email")
+    search_fields = (
+        "subject", "message", "reply", "user__username", "user__email",
+        "user__first_name", "user__last_name", "user__verifiedmobile__phone",
+    )
     fields = ("reply", "closed")
+
+    @admin.display(description="نام و شمارهٔ مشتری")
+    def customer_identity(self, conversation):
+        user = conversation.user
+        name = user.get_full_name()
+        phone = getattr(getattr(user, "verifiedmobile", None), "phone", "")
+        return " · ".join(filter(None, (name, phone))) or user.get_username()
+
+    def render_change_form(self, request, context, *args, obj=None, **kwargs):
+        if obj:
+            user = obj.user
+            context["customer_phone"] = getattr(getattr(user, "verifiedmobile", None), "phone", "")
+            context["customer_label"] = self.customer_identity(obj)
+            if request.user.has_perm("store.view_order") or request.user.has_perm("store.change_order"):
+                orders = list(user.orders.prefetch_related("items").order_by("-created_at", "-pk")[:5])
+                context["customer_orders"] = orders
+                context["can_view_customer_orders"] = True
+                if orders:
+                    context["customer_label"] = user.get_full_name() or orders[0].customer_name or context["customer_label"]
+        return super().render_change_form(request, context, *args, obj=obj, **kwargs)
 
     @admin.display(description="وضعیت گفت‌وگو")
     def conversation_status(self, conversation):

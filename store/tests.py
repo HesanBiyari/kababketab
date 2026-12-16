@@ -279,11 +279,19 @@ class SupportChatTests(TestCase):
         customer = User.objects.create_user(username="conversation-customer")
         admin = User.objects.create_superuser(username="conversation-admin")
         conversation = SupportTicket.objects.create(user=customer, subject="استعلام", message="این کتاب موجود است؟")
+        order = Order.objects.create(
+            user=customer, tracking_code="CHAT-ORDER", customer_name="مشتری آزمایشی چت",
+            phone="09123456789", address="نشانی سفارش چت", subtotal=100000,
+            shipping_method="post_standard",
+        )
         self.client.force_login(admin)
         path = reverse("admin:store_supportticket_change", args=[conversation.pk])
         response = self.client.get(path)
         self.assertContains(response, "admin-conversation-bubble")
         self.assertContains(response, conversation.message)
+        self.assertContains(response, order.customer_name)
+        self.assertContains(response, order.tracking_code)
+        self.assertContains(response, order.address)
         result = self.client.post(path, {"reply": "بله، موجود است.", "_continue": "1"})
         self.assertEqual(result.status_code, 302)
         self.client.force_login(customer)

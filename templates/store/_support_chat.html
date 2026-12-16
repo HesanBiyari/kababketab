@@ -3,6 +3,12 @@
   <span class="support-robot" aria-hidden="true"><i></i><span class="robot-hand"></span></span>
   <span>پشتیبانی</span>
 </a>
+<aside class="support-notice" data-support-notice hidden aria-label="راهنمای پشتیبانی">
+  <button type="button" data-dismiss-support-notice aria-label="بستن پیام">×</button>
+  <p data-support-notice-message role="status"></p>
+  <template data-support-notice-step>{% include 'store/_stock_notice_text.html' %}</template>
+  <template data-support-notice-step>سؤالی دارید یا در خرید به مشکلی خوردید؟ روی «پشتیبانی» بزنید و برایمان پیام بفرستید. همکاران ما در اولین فرصت همین‌جا پاسخ می‌دهند.</template>
+</aside>
 <dialog class="support-chat" id="support-chat" aria-labelledby="support-chat-title" data-endpoint="{% url 'tickets' %}">
   <header class="support-chat-header">
     <span class="support-robot" aria-hidden="true"><i></i><span class="robot-hand"></span></span>
