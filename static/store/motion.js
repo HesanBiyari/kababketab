@@ -179,6 +179,20 @@
     nameCover(event.viewTransition, document.querySelector("[data-product-cover] img"));
   });
 
+  const storefrontNav = document.querySelector(".storefront-nav");
+  const cartShortcut = document.querySelector(".cart-scroll-shortcut");
+  const updateCartShortcut = () => {
+    if (cartShortcut && storefrontNav) {
+      cartShortcut.hidden = storefrontNav.getBoundingClientRect().bottom > 0;
+    }
+  };
+  if (cartShortcut && storefrontNav) {
+    const observer = new IntersectionObserver(updateCartShortcut);
+    observer.observe(storefrontNav);
+    window.addEventListener("pageshow", updateCartShortcut);
+    updateCartShortcut();
+  }
+
   const flightKey = "kabab-cart-cover";
   document.addEventListener("submit", event => {
     if (!event.target.querySelector(".addbtn")) return;
@@ -194,7 +208,9 @@
   try {
     const cover = JSON.parse(sessionStorage.getItem(flightKey));
     sessionStorage.removeItem(flightKey);
-    const badge = document.querySelector(".header-account .cart-badge");
+    const badge = cartShortcut && !cartShortcut.hidden
+      ? cartShortcut.querySelector(".cart-badge")
+      : document.querySelector(".header-account .cart-badge");
     if (cover?.src && cover.path === location.pathname && Date.now() - cover.at < 10000 &&
         badge && document.querySelector(".cart-added") && !reduced.matches) {
       const target = badge.getBoundingClientRect();

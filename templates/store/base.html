@@ -1,6 +1,6 @@
 {% load static %}
-<!doctype html><html lang="fa" dir="rtl"><head><link rel="icon" type="image/svg+xml" href="{% static 'store/favicon.svg' %}?v=2"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}خرید آنلاین کتاب با تخفیف | کتابفروشی کباب و کتاب{% endblock %}</title><meta name="description" content="{% block meta_description %}خرید کتاب و خرید آنلاین کتاب از کتابفروشی کباب و کتاب؛ رمان، کتاب کودک و ادبیات با تخفیف، ارسال سریع، ضمانت سلامت{% endblock %}"><meta name="theme-color" content="#c32131"><link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}"><link rel="stylesheet" href="{% static 'store/site.css' %}"><link rel="stylesheet" href="{% static 'store/pages.css' %}"><link rel="stylesheet" href="{% static 'store/theme.css' %}"><link rel="stylesheet" href="{% static 'store/storefront_refresh.css' %}?v=20261217"><link rel="stylesheet" href="{% static 'store/motion.css' %}">
-<script src="{% static 'store/motion.js' %}" defer></script>{% block extra_head %}{% endblock %}</head><body>
+<!doctype html><html lang="fa" dir="rtl"><head><link rel="icon" type="image/svg+xml" href="{% static 'store/favicon.svg' %}?v=2"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}خرید آنلاین کتاب با تخفیف | کتابفروشی کباب و کتاب{% endblock %}</title><meta name="description" content="{% block meta_description %}خرید کتاب و خرید آنلاین کتاب از کتابفروشی کباب و کتاب؛ رمان، کتاب کودک و ادبیات با تخفیف، ارسال سریع، ضمانت سلامت{% endblock %}"><meta name="theme-color" content="#c32131"><link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}"><link rel="stylesheet" href="{% static 'store/site.css' %}"><link rel="stylesheet" href="{% static 'store/pages.css' %}"><link rel="stylesheet" href="{% static 'store/theme.css' %}"><link rel="stylesheet" href="{% static 'store/storefront_refresh.css' %}?v=20261218a"><link rel="stylesheet" href="{% static 'store/motion.css' %}?v=20261218a">
+<script src="{% static 'store/motion.js' %}?v=20261218a" defer></script>{% block extra_head %}{% endblock %}</head><body>
 <div class="topbar">
   <div class="wrap">
     <div class="topbar-phones" aria-label="شماره‌های تماس">
@@ -27,5 +27,8 @@
 </div></nav>
 <main class="wrap main{% if request.resolver_match.url_name != 'home' %} storefront-inner{% endif %}">{% if messages %}<div class="messages">{% for message in messages %}<div class="message {{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}{% block content %}{% endblock %}</main>
 {% include 'store/_footer.html' %}
+{% if request.resolver_match.url_name != 'cart' %}
+<a class="cartbutton cart-scroll-shortcut" href="{% url 'cart' %}" hidden>{% include 'store/_icon.html' with icon='bag' only %} سبد خرید <span class="cart-badge">{{ cart_count }}</span></a>
+{% endif %}
 {% include 'store/_support_chat.html' %}
 </body></html>
