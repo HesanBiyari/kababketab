@@ -1,0 +1,8 @@
+{% if field %}
+<div class="kb-edit-field{% if field.errors %} has-error{% endif %}">
+  {{ field.label_tag }}
+  {{ field }}
+  {{ field.errors }}
+  {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+</div>
+{% endif %}

@@ -20,7 +20,7 @@ def cart_summary(request):
 def site_context(request):
     """داده‌های مشترک هدر/فوتر و تنظیمات فروشگاه."""
     settings_obj = StoreSetting.load()
-    retired_paths = ("/blog/", "/book-summary/", "/b/", "/kebab/", "/diamond/", "/diamond-membership/", "/my-account/diamond/")
+    retired_paths = ("/blog/", "/book-summary/", "/b/", "/kebab/", "/diamond/", "/diamond-membership/", "/my-account/diamond/", "/support/tickets/", "/my-account/tickets/")
     nav_links = [
         link for link in StoreNavLink.objects.filter(is_active=True)
         if not (urlsplit(link.url).path.rstrip("/") + "/").startswith(retired_paths)

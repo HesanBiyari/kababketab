@@ -7,6 +7,18 @@
     if (event.target === drawer) drawer.close();
   });
   drawer?.addEventListener("close", () => trigger.focus());
+  const aboutMenu = document.querySelector(".about-dropdown");
+  if (aboutMenu) {
+    document.addEventListener("pointerdown", event => {
+      if (aboutMenu.open && !aboutMenu.contains(event.target)) aboutMenu.open = false;
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && aboutMenu.open) {
+        aboutMenu.open = false;
+        aboutMenu.querySelector("summary").focus();
+      }
+    });
+  }
   const showcase = document.querySelector("[data-showcase]");
   if (showcase?.querySelector("[data-showcase-position]")) {
     const covers = [...showcase.querySelectorAll("[data-slot]")];

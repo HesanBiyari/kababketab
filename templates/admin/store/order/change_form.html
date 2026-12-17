@@ -1,5 +1,93 @@
 {% extends "admin/change_form.html" %}
-{% block object-tools-items %}
-<li><a href="{% url 'admin:store-order-print' original.pk %}" target="_blank" rel="noopener">چاپ سفارش</a></li>
+{% load admin_modify fa static %}
+
+{% block extrastyle %}
 {{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/order-editor.css' %}">
 {% endblock %}
+
+{% block content_subtitle %}{% if not original or is_popup %}{{ block.super }}{% endif %}{% endblock %}
+
+{% block object-tools %}{% if not original or is_popup %}{{ block.super }}{% endif %}{% endblock %}
+
+{% block field_sets %}
+{% if original and not is_popup %}
+<div class="order-editor">
+  <div class="order-editor-main">
+    <section class="order-panel" aria-labelledby="order-details-title">
+      <header class="order-panel-header">
+        <h2 id="order-details-title">سفارش <bdi>{{ original.tracking_code }}</bdi></h2>
+        {% if original.sales_channel %}<p>{{ original.get_sales_channel_display }}</p>{% endif %}
+      </header>
+      <div class="order-editor-details">
+        {% for fieldset in adminform %}
+          {% if not forloop.last %}
+            {% include "admin/includes/fieldset.html" with heading_level=3 prefix="order-details" id_prefix=0 id_suffix=forloop.counter0 %}
+          {% endif %}
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="order-panel order-items-panel" aria-label="اقلام و مبالغ سفارش">
+      {% for inline_admin_formset in inline_admin_formsets %}
+        {% include inline_admin_formset.opts.template %}
+      {% endfor %}
+      <dl class="order-totals">
+        <dt>جمع کالاها</dt><dd>{{ original.subtotal|fa_num }} تومان</dd>
+        {% if original.coupon_discount %}<dt>تخفیف</dt><dd>− {{ original.coupon_discount|fa_num }} تومان</dd>{% endif %}
+        <dt>حمل و نقل</dt><dd>{{ original.shipping_cost|fa_num }} تومان</dd>
+        {% if original.postal_credit %}<dt>اعتبار رهگیری</dt><dd>{{ original.postal_credit|fa_num }} تومان</dd>{% endif %}
+        <dt class="order-grand-total">مجموع سفارش</dt><dd class="order-grand-total">{{ original.total|fa_num }} تومان</dd>
+        {% if original.wallet_amount %}<dt>پرداخت از کیف پول</dt><dd>{{ original.wallet_amount|fa_num }} تومان</dd>{% endif %}
+        {% if original.status == 'pending' and original.remaining_payment %}<dt>ماندهٔ قابل پرداخت</dt><dd>{{ original.remaining_payment|fa_num }} تومان</dd>{% endif %}
+      </dl>
+    </section>
+  </div>
+
+  <aside class="order-editor-aside" aria-label="عملیات و تاریخچهٔ سفارش">
+    <section class="order-panel order-action-panel">
+      <h2>عملیات سفارش</h2>
+      <div class="order-aside-body">{% submit_row %}</div>
+    </section>
+    {% if original.user_id %}
+    <section class="order-panel">
+      <h2>سوابق مشتری</h2>
+      <div class="order-aside-body">
+        <p>تعداد سفارش‌ها <strong>{{ customer_order_count|fa_num }}</strong></p>
+      </div>
+    </section>
+    {% endif %}
+    <section class="order-panel order-notes-panel">
+      {% for fieldset in adminform %}
+        {% if forloop.last %}
+          {% include "admin/includes/fieldset.html" with heading_level=2 prefix="order-note" id_prefix=0 id_suffix=0 %}
+        {% endif %}
+      {% endfor %}
+    </section>
+    <section class="order-panel">
+      <h2>تاریخچهٔ تغییرات</h2>
+      <div class="order-aside-body">
+        {% for entry in order_history %}
+        <article class="order-history-entry">
+          <div>{{ entry.get_change_message }}</div>
+          <small>{{ entry.action_time|date:"Y/m/d H:i" }} · {{ entry.user.get_username }}</small>
+        </article>
+        {% empty %}<p>تغییری برای این سفارش ثبت نشده است.</p>{% endfor %}
+        <a href="{% url 'admin:store_order_history' original.pk %}">مشاهدهٔ تاریخچهٔ کامل</a>
+      </div>
+    </section>
+    <section class="order-panel">
+      <h2>فاکتور و ارسال</h2>
+      <div class="order-aside-body order-documents">
+        <a href="{% url 'admin:store-order-invoice' original.pk %}" target="_blank" rel="noopener">چاپ فاکتور</a>
+        <a href="{% url 'admin:store-order-print' original.pk %}" target="_blank" rel="noopener">برچسب پستی</a>
+        <a href="{% url 'admin:store_order_changelist' %}">بازگشت به سفارش‌ها</a>
+      </div>
+    </section>
+  </aside>
+</div>
+{% else %}{{ block.super }}{% endif %}
+{% endblock %}
+
+{% block inline_field_sets %}{% if not original or is_popup %}{{ block.super }}{% endif %}{% endblock %}
+{% block submit_buttons_bottom %}{% if not original or is_popup %}{{ block.super }}{% endif %}{% endblock %}

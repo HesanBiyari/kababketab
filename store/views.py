@@ -15,6 +15,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from .forms import CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Book, BookShelf, BookShelfItem, Category, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
+from .invoices import invoice_response
 from .public_topics import PUBLIC_TOPICS, TOPIC_GROUPS, topic_category_ids
 from .sms import notify_order_status
 import secrets
@@ -499,6 +500,17 @@ def order_confirmation(request):
     return render(request,"store/order_confirmation.html",{"order":order, "sep_enabled": configured()})
 
 @never_cache
+@require_http_methods(["GET", "HEAD"])
+def order_invoice(request, order_id):
+    order_access = Q(user_id=request.user.pk) if request.user.is_authenticated else Q(pk__in=[])
+    if order_id == request.session.get("last_order_id"):
+        order_access |= Q(user__isnull=True)
+    orders = Order.objects.filter(order_access)
+    back_url = reverse("order_confirmation" if order_id == request.session.get("last_order_id") else "account")
+    return invoice_response(request, orders, order_id, back_url)
+
+
+@never_cache
 @require_http_methods(["GET", "POST"])
 def order_lookup(request):
     order=None; error=""
@@ -543,27 +555,31 @@ def postal_tracking(request):
     })
 
 
+@require_http_methods(["GET", "HEAD"])
+def legacy_support(request):
+    return redirect(f"{reverse('home')}?chat=1")
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
-def ticket_list(request):
-    wants_json = request.headers.get("Accept") == "application/json"
-    form = TicketForm(request.POST if request.method == "POST" else None)
+def support_messages(request):
     if request.method == "POST":
-        if form.is_valid():
-            ticket = form.save(commit=False)
-            ticket.user = request.user
-            ticket.save()
-            if wants_json:
-                return JsonResponse({"id": ticket.pk, "subject": ticket.subject, "message": ticket.message}, status=201)
-            messages.success(request, "پیام شما برای پشتیبانی ثبت شد.")
-            return redirect("tickets")
-        if wants_json:
+        form = TicketForm(request.POST)
+        if not form.is_valid():
             return JsonResponse({"error": "موضوع و متن پیام را بررسی کنید."}, status=400)
-    tickets = SupportTicket.objects.filter(user=request.user).order_by("-pk")[:50]
-    if wants_json:
-        return JsonResponse({"conversations": list(tickets.values("id", "subject", "message", "reply", "closed"))})
-    return render(request, "store/tickets.html", {"tickets": tickets, "form": form})
+        message = form.save(commit=False)
+        message.user = request.user
+        message.save()
+        return JsonResponse(
+            {"id": message.pk, "subject": message.subject, "message": message.message},
+            status=201,
+        )
+    conversations = SupportTicket.objects.filter(user=request.user).order_by("-pk")[:50]
+    return JsonResponse({
+        "conversations": list(conversations.values("id", "subject", "message", "reply", "closed")),
+    })
+
 
 def return_policy(request): return render(request,"store/return_policy.html")
 @transaction.atomic

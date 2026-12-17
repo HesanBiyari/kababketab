@@ -1,5 +1,31 @@
 {% extends "admin/change_list.html" %}
 {% load static %}
-{% block extrahead %}{{ block.super }}<script>window.kbBookSuggestUrl = "{% url 'admin:store-book-suggest' %}";</script><script defer src="{% static 'admin/book-search-suggest.js' %}?v=20261203"></script>{% endblock %}
-{% block object-tools-items %}<li><a href="{% url 'admin:store-book-csv-import' %}" class="addlink">بارگذاری کتاب‌ها با CSV</a></li>{{ block.super }}{% endblock %}
+{% block title %}محصولات | {{ site_title }}{% endblock %}
+{% block extrahead %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'admin/book-products.css' %}">
+  <script>window.kbBookSuggestUrl = "{% url 'admin:store-book-suggest' %}";</script>
+  <script defer src="{% static 'admin/book-search-suggest.js' %}?v=20261203"></script>
+{% endblock %}
+{% block content_title %}<h1>محصولات</h1>{% endblock %}
+{% block object-tools-items %}
+  {% if perms.store.change_book %}<li><a href="{% url 'admin:store-book-csv-import' %}">بارگذاری CSV</a></li>{% endif %}
+  {{ block.super }}
+{% endblock %}
+{% block search %}
+  {{ block.super }}
+  {% if product_filters %}
+  <div class="kb-product-filters" aria-label="فیلتر محصولات">
+    {% for spec in product_filters %}
+      <label>{{ spec.title }}
+        <select onchange="if(this.value) window.location.href=this.value">
+          {% for choice in spec.choices %}
+            <option value="{{ choice.query_string }}" {% if choice.selected %}selected{% endif %}>{{ choice.display }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endblock %}
 {% block filters %}{% endblock %}
