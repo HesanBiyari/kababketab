@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 from .forms import CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
-from .models import Article, Book, BookShelf, BookShelfItem, Category, Membership, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
+from .models import Book, BookShelf, BookShelfItem, Category, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
 from .public_topics import PUBLIC_TOPICS, TOPIC_GROUPS, topic_category_ids
 from .sms import notify_order_status
@@ -84,8 +84,6 @@ def home(request):
         "discounted_books": discounted_books,
         "newest": Book.objects.select_related("author", "publisher").filter(stock__gt=0)[:8],
         "custom_shelves": custom_shelves,
-        "articles": Article.objects.filter(published=True)[:4],
-        "free_summary": Article.objects.filter(published=True, premium=False).first(),
         "publisher_rows": publisher_rows,
         "settings": store_settings,
     })
@@ -510,32 +508,17 @@ def order_lookup(request):
         if not order: error="سفارشی با این کد و شماره تماس پیدا نشد."
     return render(request,"store/order_lookup.html",{"order":order,"error":error})
 
-def article_list(request):
-    articles=Article.objects.filter(published=True).prefetch_related("topics")
-    if not _is_diamond(request.user):
-        articles = articles.filter(premium=False)
-    topic=request.GET.get("topic","")
-    topic_id = _filter_number(topic)
-    if topic_id is not None:
-        articles = articles.filter(topics__id=topic_id)
-    from .models import SummaryTopic
-    return render(request,"store/article_list.html",{"articles":articles.distinct(),"topics":SummaryTopic.objects.all(),"selected_topic":topic})
-def _is_diamond(user): return user.is_authenticated and Membership.objects.filter(user=user,active=True,expires_at__gt=timezone.now()).exists()
-def article_detail(request,slug):
-    articles = Article.objects.filter(published=True)
-    if not _is_diamond(request.user):
-        articles = articles.filter(premium=False)
-    article = get_object_or_404(articles, slug=slug)
-    return render(request, "store/article_detail.html", {"article": article})
-
 def faq(request):
     questions = [
-        ("چطور بدون عضویت سفارش ثبت کنم؟", "کتاب‌ها را به سبد خرید اضافه کنید و در تسویه‌حساب، اطلاعات تماس و نشانی را وارد کنید؛ ساخت حساب کاربری الزامی نیست."),
-        ("چه زمانی سفارش ارسال می‌شود؟", "آماده‌سازی معمولاً ۲ تا ۳ روز کاری زمان می‌برد. زمان نهایی ارسال به روش انتخابی و وضعیت موجودی بستگی دارد."),
-        ("چطور موجودی کتاب را استعلام کنم؟", "برای استعلام موجودی و قیمت به‌روز از راه‌های تماس یا تیکت پشتیبانی استفاده کنید."),
-        ("شرایط مرجوعی چیست؟", "برای مغایرت یا عیب فیزیکی کتاب، حداکثر تا ۱۰ روز پس از دریافت سفارش درخواست مرجوعی ثبت کنید."),
-        ("عضویت الماسی چه دسترسی‌ای می‌دهد؟", "اشتراک فعال، دسترسی به خلاصه‌های ویژهٔ کتاب‌های غیرداستانی را فراهم می‌کند؛ خلاصه‌های رایگان نیز برای همه در دسترس‌اند."),
-        ("پرداخت آنلاین فعال است؟", "ثبت سفارش در این نسخه فعال است؛ برای پرداخت آنلاین باید درگاه رسمی فروشگاه پیکربندی شود."),
+        ("چطور سفارش بدهم؟", "کتاب‌ها را به سبد اضافه کنید و با شمارهٔ موبایل تأییدشده وارد حساب شوید. نشانی، روش ارسال و مبلغ نهایی را در تسویه‌حساب بررسی کنید."),
+        ("آیا کتاب‌ها اصل هستند؟", "کتاب‌ها از ناشران و مراکز پخش معتبر تهیه می‌شوند."),
+        ("چطور موجودی، قیمت یا چاپ کتاب را استعلام کنم؟", "نام، ناشر یا شابک کتاب را برای پشتیبانی بفرستید. اگر پس از ثبت سفارش موجودی یا قیمت تغییر کند، پیش از ارسال با شما هماهنگ می‌کنیم."),
+        ("اگر پول کم شد و پرداخت ناموفق بود چه کنم؟", "وضعیت سفارش را در حساب کاربری بررسی کنید و در صورت نیاز، شماره سفارش و اطلاعات پیگیری تراکنش را برای پشتیبانی بفرستید."),
+        ("برای واریز مستقیم چه کار کنم؟", "قبل از انتقال وجه، از طریق پشتیبانی شماره حساب را تأیید کنید."),
+        ("کدام روش‌ها بیمهٔ سلامت دارند؟", "پیک ویژه تهران و پست پیشتاز با بسته‌بندی ویژه. الوپیک، پست با بسته‌بندی معمولی و باربری این پوشش را ندارند."),
+        ("تحویل حضوری امکان دارد؟", "بله. پس از آماده شدن سفارش، برای مراجعه به دفتر تهران با شما هماهنگ می‌کنیم."),
+        ("چطور مرسولهٔ پستی را رهگیری کنم؟", "پس از تحویل سفارش به پست، کد مرسوله را در صفحهٔ رهگیری مرسولات پستی پیدا کنید."),
+        ("اگر کتاب ایراد داشت یا با سفارش مغایر بود چه کنم؟", "تا ۱۰ روز بعد از دریافت سفارش با پشتیبانی تماس بگیرید و عکس کتاب و بسته‌بندی را بفرستید. آسیب ناشی از حمل در روش‌های دارای بیمهٔ سلامت بررسی می‌شود."),
     ]
     return render(request, "store/faq.html", {"questions": questions})
 
@@ -610,7 +593,9 @@ def return_request(request):
             return redirect("return_request")
     return render(request,"store/return_request.html",{"form":form})
 
-def shipping_info(request): return render(request,"store/shipping.html")
+def shipping_info(request):
+    rates = ShippingRate.objects.filter(active=True).order_by("pk")
+    return render(request, "store/shipping.html", {"rates": rates})
 def contact(request): return render(request,"store/contact.html")
 def customer_order_details(user):
     history = Order.objects.filter(user=user).order_by("-created_at", "-pk")
@@ -631,11 +616,7 @@ def pledge(request):
 
 
 def bank_accounts(request):
-    accounts = [
-        {"bank": "بانک ملت", "owner": "کتابفروشی کباب و کتاب", "number": "—", "sheba": "—"},
-        {"bank": "بانک صادرات", "owner": "کتابفروشی کباب و کتاب", "number": "—", "sheba": "—"},
-    ]
-    return render(request, "store/bank_accounts.html", {"accounts": accounts})
+    return render(request, "store/bank_accounts.html")
 
 
 

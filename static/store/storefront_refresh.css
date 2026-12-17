@@ -194,3 +194,28 @@
 
 .publisher-heading { display: flex; align-items: center; gap: .75rem; }
 .publisher-heading img { object-fit: contain; }
+
+.about-dropdown > summary { gap: .4rem; border-radius: 8px; }
+.about-dropdown > summary .store-icon { width: 16px; height: 16px; }
+.about-dropdown[open] > summary { background: var(--teal); }
+.about-dropdown > .about-links {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  min-width: 12rem;
+  margin: 0;
+  padding: .35rem .65rem;
+  list-style: none;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0002;
+}
+.about-dropdown li + li { border-block-start: 1px solid var(--line); }
+.about-dropdown .about-links a { display: block; padding: .55rem; color: var(--text, #262626); }
+.about-dropdown .about-links a:is(:hover, :focus-visible) { color: var(--teal); background: #f5f8f8; }
+@media (max-width: 700px) {
+  .about-dropdown > .about-links { inset-inline: 3%; }
+  .about-dropdown > summary { padding-inline: .55rem; min-height: 38px; }
+}

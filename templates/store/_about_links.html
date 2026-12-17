@@ -1,0 +1,9 @@
+<ul class="about-links">
+  {% if show_about %}<li><a href="{% url 'about' %}">دربارهٔ کباب و کتاب</a></li>{% endif %}
+  <li><a href="{% url 'contactus' %}">تماس با ما</a></li>
+  <li><a href="{% url 'faq' %}">سؤالات متداول</a></li>
+  <li><a href="{% url 'shipping_info' %}">شرایط ارسال کتاب</a></li>
+  <li><a href="{% url 'pledge' %}">متعهد می‌شویم …</a></li>
+  <li><a href="{% url 'bank_accounts' %}">شماره حساب‌ها</a></li>
+  <li><a href="{% url 'terms' %}">قوانین و مقررات سایت</a></li>
+</ul>

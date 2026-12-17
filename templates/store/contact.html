@@ -1,1 +1,39 @@
-{% extends 'store/base.html' %}{% block title %}تماس با ما | کباب و کتاب{% endblock %}{% block content %}<article class="reading"><span class="eyebrow">پشتیبانی فروشگاه</span><h1>تماس با کباب و کتاب</h1><p>برای استعلام موجودی و قیمت کتاب، پیگیری سفارش یا اعلام مغایرت، از راه‌های زیر اقدام کنید.</p><div class="infoitems"><section><h3>گفت‌وگو با پشتیبانی</h3><p>کاربران دارای حساب می‌توانند پیام خود را ثبت و پاسخ را در حسابشان پیگیری کنند.</p>{% if user.is_authenticated %}<a href="{% url 'tickets' %}" data-open-support>گفت‌وگو با پشتیبانی ←</a>{% else %}<a href="{% url 'login' %}?next={% url 'tickets' %}">ورود برای گفت‌وگو ←</a>{% endif %}</section><section><h3>پیگیری سفارش</h3><p>کد سفارش و شمارهٔ موبایل ثبت‌شده را وارد کنید.</p><a href="{% url 'order_lookup' %}">پیگیری وضعیت سفارش ←</a></section><section><h3>تلفن و ایمیل</h3><p>۰۲۱۶۶۴۱۰۹۷۶ · ۰۹۰۳۰۹۲۵۷۵۶</p><a href="mailto:seyedehsanmirmahdi@gmail.com">seyedehsanmirmahdi@gmail.com</a><p>پاسخ‌گویی تلفنی: شنبه تا چهارشنبه، ۱۰ تا ۱۵</p></section><section><h3>استعلام موجودی کتاب</h3><p>نام یا شابک کتاب را جست‌وجو کنید؛ اگر نتیجه‌ای نبود، از پشتیبانی بپرسید.</p><a href="{% url 'book_list' %}">جست‌وجوی کتاب ←</a></section><section><h3>بازگشت کتاب</h3><p>در صورت مغایرت یا نقص فیزیکی، حداکثر ۱۰ روز پس از دریافت درخواست ثبت کنید.</p><a href="{% url 'return_request' %}">ثبت درخواست مرجوعی ←</a></section></div><a href="{% url 'faq' %}">سوالات متداول ←</a></article>{% endblock %}
+{% extends 'store/base.html' %}
+{% block title %}تماس با ما | کباب و کتاب{% endblock %}
+{% block content %}
+<header class="pagehead"><h1>تماس با کباب و کتاب</h1><p>برای مشاوره خرید، استعلام موجودی و پیگیری سفارش با ما در ارتباط باشید.</p></header>
+<article class="reading">
+  <div class="infoitems">
+    <section>
+      <h2>تیکت پشتیبانی</h2>
+      <p>برای سؤال دربارهٔ سفارش، پرداخت، موجودی یا انتخاب کتاب، از حساب کاربری تیکت ثبت کنید.</p>
+      <a class="btn" href="{% url 'tickets' %}">ثبت و پیگیری تیکت</a>
+    </section>
+    <section>
+      <h2>تماس تلفنی و ایمیل</h2>
+      <p><a href="tel:02166410976" dir="ltr">۰۲۱-۶۶۴۱۰۹۷۶</a> · <a href="tel:09030925756" dir="ltr">۰۹۰۳-۰۹۲۵۷۵۶</a></p>
+      <p>پاسخ‌گویی تلفنی شنبه تا چهارشنبه، به‌جز تعطیلات، از ۱۰ تا ۱۵.</p>
+      <p><a href="mailto:info@kababoketab.ir" dir="ltr">info@kababoketab.ir</a></p>
+    </section>
+    <section>
+      <h2>پشتیبانی در پیام‌رسان‌ها</h2>
+      <ul>
+        <li><a href="https://ble.ir/kababoketab_team">پیام به پشتیبانی در بله</a></li>
+        <li><a href="https://t.me/kababoketab_team">پیام به پشتیبانی در تلگرام</a></li>
+        <li><a href="https://instagram.com/kababoketab.ir">اینستاگرام کباب و کتاب</a></li>
+      </ul>
+    </section>
+    <section>
+      <h2>کانال‌های کباب و کتاب</h2>
+      <ul>
+        <li><a href="https://ble.ir/kababoketab">کانال بله</a></li>
+        <li><a href="https://t.me/kababoketab_ir">کانال تلگرام</a></li>
+      </ul>
+    </section>
+    <section>
+      <h2>نشانی تحویل حضوری</h2>
+      <p>تهران، خیابان انقلاب، خیابان ۱۲ فروردین، خیابان روان‌مهر شرقی، بین ۱۲ فروردین و فخر رازی، بن‌بست اول، پلاک ۱. پیش از مراجعه تلفنی هماهنگ کنید.</p>
+    </section>
+  </div>
+</article>
+{% endblock %}

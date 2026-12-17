@@ -73,10 +73,6 @@
     <div><h2>پرفروش‌ترین کتاب‌ها</h2><span>دیدن محبوب‌های خواننده‌ها ←</span></div>
     <span class="promo-podium" aria-hidden="true"><i></i><i></i><i></i></span>
   </a>
-  <a class="home-promo promo-summaries" href="{% url 'article_list' %}">
-    <div><h2>خلاصهٔ کتاب‌ها</h2><span>خواندن خلاصه‌ها ←</span></div>
-    <span class="promo-open-book" aria-hidden="true"><i></i><i></i></span>
-  </a>
 </section>
 {% if bestsellers %}<section class="section book-shelf-section"><div class="sectionhead"><div><span class="shelf-kicker">محبوب بین خواننده‌ها</span><h2>پرفروش‌ترین کتاب‌ها</h2></div><a href="{% url 'book_list' %}?sort=popular">مشاهدهٔ همه ←</a></div><div class="book-shelf" data-shelf>{% for book in bestsellers %}{% include 'store/_book_card.html' with book=book %}{% endfor %}</div></section>{% endif %}
 
@@ -93,7 +89,6 @@
 
 {% for shelf in custom_shelves %}{% if shelf.items.all %}<section class="section book-shelf-section"><div class="sectionhead"><div>{% if shelf.kicker %}<span class="shelf-kicker">{{ shelf.kicker }}</span>{% endif %}<h2>{{ shelf.title }}</h2></div></div><div class="book-shelf" data-shelf>{% for item in shelf.items.all %}{% include 'store/_book_card.html' with book=item.book %}{% endfor %}</div></section>{% endif %}{% endfor %}
 
-{% if articles %}<section class="section"><div class="sectionhead"><div><span class="shelf-kicker">مجلهٔ کباب و کتاب</span><h2>تازه از دنیای کتاب</h2></div><a href="{% url 'article_list' %}">خواندن همهٔ مطالب ←</a></div><div class="articlegrid">{% for article in articles %}<a class="articlecard" href="{% url 'article_detail' article.slug %}"><span class="articleicon">{% include 'store/_icon.html' with icon='book' only %}</span><div><h3>{{ article.title }}</h3><p>{{ article.excerpt|truncatechars:100 }}</p><small>خلاصهٔ کتاب</small></div></a>{% endfor %}</div></section>{% endif %}
 
 
 {% if discounted_books %}

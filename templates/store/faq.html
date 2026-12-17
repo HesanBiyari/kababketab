@@ -1,1 +1,13 @@
-{% extends 'store/base.html' %}{% block title %}سوالات متداول | کباب و کتاب{% endblock %}{% block content %}<article class="reading"><span class="eyebrow">راهنمای خرید</span><h1>سوالات متداول</h1><div class="faq-list">{% for question, answer in questions %}<details><summary>{{ question }}</summary><p>{{ answer }}</p></details>{% endfor %}</div></article>{% endblock %}
+{% extends 'store/base.html' %}
+{% block title %}سؤالات متداول | کباب و کتاب{% endblock %}
+{% block content %}
+<header class="pagehead"><h1>سؤالات متداول</h1><p>پاسخ پرسش‌های خرید، پرداخت، ارسال و مرجوعی</p></header>
+<article class="reading">
+  <div class="faq-list">
+    {% for question, answer in questions %}
+    <details><summary>{{ question }}</summary><p>{{ answer }}</p></details>
+    {% endfor %}
+  </div>
+  <p><a href="{% url 'shipping_info' %}">شرایط ارسال</a> · <a href="{% url 'postal_tracking' %}">رهگیری مرسولات</a> · <a href="{% url 'bank_accounts' %}">شماره حساب‌ها</a> · <a href="{% url 'contactus' %}">تماس با ما</a></p>
+</article>
+{% endblock %}
