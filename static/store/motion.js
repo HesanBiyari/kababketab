@@ -208,12 +208,13 @@
   const flightKey = "kabab-cart-cover";
   document.addEventListener("submit", event => {
     if (!event.target.querySelector(".addbtn")) return;
-    const image = event.target.closest(".bookcard")?.querySelector(".cover img");
+    const image = event.target.closest(".bookcard")?.querySelector(".cover img")
+      || (event.target.closest(".product-actions") && document.querySelector("[data-product-cover] img"));
     if (!image || reduced.matches) return;
     const {left, top, width, height} = image.getBoundingClientRect();
     try {
       sessionStorage.setItem(flightKey, JSON.stringify({
-        src: image.currentSrc, left, top, width, height, path: location.pathname, at: Date.now(),
+        src: image.currentSrc || image.src, left, top, width, height, at: Date.now(),
       }));
     } catch {}
   });
@@ -223,7 +224,7 @@
     const badge = cartShortcut && !cartShortcut.hidden
       ? cartShortcut.querySelector(".cart-badge")
       : document.querySelector(".header-account .cart-badge");
-    if (cover?.src && cover.path === location.pathname && Date.now() - cover.at < 10000 &&
+    if (cover?.src && Date.now() - cover.at < 10000 &&
         badge && document.querySelector(".cart-added") && !reduced.matches) {
       const target = badge.getBoundingClientRect();
       const image = document.createElement("img");
