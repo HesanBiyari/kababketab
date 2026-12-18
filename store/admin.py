@@ -3,6 +3,8 @@ import io
 import logging
 
 from django.contrib import admin, messages
+from django.contrib.admin.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django import forms
 from datetime import timedelta
 from django.contrib.auth import get_user_model
@@ -28,6 +30,7 @@ from .postal_dispatch import render_dispatch_upload
 from .order_export import build_order_workbook
 from .shipping import DESCRIPTIONS
 from .sms import iranian_mobile, notify_order_status
+from .invoices import invoice_response
 
 
 @admin.register(SepPayment)
@@ -63,20 +66,68 @@ def customer_order_search_query(term):
         query |= Q(**{f"{field}__icontains": term})
     return query
 
+class BookStockFilter(admin.SimpleListFilter):
+    title = "وضعیت موجودی"
+    parameter_name = "availability"
+
+    def lookups(self, request, model_admin):
+        return (("available", "موجود در انبار"), ("unavailable", "ناموجود"))
+
+    def queryset(self, request, queryset):
+        if self.value() == "available":
+            return queryset.filter(stock__gt=0)
+        if self.value() == "unavailable":
+            return queryset.filter(stock=0)
+        return queryset
+
+
 @admin.register(Book)
 class BookAdmin(admin.ModelAdmin):
     change_list_template = "admin/store/book/change_list.html"
+    change_form_template = "admin/store/book/change_form.html"
     exclude = ("diamonds_reward",)
-    list_display = ("title", "author", "publisher", "price", "sale_price", "stock", "weight_grams", "is_featured")
-    list_filter = ()
-    def get_list_filter(self, request):
-        return ()
+    list_display = ("cover_preview", "title", "product_id", "stock_status", "price", "sale_price", "stock", "category_names", "is_featured")
+    list_display_links = ("cover_preview", "title")
+    list_filter = ("is_featured", "publisher", "categories", BookStockFilter)
     search_fields = ("title", "title_latin", "isbn", "code", "author__name", "translator", "publisher__name", "categories__name")
+    search_help_text = "عنوان، نویسنده، مترجم، ناشر، شابک یا کد کتاب"
     prepopulated_fields = {"slug": ("title",)}
-    filter_horizontal = ("categories",)
+    autocomplete_fields = ("author", "publisher", "categories")
     list_editable = ("price", "sale_price", "stock", "is_featured")
     list_per_page = 40
     inlines = []
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("categories")
+
+    def changelist_view(self, request, extra_context=None):
+        response = super().changelist_view(request, extra_context)
+        if hasattr(response, "context_data") and response.context_data and "cl" in response.context_data:
+            cl = response.context_data["cl"]
+            response.context_data["product_filters"] = [
+                {"title": spec.title, "choices": list(spec.choices(cl))} for spec in cl.filter_specs
+            ]
+        return response
+
+    @admin.display(description="جلد")
+    def cover_preview(self, obj):
+        if obj.cover_url:
+            return format_html('<img class="kb-product-cover" src="{}" alt="" loading="lazy">', obj.cover_url)
+        return format_html('<span class="kb-product-cover kb-cover-empty" aria-label="بدون جلد">{}</span>', "—")
+
+    @admin.display(description="شناسه", ordering="pk")
+    def product_id(self, obj):
+        return obj.pk
+
+    @admin.display(description="موجودی", ordering="stock")
+    def stock_status(self, obj):
+        return format_html('<span class="kb-stock-status {}">{}</span>',
+                           "available" if obj.stock else "unavailable",
+                           "موجود در انبار" if obj.stock else "ناموجود")
+
+    @admin.display(description="دسته‌ها")
+    def category_names(self, obj):
+        return "، ".join(category.name for category in obj.categories.all()) or "—"
 
 class BookShelfItemInline(admin.TabularInline):
     model = BookShelfItem
@@ -138,6 +189,7 @@ class PublisherAdmin(admin.ModelAdmin):
 
 @admin.register(Author)
 class AuthorAdmin(admin.ModelAdmin):
+    search_fields = ("name",)
     prepopulated_fields = {"slug": ("name",)}
 
 @admin.register(Article)
@@ -214,12 +266,12 @@ class OrderAdmin(admin.ModelAdmin):
     )
     list_per_page = 40
     date_hierarchy = "created_at"
-    readonly_fields = ("tracking_code", "created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount")
+    readonly_fields = ("tracking_code", "order_created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount")
     fieldsets = (
-        ("مشتری و دریافت", {"fields": ("user", "customer_name", "phone", "email", "province", "city", "address", "postal_code", "customer_note")}),
-        ("وضعیت سفارش", {"fields": ("tracking_code", "status", "shipping_method", "postal_tracking_code", "received_at")}),
-        ("مبالغ", {"fields": ("subtotal", "coupon_discount", "wallet_amount", "shipping_cost")}),
-        ("زمان", {"fields": ("created_at",)}),
+        ("اطلاعات سفارش", {"fields": ("tracking_code", "order_created_at", "status", "user")}),
+        ("مشخصات خریدار", {"fields": ("customer_name", "phone", "email")}),
+        ("ارسال و تحویل", {"fields": ("shipping_method", "province", "city", "address", "postal_code", "postal_tracking_code", "received_at")}),
+        ("یادداشت مشتری", {"fields": ("customer_note",)}),
     )
     inlines = []
 
@@ -227,6 +279,26 @@ class OrderAdmin(admin.ModelAdmin):
         return super().get_queryset(request).annotate(
             display_total=Greatest(Value(0), F("subtotal") - F("coupon_discount")) + F("shipping_cost") + F("postal_credit"),
         )
+
+    @admin.display(description="تاریخ ثبت")
+    def order_created_at(self, order):
+        return order.created_at
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        if "user" in form.base_fields:
+            form.base_fields["user"].label = "حساب مشتری"
+        return form
+
+    def render_change_form(self, request, context, *args, obj=None, **kwargs):
+        if obj:
+            context["order_history"] = LogEntry.objects.filter(
+                content_type=ContentType.objects.get_for_model(obj),
+                object_id=str(obj.pk),
+            ).select_related("user").order_by("-action_time", "-pk")[:5]
+            if obj.user_id:
+                context["customer_order_count"] = self.get_queryset(request).filter(user_id=obj.user_id).count()
+        return super().render_change_form(request, context, *args, obj=obj, **kwargs)
 
     def changelist_view(self, request, extra_context=None):
         response = super().changelist_view(request, extra_context)
@@ -285,7 +357,7 @@ class OrderAdmin(admin.ModelAdmin):
             ' · <a href="{}">جزئیات</a> · <a href="{}">چاپ فاکتور</a> · <a href="{}">برچسب پستی</a>',
             reverse("admin:store-order-preview", args=[order.pk]),
             reverse("admin:store_order_change", args=[order.pk]),
-            reverse("admin:store-order-print", args=[order.pk]),
+            reverse("admin:store-order-invoice", args=[order.pk]),
             reverse("admin:store-order-label", args=[order.pk]),
         )
 
@@ -362,19 +434,65 @@ class OrderAdmin(admin.ModelAdmin):
 
 class OrderItemInline(admin.TabularInline):
     model = OrderItem
+    verbose_name_plural = "اقلام سفارش"
     extra = 0
     can_delete = False
-    readonly_fields = ("book", "title_snapshot", "unit_price", "quantity")
+    fields = ("product", "unit_price", "quantity", "line_total")
+    readonly_fields = fields
+
+    @admin.display(description="محصول")
+    def product(self, item):
+        if not item or not item.book_id:
+            return item.title_snapshot if item and item.pk else "—"
+        return format_html(
+            '<span class="order-product">{}<span>{}<small>شناسه: {}</small></span></span>',
+            format_html('<img src="{}" alt="" width="34" height="48">', item.book.cover_url)
+            if item.book.cover_url else "",
+            item.title_snapshot, item.book.code or item.book_id,
+        )
+
+    @admin.display(description="مجموع")
+    def line_total(self, item):
+        if not item or not item.pk:
+            return "—"
+        return f"{formats.number_format(item.line_total, force_grouping=True)} تومان"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("book")
     max_num = 0
 
 OrderAdmin.inlines = [OrderItemInline]
 
 class SupportTicketAdmin(admin.ModelAdmin):
     change_form_template = "admin/store/supportticket/conversation.html"
-    list_display = ("subject", "user", "created_at", "conversation_status")
+    list_display = ("subject", "customer_identity", "created_at", "conversation_status")
+    list_select_related = ("user", "user__verifiedmobile")
     list_filter = ("closed", "created_at")
-    search_fields = ("subject", "message", "reply", "user__username", "user__email")
+    search_fields = (
+        "subject", "message", "reply", "user__username", "user__email",
+        "user__first_name", "user__last_name", "user__verifiedmobile__phone",
+    )
     fields = ("reply", "closed")
+
+    @admin.display(description="نام و شمارهٔ مشتری")
+    def customer_identity(self, conversation):
+        user = conversation.user
+        name = user.get_full_name()
+        phone = getattr(getattr(user, "verifiedmobile", None), "phone", "")
+        return " · ".join(filter(None, (name, phone))) or user.get_username()
+
+    def render_change_form(self, request, context, *args, obj=None, **kwargs):
+        if obj:
+            user = obj.user
+            context["customer_phone"] = getattr(getattr(user, "verifiedmobile", None), "phone", "")
+            context["customer_label"] = self.customer_identity(obj)
+            if request.user.has_perm("store.view_order") or request.user.has_perm("store.change_order"):
+                orders = list(user.orders.prefetch_related("items").order_by("-created_at", "-pk")[:5])
+                context["customer_orders"] = orders
+                context["can_view_customer_orders"] = True
+                if orders:
+                    context["customer_label"] = user.get_full_name() or orders[0].customer_name or context["customer_label"]
+        return super().render_change_form(request, context, *args, obj=obj, **kwargs)
 
     @admin.display(description="وضعیت گفت‌وگو")
     def conversation_status(self, conversation):
@@ -408,6 +526,43 @@ class StoreSettingAdmin(admin.ModelAdmin):
     )
     def has_add_permission(self, request): return False
     def has_delete_permission(self, request, obj=None): return False
+
+
+class MaintenanceSettingsForm(forms.ModelForm):
+    class Meta:
+        model = StoreSetting
+        fields = ("maintenance_enabled", "maintenance_roles", "maintenance_bypass_key",
+                  "maintenance_admin_notice", "maintenance_page", "maintenance_logo", "maintenance_message")
+        widgets = {
+            "maintenance_roles": forms.CheckboxSelectMultiple,
+            "maintenance_bypass_key": forms.PasswordInput(render_value=True),
+            "maintenance_message": forms.Textarea(attrs={"rows": 4}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["maintenance_page"].queryset = StorePage.objects.filter(is_published=True)
+
+    def clean_maintenance_bypass_key(self):
+        key = self.cleaned_data["maintenance_bypass_key"]
+        import re
+        if key and not re.fullmatch(r"[A-Za-z0-9_-]{6,128}", key):
+            raise forms.ValidationError("کلید باید ۶ تا ۱۲۸ حرف لاتین، عدد، خط تیره یا زیرخط باشد.")
+        return key
+
+    def clean_maintenance_logo(self):
+        from urllib.parse import urlsplit
+        logo = self.cleaned_data["maintenance_logo"].strip()
+        try:
+            parts = urlsplit(logo)
+        except ValueError:
+            raise forms.ValidationError("نشانی لوگو معتبر نیست.")
+        if "\\" in logo or any(ord(char) < 32 for char in logo):
+            raise forms.ValidationError("نشانی لوگو معتبر نیست.")
+        if logo and not ((logo.startswith("/") and not logo.startswith("//") and not parts.netloc)
+                         or (parts.scheme == "https" and parts.netloc)):
+            raise forms.ValidationError("مسیر داخلی یا نشانی HTTPS وارد کنید.")
+        return logo
 
 admin.site.register(SupportTicket, SupportTicketAdmin)
 admin.site.register(ReturnRequest, ReturnRequestAdmin)
@@ -533,13 +688,21 @@ class KababBookAdminSite(admin.AdminSite):
     index_title = "داشبورد فروشگاه"
 
     sections = (
-        ("orders", "سفارش‌ها و مرجوعی‌ها", {"Order", "ReturnRequest"}),
-        ("catalog", "کتاب‌ها و صفحهٔ اصلی", {"Book", "BookShelf", "Category", "Publisher", "Author", "StorePage"}),
+        ("orders", "سفارشات و محصولات", {"Order", "ReturnRequest", "Book"}),
+        ("catalog", "کتاب‌ها و صفحهٔ اصلی", {"BookShelf", "Category", "Publisher", "Author", "StorePage"}),
         ("customers", "مشتریان", {"WalletAccount", "WalletTransaction"}),
         ("content", "محتوا و پشتیبانی", {"Article", "PodcastEpisode", "SummaryTopic", "SupportTicket", "Review", "PostalDispatchPage"}),
         ("inventory", "انبار و تأمین‌کننده‌ها", {"SupplierSource", "SupplierOffer"}),
         ("settings", "تنظیمات فروشگاه", {"StoreSetting", "ShippingRate", "StoreNavLink"}),
     )
+
+    def each_context(self, request):
+        context = super().each_context(request)
+        config = getattr(request, "maintenance_settings", None)
+        if config is None:
+            config = StoreSetting.objects.filter(pk=1).first()
+        context["maintenance_notice"] = bool(config and config.maintenance_enabled and config.maintenance_admin_notice)
+        return context
 
     def get_app_list(self, request, app_label=None):
         apps = super().get_app_list(request, app_label)
@@ -554,6 +717,18 @@ class KababBookAdminSite(admin.AdminSite):
         used = set()
         for slug, title, model_names in self.sections:
             models = [model for model in store_models if model["object_name"] in model_names]
+            if slug == "orders":
+                order = {"Order": 0, "ReturnRequest": 1, "Book": 2}
+                models.sort(key=lambda model: order.get(model["object_name"], 99))
+                for model in models:
+                    if model["object_name"] == "Book":
+                        model["name"] = "محصولات"
+                if app_label in (None, "store") and request.user.has_perm("store.change_book"):
+                    models.append({"object_name": "BookImport", "name": "بارگذاری کتاب‌ها با CSV",
+                                   "admin_url": reverse("admin:store-book-csv-import")})
+            if slug == "settings" and app_label in (None, "store") and request.user.has_perm("store.change_storesetting"):
+                models.append({"object_name": "MaintenanceSettings", "name": "حالت تعمیر و نگهداری",
+                               "admin_url": reverse("admin:store-maintenance")})
             used.update(model_names)
             if slug == "orders":
                 models.sort(key=lambda model: model["object_name"] != "Order")
@@ -603,6 +778,7 @@ class KababBookAdminSite(admin.AdminSite):
     def get_urls(self):
         custom_urls = [
             path("store/", self.admin_view(self.index), name="store-dashboard"),
+            path("store/maintenance/", self.admin_view(self.maintenance_view), name="store-maintenance"),
             path("store/section/<slug:section>/", self.admin_view(self.section_view), name="store-section"),
             path("store/customers/", self.admin_view(self.customer_list_view), name="store-customers"),
             path("store/customers/suggest/", self.admin_view(self.customer_suggestions_view), name="store-customer-suggest"),
@@ -611,6 +787,8 @@ class KababBookAdminSite(admin.AdminSite):
             path("store/orders/export/", self.admin_view(never_cache(self.export_orders_view)), name="store-order-export"),
             path("store/order/<int:order_id>/preview/", self.admin_view(never_cache(require_http_methods(["GET", "HEAD", "POST"])(self.preview_order_view))), name="store-order-preview"),
             path("store/order/<int:order_id>/label/", self.admin_view(never_cache(self.postal_label_view)), name="store-order-label"),
+
+            path("store/order/<int:order_id>/invoice/", self.admin_view(self.order_invoice_view), name="store-order-invoice"),
             path("store/order/<int:order_id>/print/", self.admin_view(self.print_order_view), name="store-order-print"),
             path("store/customers/detail/", self.admin_view(self.customer_detail_view), name="store-customer-detail"),
             path("store/suppliers/sync/", self.admin_view(self.supplier_sync_view), name="store-supplier-sync"),
@@ -619,6 +797,19 @@ class KababBookAdminSite(admin.AdminSite):
             path("store/books/import-csv/template/", self.admin_view(self.book_csv_template_view), name="store-book-csv-template"),
         ]
         return custom_urls + super().get_urls()
+
+    def maintenance_view(self, request):
+        if not request.user.has_perm("store.change_storesetting"):
+            return self._permission_denied(request)
+        config = StoreSetting.load()
+        form = MaintenanceSettingsForm(request.POST if request.method == "POST" else None, instance=config)
+        if request.method == "POST" and form.is_valid():
+            form.save()
+            messages.success(request, "تنظیمات حالت تعمیر و نگهداری ذخیره شد.")
+            return redirect("admin:store-maintenance")
+        return TemplateResponse(request, "admin/store/maintenance.html", {
+            **self.each_context(request), "title": "حالت تعمیر و نگهداری", "form": form,
+        })
 
     def catalog_bot_view(self, request):
         from .catalog_bot import CatalogBotForm
@@ -936,6 +1127,14 @@ class KababBookAdminSite(admin.AdminSite):
         if not order_admin.has_view_or_change_permission(request, order):
             raise PermissionDenied
         return render_postal_labels(request, queryset)
+
+    def order_invoice_view(self, request, order_id):
+        if not request.user.has_perm("store.view_order"):
+            raise PermissionDenied
+        return invoice_response(
+            request, Order.objects.all(), order_id,
+            reverse("admin:store_order_change", args=[order_id]),
+        )
 
     def print_order_view(self, request, order_id):
         if not request.user.has_perm("store.view_order"):

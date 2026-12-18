@@ -1,0 +1,26 @@
+<a class="cart-scroll-shortcut" href="{% url 'cart' %}" hidden aria-label="سبد خرید، {{ cart_count }} کالا">
+  <span class="cart-art" aria-hidden="true">
+    <svg viewBox="0 0 84 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <g class="cart-art-book cart-art-book-one">
+        <rect x="26" y="12" width="13" height="31" rx="2" fill="#ed5660" stroke="#942d43" stroke-width="1.5"/>
+        <path d="M29 17h7m-7 4h7m-7 16h7" stroke="#ffd3c4" stroke-width="1.7" stroke-linecap="round"/>
+      </g>
+      <g class="cart-art-book cart-art-book-two">
+        <rect x="41" y="8" width="13" height="35" rx="2" fill="#ffc957" stroke="#b87b27" stroke-width="1.5"/>
+        <path d="M44 13h7m-7 4h7m-7 20h7" stroke="#fff1ba" stroke-width="1.7" stroke-linecap="round"/>
+      </g>
+      <g class="cart-art-book cart-art-book-three">
+        <rect x="56" y="15" width="11" height="28" rx="2" fill="#55cbbd" stroke="#207e82" stroke-width="1.5"/>
+        <path d="M59 20h5m-5 4h5m-5 13h5" stroke="#d4fff0" stroke-width="1.5" stroke-linecap="round"/>
+      </g>
+      <path d="M8 26h8l8 29h43" stroke="#d5fff2" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M20 33h51l-5 17H25z" fill="#42b6a8" stroke="#d5fff2" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="m31 35 3 12m9-12v12m12-12-2 12m-30-6h45" stroke="#a8f3df" stroke-width="2" stroke-linecap="round"/>
+      <g class="cart-art-wheel"><circle cx="30" cy="61" r="5" fill="#173f53" stroke="#d5fff2" stroke-width="2"/><path d="M28 61h4m-2-2v4" stroke="#8ce5d2" stroke-width="1.2"/></g>
+      <g class="cart-art-wheel"><circle cx="61" cy="61" r="5" fill="#173f53" stroke="#d5fff2" stroke-width="2"/><path d="M59 61h4m-2-2v4" stroke="#8ce5d2" stroke-width="1.2"/></g>
+    </svg>
+    <i class="cart-art-spark cart-art-spark-one"></i><i class="cart-art-spark cart-art-spark-two"></i>
+  </span>
+  <span class="cart-shortcut-copy"><strong>سبد خرید</strong><small>مشاهده سبد</small></span>
+  <span class="cart-badge">{{ cart_count }}</span>
+</a>

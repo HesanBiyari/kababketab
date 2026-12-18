@@ -1,1 +1,32 @@
-{% extends 'store/base.html' %}{% block title %}تماس با ما | کباب و کتاب{% endblock %}{% block content %}<article class="reading"><span class="eyebrow">پشتیبانی فروشگاه</span><h1>تماس با کباب و کتاب</h1><p>برای استعلام موجودی و قیمت کتاب، پیگیری سفارش یا اعلام مغایرت، از راه‌های زیر اقدام کنید.</p><div class="infoitems"><section><h3>گفت‌وگو با پشتیبانی</h3><p>کاربران دارای حساب می‌توانند پیام خود را ثبت و پاسخ را در حسابشان پیگیری کنند.</p>{% if user.is_authenticated %}<a href="{% url 'tickets' %}" data-open-support>گفت‌وگو با پشتیبانی ←</a>{% else %}<a href="{% url 'login' %}?next={% url 'tickets' %}">ورود برای گفت‌وگو ←</a>{% endif %}</section><section><h3>پیگیری سفارش</h3><p>کد سفارش و شمارهٔ موبایل ثبت‌شده را وارد کنید.</p><a href="{% url 'order_lookup' %}">پیگیری وضعیت سفارش ←</a></section><section><h3>تلفن و ایمیل</h3><p>۰۲۱۶۶۴۱۰۹۷۶ · ۰۹۰۳۰۹۲۵۷۵۶</p><a href="mailto:seyedehsanmirmahdi@gmail.com">seyedehsanmirmahdi@gmail.com</a><p>پاسخ‌گویی تلفنی: شنبه تا چهارشنبه، ۱۰ تا ۱۵</p></section><section><h3>استعلام موجودی کتاب</h3><p>نام یا شابک کتاب را جست‌وجو کنید؛ اگر نتیجه‌ای نبود، از پشتیبانی بپرسید.</p><a href="{% url 'book_list' %}">جست‌وجوی کتاب ←</a></section><section><h3>بازگشت کتاب</h3><p>در صورت مغایرت یا نقص فیزیکی، حداکثر ۱۰ روز پس از دریافت درخواست ثبت کنید.</p><a href="{% url 'return_request' %}">ثبت درخواست مرجوعی ←</a></section></div><a href="{% url 'faq' %}">سوالات متداول ←</a></article>{% endblock %}
+{% extends 'store/base.html' %}
+{% block title %}تماس با ما | کباب و کتاب{% endblock %}
+{% block content %}
+<header class="pagehead"><h1>تماس با کباب و کتاب</h1><p>خوشحال می‌شویم صدایتان را بشنویم</p></header>
+<article class="reading">
+  <p>برای پیدا کردن کتاب مناسب، پیگیری سفارش و در میان گذاشتن پیشنهاد یا انتقاد با ما در ارتباط باشید. برای سفارش، پرداخت، استعلام موجودی و مشاورهٔ خرید، از گفت‌وگو با پشتیبانی پیام بفرستید.</p>
+  <div class="infoitems">
+    <section>
+      <h2>تماس تلفنی</h2>
+      <p><a href="tel:+982166410976" dir="ltr">۰۲۱-۶۶۴۱۰۹۷۶</a> · <a href="tel:+989030925756" dir="ltr">۰۹۰۳-۰۹۲۵۷۵۶</a></p>
+      <p>پاسخ‌گویی شنبه تا چهارشنبه، به‌جز تعطیلات، ساعت ۱۰ تا ۱۵. خارج از این بازه پیام بگذارید.</p>
+    </section>
+    <section>
+      <h2>گفت‌وگو با پشتیبانی</h2>
+      <ul>
+        <li>مشاوره و پیشنهاد کتاب</li><li>استعلام موجودی، قیمت و نوبت چاپ</li>
+        <li>پیگیری سفارش، کد رهگیری، تغییر سفارش یا مشکل پرداخت</li><li>گزارش مشکل سایت، پیشنهاد و انتقاد</li>
+      </ul>
+      <p>وارد حساب کاربری شوید و جزئیات موضوع را در گفت‌وگو بنویسید.</p>
+      <a class="btn" href="{% url 'home' %}?chat=1" data-open-support>شروع گفت‌وگو با پشتیبانی</a>
+    </section>
+    <section><h2>پشتیبانی در بله</h2><p>برای سؤال کوتاه یا هماهنگی پیام بفرستید. پیام‌ها شبانه‌روزی، حتی روزهای تعطیل، دریافت می‌شوند و در اولین فرصت پاسخ می‌دهیم.</p><a href="https://ble.ir/kababoketab_team">پیام به پشتیبانی در بله</a></section>
+    <section><h2>پشتیبانی در تلگرام</h2><p>به حساب پشتیبانی پیام بدهید یا با شمارهٔ همراه تماس بگیرید. پیام‌ها در تعطیلات هم دریافت می‌شوند.</p><a href="https://t.me/kababoketab_team">پیام به پشتیبانی تلگرام</a></section>
+    <section><h2>اینستاگرام کباب و کتاب</h2><p>معرفی‌ها، پیشنهادهای خواندنی و خبرهای کتاب را دنبال کنید یا پیام مستقیم بفرستید.</p><a href="https://instagram.com/kababoketab.ir" dir="ltr">@kababoketab.ir</a></section>
+    <section><h2>ایمیل کباب و کتاب</h2><p>درخواست همکاری، پیام رسمی، پیشنهاد و انتقاد را ایمیل کنید. پیام‌ها در اولین فرصت بررسی می‌شوند.</p><a href="mailto:info@kababoketab.ir" dir="ltr">info@kababoketab.ir</a></section>
+    <section><h2>کانال بله</h2><p>معرفی نویسنده‌ها، برش کتاب، تحلیل کوتاه، نظرسنجی و تجربهٔ خوانندگان.</p><a href="https://ble.ir/kababoketab">کانال بله کباب و کتاب</a></section>
+    <section><h2>کانال تلگرام</h2><p>پیشنهادهای ویژه، معرفی و تحلیل کتاب، نقل‌قول‌ها و نظرسنجی‌ها.</p><a href="https://t.me/kababoketab_ir">کانال تلگرام کباب و کتاب</a></section>
+    <section><h2>ویدئوهای کباب و کتاب</h2><p><a href="https://www.youtube.com/@kababoketab">یوتیوب</a> · <a href="https://www.aparat.com/kababoketab">آپارات</a></p></section>
+    <section><h2>نشانی تحویل حضوری</h2><p>تهران، خیابان انقلاب، خیابان ۱۲ فروردین، خیابان روان‌مهر شرقی، بین ۱۲ فروردین و فخر رازی، بن‌بست اول، پلاک ۱. تحویل شنبه تا چهارشنبه، ساعت ۱۰ تا ۱۵ و با هماهنگی قبلی است.</p></section>
+  </div>
+</article>
+{% endblock %}

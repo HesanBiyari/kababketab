@@ -1,9 +1,15 @@
 {% load static %}
-<a class="support-float support-dock" href="{% url 'tickets' %}" data-open-support aria-haspopup="dialog">
+<a class="support-float support-dock" href="{% url 'home' %}?chat=1" data-open-support aria-haspopup="dialog">
   <span class="support-robot" aria-hidden="true"><i></i><span class="robot-hand"></span></span>
   <span>پشتیبانی</span>
 </a>
-<dialog class="support-chat" id="support-chat" aria-labelledby="support-chat-title" data-endpoint="{% url 'tickets' %}">
+<aside class="support-notice" data-support-notice hidden aria-label="راهنمای پشتیبانی">
+  <button type="button" data-dismiss-support-notice aria-label="بستن پیام">×</button>
+  <p data-support-notice-message role="status"></p>
+  <template data-support-notice-step>{% include 'store/_stock_notice_text.html' %}</template>
+  <template data-support-notice-step>سؤالی دارید یا در خرید به مشکلی خوردید؟ روی «پشتیبانی» بزنید و برایمان پیام بفرستید. همکاران ما در اولین فرصت همین‌جا پاسخ می‌دهند.</template>
+</aside>
+<dialog class="support-chat" id="support-chat" aria-labelledby="support-chat-title" data-endpoint="{% url 'support_messages' %}">
   <header class="support-chat-header">
     <span class="support-robot" aria-hidden="true"><i></i><span class="robot-hand"></span></span>
     <div class="support-chat-heading"><h2 id="support-chat-title">گفت‌وگو با پشتیبانی</h2><small>راهنمای خودکار و پاسخ همکاران فروشگاه</small></div>
@@ -22,7 +28,7 @@
     <p class="chat-bubble" data-chat-bot role="status" hidden></p>
     {% if user.is_authenticated %}
       <div data-chat-history aria-label="پیام‌ها و پاسخ‌های پشتیبانی"></div>
-      <form class="support-chat-compose" method="post" action="{% url 'tickets' %}" hidden>
+      <form class="support-chat-compose" method="post" action="{% url 'support_messages' %}" hidden>
         {% csrf_token %}
         <input type="hidden" name="subject">
         <label for="support-chat-message">پیام شما</label>
@@ -30,7 +36,7 @@
         <button class="btn" type="submit">ارسال پیام</button>
       </form>
     {% else %}
-      {% url 'tickets' as support_url %}
+      {% url 'home' as support_url %}
       <p data-chat-guest hidden><a class="btn" href="{% url 'login' %}?next={{ support_url|add:'?chat=1'|urlencode }}">ورود برای ارسال پیام</a></p>
     {% endif %}
     <p class="support-chat-status" data-chat-status role="status"></p>

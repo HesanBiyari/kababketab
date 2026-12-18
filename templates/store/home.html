@@ -73,9 +73,24 @@
     <div><h2>پرفروش‌ترین کتاب‌ها</h2><span>دیدن محبوب‌های خواننده‌ها ←</span></div>
     <span class="promo-podium" aria-hidden="true"><i></i><i></i><i></i></span>
   </a>
-  <a class="home-promo promo-summaries" href="{% url 'article_list' %}">
-    <div><h2>خلاصهٔ کتاب‌ها</h2><span>خواندن خلاصه‌ها ←</span></div>
-    <span class="promo-open-book" aria-hidden="true"><i></i><i></i></span>
+  <a class="home-promo promo-support" href="{% url 'home' %}?chat=1" data-open-support aria-haspopup="dialog">
+    <div><h2>پشتیبانی کباب و کتاب</h2><span>شروع گفت‌وگو ←</span></div>
+    <span class="promo-chat-art" aria-hidden="true">
+      <svg viewBox="0 0 110 90" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="promo-chat-back">
+          <path d="M56 11h30a14 14 0 0 1 14 14v12a14 14 0 0 1-14 14h-5l-12 9V49H56a14 14 0 0 1-14-14V25a14 14 0 0 1 14-14Z" fill="#6db9d2" stroke="#bce9f5" stroke-width="2"/>
+        </g>
+        <g class="promo-chat-front">
+          <path d="M21 27h39a15 15 0 0 1 15 15v16a15 15 0 0 1-15 15H36L21 83V71A15 15 0 0 1 7 56V42a15 15 0 0 1 14-15Z" fill="#b9f1e0" stroke="#e1fff4" stroke-width="2.5"/>
+          <g fill="#217d82">
+            <circle class="promo-chat-dot" cx="25" cy="50" r="3.5"/>
+            <circle class="promo-chat-dot" cx="40" cy="50" r="3.5"/>
+            <circle class="promo-chat-dot" cx="55" cy="50" r="3.5"/>
+          </g>
+        </g>
+        <path class="promo-chat-spark" d="m93 61 2.5 6.5 6.5 2.5-6.5 2.5-2.5 6.5-2.5-6.5-6.5-2.5 6.5-2.5z" fill="#ffe1a0"/>
+      </svg>
+    </span>
   </a>
 </section>
 {% if bestsellers %}<section class="section book-shelf-section"><div class="sectionhead"><div><span class="shelf-kicker">محبوب بین خواننده‌ها</span><h2>پرفروش‌ترین کتاب‌ها</h2></div><a href="{% url 'book_list' %}?sort=popular">مشاهدهٔ همه ←</a></div><div class="book-shelf" data-shelf>{% for book in bestsellers %}{% include 'store/_book_card.html' with book=book %}{% endfor %}</div></section>{% endif %}
@@ -93,7 +108,6 @@
 
 {% for shelf in custom_shelves %}{% if shelf.items.all %}<section class="section book-shelf-section"><div class="sectionhead"><div>{% if shelf.kicker %}<span class="shelf-kicker">{{ shelf.kicker }}</span>{% endif %}<h2>{{ shelf.title }}</h2></div></div><div class="book-shelf" data-shelf>{% for item in shelf.items.all %}{% include 'store/_book_card.html' with book=item.book %}{% endfor %}</div></section>{% endif %}{% endfor %}
 
-{% if articles %}<section class="section"><div class="sectionhead"><div><span class="shelf-kicker">مجلهٔ کباب و کتاب</span><h2>تازه از دنیای کتاب</h2></div><a href="{% url 'article_list' %}">خواندن همهٔ مطالب ←</a></div><div class="articlegrid">{% for article in articles %}<a class="articlecard" href="{% url 'article_detail' article.slug %}"><span class="articleicon">{% include 'store/_icon.html' with icon='book' only %}</span><div><h3>{{ article.title }}</h3><p>{{ article.excerpt|truncatechars:100 }}</p><small>خلاصهٔ کتاب</small></div></a>{% endfor %}</div></section>{% endif %}
 
 
 {% if discounted_books %}

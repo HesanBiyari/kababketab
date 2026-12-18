@@ -6,6 +6,37 @@ if (supportChat && typeof supportChat.showModal === "function") {
   const bot = supportChat.querySelector("[data-chat-bot]");
   const status = supportChat.querySelector("[data-chat-status]");
   const guest = supportChat.querySelector("[data-chat-guest]");
+  const notice = document.querySelector("[data-support-notice]");
+  let dismissNotice;
+  if (notice) {
+    const steps = [...notice.querySelectorAll("[data-support-notice-step]")];
+    const message = notice.querySelector("[data-support-notice-message]");
+    const sessionKey = "support-notice-next";
+    let nextStep = Number(sessionStorage.getItem(sessionKey)) || 0;
+    let noticeTimer;
+
+    dismissNotice = () => {
+      clearTimeout(noticeTimer);
+      notice.hidden = true;
+    };
+    const showNotice = () => {
+      if (supportChat.open || !steps[nextStep]) return;
+      notice.hidden = false;
+      message.textContent = steps[nextStep].content.textContent.trim();
+      nextStep += 1;
+      sessionStorage.setItem(sessionKey, String(nextStep));
+      noticeTimer = setTimeout(advanceNotice, 10000);
+    };
+    const advanceNotice = () => {
+      dismissNotice();
+      if (steps[nextStep]) noticeTimer = setTimeout(showNotice, 2200);
+    };
+    notice.querySelector("[data-dismiss-support-notice]").addEventListener("click", advanceNotice);
+    supportChat.addEventListener("close", () => {
+      if (steps[nextStep]) noticeTimer = setTimeout(showNotice, 2200);
+    });
+    if (steps[nextStep]) noticeTimer = setTimeout(showNotice, 3500);
+  }
   let opener;
   let refreshTimer;
   let readingHistory = false;
@@ -50,6 +81,7 @@ if (supportChat && typeof supportChat.showModal === "function") {
     if (supportChat.open) return;
     opener = trigger;
     supportChat.showModal();
+    dismissNotice?.();
     panel.scrollTop = 0;
     refreshHistory();
     if (history) refreshTimer = setInterval(refreshHistory, 20000);

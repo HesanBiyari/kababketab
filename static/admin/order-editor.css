@@ -1,0 +1,116 @@
+.order-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(220px, 23%, 280px);
+  align-items: start;
+  gap: 16px;
+  margin-block: 14px;
+}
+.order-editor-main, .order-editor-aside { display: grid; gap: 14px; min-width: 0; }
+.order-editor .order-panel {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #d5e5dd;
+  border-radius: 9px;
+  box-shadow: 0 3px 12px #155e5810;
+}
+.order-panel-header { padding: 14px 16px 10px; }
+.order-panel-header h2 { margin: 0; font-size: 17px; }
+.order-panel-header p { margin: 4px 0 0; color: #53665e; }
+.order-editor-details {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0 6px 12px;
+}
+#content .order-editor fieldset.module {
+  min-width: 0;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible;
+}
+#content .order-editor-details fieldset + fieldset { border-inline-start: 1px solid #edf2ef !important; }
+#content .order-editor .fieldset-heading:is(h3) {
+  display: block;
+  margin: 0;
+  padding: 8px 10px 4px;
+  color: #155e58 !important;
+  background: transparent !important;
+  font-size: 14px;
+}
+#content .order-editor fieldset .form-row { padding: 5px 10px !important; border: 0 !important; }
+.order-editor fieldset .form-row > .flex-container { display: grid; gap: 3px; min-width: 0; }
+.order-editor fieldset .form-row label { width: auto; padding: 0; }
+.order-editor fieldset .form-row :is(input:not([type=hidden]), textarea, select, .readonly) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.order-editor fieldset .form-row .readonly { overflow-wrap: anywhere; }
+.order-editor fieldset .form-row textarea { height: 74px; resize: vertical; }
+.order-editor .related-widget-wrapper { display: flex; flex-wrap: wrap; gap: 5px; }
+.order-editor .related-widget-wrapper select { flex-basis: 100%; }
+.order-editor .form-row .datetime { margin: 0; }
+.order-editor .form-row .datetime input { width: auto !important; }
+#content .order-editor-aside .order-panel > h2,
+#content .order-editor-aside .order-notes-panel .fieldset-heading {
+  padding: 9px 12px !important;
+  margin: 0;
+  border: 0 !important;
+  border-bottom: 1px solid #e6efea !important;
+  border-radius: 8px 8px 0 0;
+  background: #f3f8f5 !important;
+  color: #155e58 !important;
+  font-size: 14px !important;
+  font-weight: 700;
+}
+.order-aside-body { padding: 10px 12px; }
+.order-aside-body p { margin: 0; }
+.order-action-panel .submit-row { margin: 0 !important; }
+#content .order-action-panel .submit-row input { min-height: 34px; padding: 5px 9px !important; }
+.order-history-entry { color: #243d35; padding: 7px 8px; margin-block-end: 8px; background: #f6f9f7; border-radius: 5px; }
+.order-history-entry small { display: block; color: #53665e; overflow-wrap: anywhere; }
+.order-notes-panel .form-row { margin-block: 5px !important; }
+.order-documents { display: grid; gap: 7px; }
+.order-documents a {
+  border: 1px solid #b5d3c8;
+  border-radius: 5px;
+  padding: 6px 8px;
+  text-align: center;
+}
+.order-documents a:hover { background: #edf7f2; }
+#content .order-editor .inline-group {
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 8px 8px 0 0 !important;
+  box-shadow: none !important;
+  overflow: auto;
+}
+.order-items-panel .inline-group td.original p { display: none; }
+.order-items-panel .inline-group table { width: 100%; }
+.order-items-panel .order-product { display: flex; align-items: center; gap: 8px; }
+.order-product img { object-fit: contain; }
+.order-product small { display: block; }
+.order-totals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  max-width: 340px;
+  margin: 12px 12px 16px;
+  margin-inline-start: auto;
+}
+.order-totals dd { margin: 0; text-align: end; }
+.order-totals .order-grand-total { border-block-start: 1px solid #d5e5dd; padding-block-start: 6px; font-weight: 700; }
+@media (max-width: 1100px) {
+  .order-editor-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #content .order-editor-details fieldset:last-child { grid-column: 1 / -1; border-inline-start: 0 !important; }
+}
+@media (max-width: 780px) {
+  .order-editor { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .order-editor-details { grid-template-columns: minmax(0, 1fr); }
+  #content .order-editor-details fieldset + fieldset { border-inline-start: 0 !important; }
+}

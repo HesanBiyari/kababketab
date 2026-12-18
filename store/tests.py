@@ -17,6 +17,107 @@ from .models import (
 User = get_user_model()
 
 
+class MaintenanceModeTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from django.contrib.auth.models import Group
+        cls.config = StoreSetting.load()
+        cls.config.maintenance_enabled = True
+        cls.config.maintenance_bypass_key = "private-key-123"
+        cls.config.save()
+        cls.staff = User.objects.create_user(username="maintenance-staff", is_staff=True)
+        cls.customer = User.objects.create_user(username="maintenance-customer")
+        cls.role = Group.objects.create(name="Editor")
+
+    def test_public_is_blocked_but_admin_has_access(self):
+        response = self.client.get(reverse("faq"))
+        self.assertEqual(response.status_code, 503)
+        self.assertContains(response, "به زودی برمی‌گردیم", status_code=503)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(reverse("faq")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("admin:index")).status_code, 200)
+
+    def test_roles_and_key_bypass(self):
+        self.config.maintenance_roles.add(self.role)
+        self.customer.groups.add(self.role)
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(reverse("faq")).status_code, 200)
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("faq") + "?wrong").status_code, 503)
+        response = self.client.get(reverse("faq") + "?private-key-123")
+        self.assertRedirects(response, reverse("faq"), fetch_redirect_response=False)
+        self.assertEqual(self.client.get(reverse("faq")).status_code, 200)
+        self.config.maintenance_bypass_key = "rotated-key-456"
+        self.config.save()
+        self.assertEqual(self.client.get(reverse("faq")).status_code, 503)
+
+    def test_admin_can_disable_maintenance(self):
+        admin = User.objects.create_superuser(username="maintenance-admin", password="test-password")
+        self.client.force_login(admin)
+        url = reverse("admin:store-maintenance")
+        self.assertContains(self.client.get(url), "تنظیمات حالت تعمیر")
+        response = self.client.post(url, {
+            "maintenance_message": "متن آزمایشی", "maintenance_admin_notice": "on",
+        })
+        self.assertRedirects(response, url, fetch_redirect_response=False)
+        self.config.refresh_from_db()
+        self.assertFalse(self.config.maintenance_enabled)
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("faq")).status_code, 200)
+
+
+class ProductAdminTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(username="product-admin", password="test-password")
+        cls.available = Book.objects.create(title="کتاب موجود", slug="available", price=100, stock=2)
+        Book.objects.create(title="کتاب ناموجود", slug="unavailable", price=200, stock=0)
+
+    def test_products_are_grouped_with_orders_and_filterable(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("admin:store_book_changelist"), {"availability": "available"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.available.title)
+        self.assertNotContains(response, "کتاب ناموجود")
+        self.assertContains(response, "kb-product-filters")
+        sections = response.context["available_apps"]
+        orders = next(section for section in sections if section["name"] == "سفارشات و محصولات")
+        self.assertIn("Book", [model["object_name"] for model in orders["models"]])
+
+    def test_product_editor_uses_autocomplete_and_product_sections(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("admin:store_book_change", args=[self.available.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "اطلاعات محصول")
+        self.assertContains(response, "kb-product-editor")
+        self.assertContains(response, "admin-autocomplete")
+        self.assertContains(response, 'name="description"')
+        self.assertContains(response, 'name="stock"')
+        self.assertContains(response, 'name="categories"')
+
+    def test_product_editor_add_page(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("admin:store_book_add"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "افزودن محصول")
+
+    def test_product_editor_saves_changes(self):
+        self.client.force_login(self.admin)
+        url = reverse("admin:store_book_change", args=[self.available.pk])
+        page = self.client.get(url)
+        data = {"title": "عنوان تازه", "slug": self.available.slug, "price": "120",
+                "stock": "3", "weight_grams": "0", "_continue": "1"}
+        for inline in page.context["inline_admin_formsets"]:
+            prefix = inline.formset.prefix
+            data.update({f"{prefix}-TOTAL_FORMS": "0", f"{prefix}-INITIAL_FORMS": "0",
+                         f"{prefix}-MIN_NUM_FORMS": "0", f"{prefix}-MAX_NUM_FORMS": "0"})
+        response = self.client.post(url, data)
+        self.assertEqual(response.status_code, 302)
+        self.available.refresh_from_db()
+        self.assertEqual((self.available.title, self.available.price, self.available.stock), ("عنوان تازه", 120, 3))
+
+
 class LoginSessionTests(TestCase):
     def test_session_expires_one_day_after_login_even_after_a_write(self):
         User.objects.create_user(username="session-user", password="test-session-password")
@@ -280,7 +381,7 @@ class SupportChatTests(TestCase):
         another = User.objects.create_user(username="another-chat-user")
         SupportTicket.objects.create(user=another, subject="Other", message="Private")
         self.client.force_login(user)
-        url = reverse("tickets")
+        url = reverse("support_messages")
         result = self.client.post(url, {"subject": "استعلام کتاب", "message": "نام کتاب"}, HTTP_ACCEPT="application/json")
         self.assertEqual(result.status_code, 201)
         SupportTicket.objects.filter(pk=result.json()["id"], user=user).update(reply="پاسخ فروشگاه")
@@ -294,15 +395,23 @@ class SupportChatTests(TestCase):
         customer = User.objects.create_user(username="conversation-customer")
         admin = User.objects.create_superuser(username="conversation-admin")
         conversation = SupportTicket.objects.create(user=customer, subject="استعلام", message="این کتاب موجود است؟")
+        order = Order.objects.create(
+            user=customer, tracking_code="CHAT-ORDER", customer_name="مشتری آزمایشی چت",
+            phone="09123456789", address="نشانی سفارش چت", subtotal=100000,
+            shipping_method="post_standard",
+        )
         self.client.force_login(admin)
         path = reverse("admin:store_supportticket_change", args=[conversation.pk])
         response = self.client.get(path)
         self.assertContains(response, "admin-conversation-bubble")
         self.assertContains(response, conversation.message)
+        self.assertContains(response, order.customer_name)
+        self.assertContains(response, order.tracking_code)
+        self.assertContains(response, order.address)
         result = self.client.post(path, {"reply": "بله، موجود است.", "_continue": "1"})
         self.assertEqual(result.status_code, 302)
         self.client.force_login(customer)
-        response = self.client.get(reverse("tickets"), HTTP_ACCEPT="application/json")
+        response = self.client.get(reverse("support_messages"), HTTP_ACCEPT="application/json")
         self.assertEqual(response.json()["conversations"][0]["reply"], "بله، موجود است.")
 
 

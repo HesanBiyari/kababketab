@@ -1,17 +1,29 @@
 {% extends 'store/base.html' %}
-{% block title %}شماره حساب‌ها | کباب و کتاب{% endblock %}
-{% block meta_description %}شماره حساب‌ها و شباهای رسمی کتابفروشی کباب و کتاب برای واریز مستقیم.{% endblock %}
+{% block title %}شماره کارت و حساب‌ها | کباب و کتاب{% endblock %}
 {% block content %}
-<div class="pagehead"><h1>شماره حساب‌ها</h1><p>برای واریز مستقیم فقط به حساب‌های زیر که به نام فروشگاه است اعتماد کنید. پس از واریز، حتماً با پشتیبانی تماس بگیرید یا تیکت ثبت کنید تا رسید بررسی شود.</p></div>
-<div class="contentbox">
-<table class="plain">
-<thead><tr><th>بانک</th><th>صاحب حساب</th><th>شماره حساب</th><th>شبا</th></tr></thead>
-<tbody>
-{% for account in accounts %}
-<tr><td><b>{{ account.bank }}</b></td><td>{{ account.owner }}</td><td dir="ltr">{{ account.number }}</td><td dir="ltr">{{ account.sheba }}</td></tr>
-{% endfor %}
-</tbody>
-</table>
-<p class="muted" style="font-size:13px">شماره حساب‌های دقیق از طریق پشتیبانی (۰۲۱-۶۶۴۱۰۹۷۶) تأیید می‌شود؛ این صفحه صرفاً چارچوب رسمی واریز را نشان می‌دهد.</p>
-</div>
+<header class="pagehead"><h1>شماره کارت و حساب‌های کباب و کتاب</h1><p>برای خرید محصولات نیازی به مراجعه به بانک نیست.</p></header>
+<article class="reading">
+  <p>روش اصلی پرداخت سفارش‌ها درگاه بانکی آنلاین است. اگر به کارت‌به‌کارت یا انتقال به حساب نیاز دارید، پیش از پرداخت با <a href="{% url 'contactus' %}">پشتیبانی</a> هماهنگ کنید و مشخصات حساب را بررسی کنید. پس از واریز، تصویر رسید را همراه شماره سفارش بفرستید تا پرداخت بررسی و ثبت شود.</p>
+  <div class="infoitems">
+    <section>
+      <h2>بانک ملت</h2>
+      <p>صاحب حساب سید محسن میرمهدی</p>
+      <dl>
+        <dt>شماره حساب</dt><dd><bdi>2255844469</bdi></dd>
+        <dt>شماره کارت</dt><dd><bdi>6104338756200503</bdi></dd>
+        <dt>شماره شبا</dt><dd><bdi>IR690120010000002255844469</bdi></dd>
+      </dl>
+    </section>
+    <section>
+      <h2>بانک سامان</h2>
+      <p>صاحب حساب سید احسان میرمهدی</p>
+      <dl>
+        <dt>شماره حساب</dt><dd><bdi>5629102001</bdi></dd>
+        <dt>شماره کارت</dt><dd><bdi>6219861474360574</bdi></dd>
+        <dt>شماره شبا</dt><dd><bdi>IR950560611828005629102001</bdi></dd>
+      </dl>
+    </section>
+  </div>
+  <p><a class="btn" href="{% url 'home' %}?chat=1" data-open-support>هماهنگی و ارسال رسید</a></p>
+</article>
 {% endblock %}

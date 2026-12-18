@@ -44,3 +44,12 @@
 .admin-conversation-compose { display: grid; gap: .55rem; padding: 17px; }
 .admin-conversation-compose textarea { box-sizing: border-box; width: 100%; min-height: 84px; resize: vertical; }
 .admin-conversation-controls { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+.admin-conversation-customer { padding: 12px 17px; border-bottom: 1px solid var(--hairline-color); }
+.admin-conversation-customer span { display: inline-block; margin-inline-end: 1rem; }
+.admin-conversation-customer details {
+  border: 1px solid var(--hairline-color);
+  border-radius: 8px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+}
+.admin-conversation-customer summary { cursor: pointer; font-weight: 600; }

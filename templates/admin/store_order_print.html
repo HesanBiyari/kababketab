@@ -17,7 +17,14 @@
       font-weight: 700;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: #eef1f4; color: #141414; font: 14px/1.85 Vazirmatn, Tahoma, sans-serif; }
+    body {
+      margin: 0;
+      background: #fff;
+      color: #171717;
+      font: 15px/1.9 Vazirmatn, Tahoma, sans-serif;
+    }
+    strong, .sender h1 { font-weight: 700; color: #111; }
+    bdi, time { font-variant-numeric: tabular-nums; }
     .toolbar, .sheet { width: min(198mm, calc(100% - 24px)); margin: 12px auto; }
     .toolbar { display: flex; gap: 8px; }
     .toolbar button, .toolbar a {
@@ -37,15 +44,16 @@
     .recipient { align-self: center; }
     .sender { border-inline-start: 1px solid; }
     .sender img { display: block; width: min(100%, 65mm); height: 22mm; object-fit: contain; margin: 0 auto; }
-    .sender h1 { margin: 3mm 0 0; padding-top: 2mm; border-top: 1px solid; font-size: 15px; }
+    .sender h1 { margin: 3mm 0 0; padding-top: 2mm; border-top: 1px solid; font-size: 1.08em; line-height: 1.65; }
     p { margin: 0; }
+    .recipient p + p, .sender p + p { margin-block-start: .4mm; }
     .books, .shipping { border: 1px solid; border-top: 0; padding: 2mm 3mm; }
     .booklist { list-style: none; margin: 0; padding: 0; }
     .booklist li { padding: 0.6mm 0; overflow-wrap: anywhere; }
-    .shipping { display: grid; grid-template-columns: 19mm minmax(0, 1fr); align-items: center; gap: 3mm; }
+    .shipping { display: grid; grid-template-columns: max-content minmax(0, auto); justify-content: center; align-items: center; gap: 3mm; }
     @page { size: A5 landscape; margin: 5mm; }
     @media print {
-      body { background: #fff; font-size: 10pt; }
+      body { font-size: 10.5pt; line-height: 1.8; }
       .toolbar { display: none; }
       .sheet { width: auto; margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
       .top, .booklist li, .shipping { break-inside: avoid; }
@@ -54,7 +62,7 @@
 </head>
 <body>
   <nav class="toolbar">
-    <button type="button" onclick="window.print()">چاپ برگه</button>
+    <button type="button" onclick="window.print()">چاپ برچسب پستی</button>
     <a href="{% url 'admin:store_order_change' order.pk %}">بازگشت به سفارش</a>
   </nav>
 

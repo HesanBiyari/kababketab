@@ -1,2 +1,0 @@
-{% extends 'store/base.html' %}{% block title %}{{ article.title }} | کباب و کتاب{% endblock %}{% block content %}<article class="reading"><span class="eyebrow">{% if article.premium %}خلاصهٔ ویژه{% else %}خلاصه رایگان{% endif %}</span><h1>{{ article.title }}</h1><p class="muted">{{ article.excerpt }}</p><div class="topiclabels">{% for topic in article.topics.all %}<span>{{ topic.name }}</span>{% endfor %}</div><div class="prose">{{ article.body|linebreaks }}</div></article>{% endblock %}
-

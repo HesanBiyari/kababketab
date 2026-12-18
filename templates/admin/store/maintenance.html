@@ -1,0 +1,21 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div style="max-width:760px">
+  <p>با فعال‌سازی، بازدیدکنندگان فقط صفحهٔ تعمیر را می‌بینند. مدیران همیشه به پنل و فروشگاه دسترسی دارند.</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <fieldset class="module aligned">
+      <h2>تنظیمات حالت تعمیر و نگهداری</h2>
+      {% for field in form %}
+        <div class="form-row">
+          {{ field.errors }}
+          {{ field.label_tag }} {{ field }}
+          {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </fieldset>
+    <div class="submit-row"><input type="submit" value="ذخیره تنظیمات" class="default"></div>
+  </form>
+</div>
+{% endblock %}

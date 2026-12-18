@@ -13,8 +13,9 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 from .forms import CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
-from .models import Article, Book, BookShelf, BookShelfItem, Category, Membership, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
+from .models import Book, BookShelf, BookShelfItem, Category, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
+from .invoices import invoice_response
 from .public_topics import PUBLIC_TOPICS, TOPIC_GROUPS, topic_category_ids
 from .shipping import DESCRIPTIONS, METHODS, POSTAL, shipping_available, shipping_cost
 from .sms import notify_order_status
@@ -85,8 +86,6 @@ def home(request):
         "discounted_books": discounted_books,
         "newest": Book.objects.select_related("author", "publisher").filter(stock__gt=0)[:8],
         "custom_shelves": custom_shelves,
-        "articles": Article.objects.filter(published=True)[:4],
-        "free_summary": Article.objects.filter(published=True, premium=False).first(),
         "publisher_rows": publisher_rows,
         "settings": store_settings,
     })
@@ -314,7 +313,7 @@ def cart_add(request, book_id):
         if asynchronous:
             from .context_processors import cart_summary
             message = "کتاب به سبد خرید اضافه شد." if cart[str(book.pk)] > existing else "تعداد این کتاب در سبد به سقف قابل خرید رسیده است."
-            return JsonResponse({"message": message, "count": cart_summary(request)["cart_count"]})
+            return JsonResponse({"message": message, "count": cart_summary(request)["cart_count"], "added": cart[str(book.pk)] > existing})
         messages.success(request, "کتاب به سبد خرید اضافه شد.", extra_tags="cart-added")
     next_url = request.POST.get("next", "")
     if not request.user.is_authenticated:
@@ -519,6 +518,17 @@ def order_confirmation(request):
     return render(request,"store/order_confirmation.html",{"order":order, "sep_enabled": configured()})
 
 @never_cache
+@require_http_methods(["GET", "HEAD"])
+def order_invoice(request, order_id):
+    order_access = Q(user_id=request.user.pk) if request.user.is_authenticated else Q(pk__in=[])
+    if order_id == request.session.get("last_order_id"):
+        order_access |= Q(user__isnull=True)
+    orders = Order.objects.filter(order_access)
+    back_url = reverse("order_confirmation" if order_id == request.session.get("last_order_id") else "account")
+    return invoice_response(request, orders, order_id, back_url)
+
+
+@never_cache
 @require_http_methods(["GET", "POST"])
 def order_lookup(request):
     order=None; error=""
@@ -528,34 +538,9 @@ def order_lookup(request):
         if not order: error="سفارشی با این کد و شماره تماس پیدا نشد."
     return render(request,"store/order_lookup.html",{"order":order,"error":error})
 
-def article_list(request):
-    articles=Article.objects.filter(published=True).prefetch_related("topics")
-    if not _is_diamond(request.user):
-        articles = articles.filter(premium=False)
-    topic=request.GET.get("topic","")
-    topic_id = _filter_number(topic)
-    if topic_id is not None:
-        articles = articles.filter(topics__id=topic_id)
-    from .models import SummaryTopic
-    return render(request,"store/article_list.html",{"articles":articles.distinct(),"topics":SummaryTopic.objects.all(),"selected_topic":topic})
-def _is_diamond(user): return user.is_authenticated and Membership.objects.filter(user=user,active=True,expires_at__gt=timezone.now()).exists()
-def article_detail(request,slug):
-    articles = Article.objects.filter(published=True)
-    if not _is_diamond(request.user):
-        articles = articles.filter(premium=False)
-    article = get_object_or_404(articles, slug=slug)
-    return render(request, "store/article_detail.html", {"article": article})
-
 def faq(request):
-    questions = [
-        ("چطور بدون عضویت سفارش ثبت کنم؟", "کتاب‌ها را به سبد خرید اضافه کنید و در تسویه‌حساب، اطلاعات تماس و نشانی را وارد کنید؛ ساخت حساب کاربری الزامی نیست."),
-        ("چه زمانی سفارش ارسال می‌شود؟", "آماده‌سازی معمولاً ۲ تا ۳ روز کاری زمان می‌برد. زمان نهایی ارسال به روش انتخابی و وضعیت موجودی بستگی دارد."),
-        ("چطور موجودی کتاب را استعلام کنم؟", "برای استعلام موجودی و قیمت به‌روز از راه‌های تماس یا تیکت پشتیبانی استفاده کنید."),
-        ("شرایط مرجوعی چیست؟", "برای مغایرت یا عیب فیزیکی کتاب، حداکثر تا ۱۰ روز پس از دریافت سفارش درخواست مرجوعی ثبت کنید."),
-        ("عضویت الماسی چه دسترسی‌ای می‌دهد؟", "اشتراک فعال، دسترسی به خلاصه‌های ویژهٔ کتاب‌های غیرداستانی را فراهم می‌کند؛ خلاصه‌های رایگان نیز برای همه در دسترس‌اند."),
-        ("پرداخت آنلاین فعال است؟", "ثبت سفارش در این نسخه فعال است؛ برای پرداخت آنلاین باید درگاه رسمی فروشگاه پیکربندی شود."),
-    ]
-    return render(request, "store/faq.html", {"questions": questions})
+    return render(request, "store/faq.html")
+
 
 def about(request): return render(request, "store/about.html")
 def terms(request): return render(request, "store/terms.html")
@@ -588,27 +573,31 @@ def postal_tracking(request):
     })
 
 
+@require_http_methods(["GET", "HEAD"])
+def legacy_support(request):
+    return redirect(f"{reverse('home')}?chat=1")
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
-def ticket_list(request):
-    wants_json = request.headers.get("Accept") == "application/json"
-    form = TicketForm(request.POST if request.method == "POST" else None)
+def support_messages(request):
     if request.method == "POST":
-        if form.is_valid():
-            ticket = form.save(commit=False)
-            ticket.user = request.user
-            ticket.save()
-            if wants_json:
-                return JsonResponse({"id": ticket.pk, "subject": ticket.subject, "message": ticket.message}, status=201)
-            messages.success(request, "پیام شما برای پشتیبانی ثبت شد.")
-            return redirect("tickets")
-        if wants_json:
+        form = TicketForm(request.POST)
+        if not form.is_valid():
             return JsonResponse({"error": "موضوع و متن پیام را بررسی کنید."}, status=400)
-    tickets = SupportTicket.objects.filter(user=request.user).order_by("-pk")[:50]
-    if wants_json:
-        return JsonResponse({"conversations": list(tickets.values("id", "subject", "message", "reply", "closed"))})
-    return render(request, "store/tickets.html", {"tickets": tickets, "form": form})
+        message = form.save(commit=False)
+        message.user = request.user
+        message.save()
+        return JsonResponse(
+            {"id": message.pk, "subject": message.subject, "message": message.message},
+            status=201,
+        )
+    conversations = SupportTicket.objects.filter(user=request.user).order_by("-pk")[:50]
+    return JsonResponse({
+        "conversations": list(conversations.values("id", "subject", "message", "reply", "closed")),
+    })
+
 
 def return_policy(request): return render(request,"store/return_policy.html")
 @transaction.atomic
@@ -662,11 +651,7 @@ def pledge(request):
 
 
 def bank_accounts(request):
-    accounts = [
-        {"bank": "بانک ملت", "owner": "کتابفروشی کباب و کتاب", "number": "—", "sheba": "—"},
-        {"bank": "بانک صادرات", "owner": "کتابفروشی کباب و کتاب", "number": "—", "sheba": "—"},
-    ]
-    return render(request, "store/bank_accounts.html", {"accounts": accounts})
+    return render(request, "store/bank_accounts.html")
 
 
 

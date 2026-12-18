@@ -5,9 +5,63 @@ from time import time
 
 from django.conf import settings
 from django.db.models import F
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseRedirect
+from django.template.loader import get_template
+from django.utils.crypto import constant_time_compare, salted_hmac
+from django.utils.http import escape_leading_slashes
 
-from .models import RequestQuota
+from .models import RequestQuota, StoreSetting
+
+
+def maintenance_key_signature(key):
+    return salted_hmac("store.maintenance.bypass", key).hexdigest()
+
+
+class MaintenanceMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        path = request.path_info
+        if path.startswith((settings.STATIC_URL, settings.MEDIA_URL)):
+            return self.get_response(request)
+        config = StoreSetting.objects.filter(pk=1).first()
+        request.maintenance_settings = config
+        if not config or not config.maintenance_enabled:
+            return self.get_response(request)
+
+        # Keep the protected admin and payment confirmation endpoint operational.
+        if path.startswith("/admin/") or path.startswith("/payment/sep/callback/"):
+            return self.get_response(request)
+        user = request.user
+        if user.is_authenticated and user.is_active:
+            if user.is_staff or user.groups.filter(pk__in=config.maintenance_roles.values("pk")).exists():
+                return self.get_response(request)
+
+        key = config.maintenance_bypass_key
+        if key:
+            signature = maintenance_key_signature(key)
+            saved = request.session.get("maintenance_bypass", "")
+            if saved and constant_time_compare(saved, signature):
+                return self.get_response(request)
+            query = request.META.get("QUERY_STRING", "")
+            if request.method == "GET" and query and constant_time_compare(query, key):
+                request.session["maintenance_bypass"] = signature
+                return HttpResponseRedirect(escape_leading_slashes(path))
+
+        page = config.maintenance_page
+        if page and not page.is_published:
+            page = None
+        body = get_template("store/maintenance.html").render({
+            "message": config.maintenance_message,
+            "logo": config.maintenance_logo,
+            "custom_page": page,
+        })
+        response = HttpResponse(body, status=503, content_type="text/html; charset=utf-8")
+        response["Retry-After"] = "3600"
+        response["Cache-Control"] = "no-store"
+        response["X-Robots-Tag"] = "noindex, nofollow"
+        return response
 
 
 def reserve_quota(scope, identity, limit, window):

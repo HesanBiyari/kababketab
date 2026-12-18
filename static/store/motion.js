@@ -7,6 +7,18 @@
     if (event.target === drawer) drawer.close();
   });
   drawer?.addEventListener("close", () => trigger.focus());
+  const aboutMenu = document.querySelector(".about-dropdown");
+  if (aboutMenu) {
+    document.addEventListener("pointerdown", event => {
+      if (aboutMenu.open && !aboutMenu.contains(event.target)) aboutMenu.open = false;
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && aboutMenu.open) {
+        aboutMenu.open = false;
+        aboutMenu.querySelector("summary").focus();
+      }
+    });
+  }
   const showcase = document.querySelector("[data-showcase]");
   if (showcase?.querySelector("[data-showcase-position]")) {
     const covers = [...showcase.querySelectorAll("[data-slot]")];
@@ -179,24 +191,39 @@
     nameCover(event.viewTransition, document.querySelector("[data-product-cover] img"));
   });
 
+  const storefrontNav = document.querySelector(".storefront-nav");
+  const cartShortcut = document.querySelector(".cart-scroll-shortcut");
+  const updateCartShortcut = () => {
+    if (cartShortcut && storefrontNav) {
+      cartShortcut.hidden = storefrontNav.getBoundingClientRect().bottom > 0;
+    }
+  };
+  if (cartShortcut && storefrontNav) {
+    const observer = new IntersectionObserver(updateCartShortcut);
+    observer.observe(storefrontNav);
+    window.addEventListener("pageshow", updateCartShortcut);
+    updateCartShortcut();
+  }
+
   const flightKey = "kabab-cart-cover";
   document.addEventListener("submit", event => {
-    if (!event.target.querySelector(".addbtn")) return;
-    const image = event.target.closest(".bookcard")?.querySelector(".cover img");
+    if (event.target.matches("[data-cart-add]") || !event.target.querySelector(".addbtn")) return;
+    const image = event.target.closest(".bookcard")?.querySelector(".cover img")
+      || (event.target.closest(".product-actions") && document.querySelector("[data-product-cover] img"));
     if (!image || reduced.matches) return;
     const {left, top, width, height} = image.getBoundingClientRect();
     try {
       sessionStorage.setItem(flightKey, JSON.stringify({
-        src: image.currentSrc, left, top, width, height, path: location.pathname, at: Date.now(),
+        src: image.currentSrc || image.src, left, top, width, height, at: Date.now(),
       }));
     } catch {}
   });
-  try {
-    const cover = JSON.parse(sessionStorage.getItem(flightKey));
-    sessionStorage.removeItem(flightKey);
-    const badge = document.querySelector(".header-account .cart-badge");
-    if (cover?.src && cover.path === location.pathname && Date.now() - cover.at < 10000 &&
-        badge && document.querySelector(".cart-added") && !reduced.matches) {
+  const animateCartCover = (cover) => {
+    const badge = cartShortcut && !cartShortcut.hidden
+      ? cartShortcut.querySelector(".cart-badge")
+      : document.querySelector(".header-account .cart-badge");
+    if (cover?.src && Date.now() - cover.at < 10000 &&
+        badge && !reduced.matches) {
       const target = badge.getBoundingClientRect();
       const image = document.createElement("img");
       image.className = "cart-cover-flight";
@@ -215,5 +242,11 @@
         badge.classList.add("cart-bump");
       }, () => image.remove());
     }
+  };
+  document.addEventListener("cart:added", event => animateCartCover(event.detail.cover));
+  try {
+    const cover = JSON.parse(sessionStorage.getItem(flightKey));
+    sessionStorage.removeItem(flightKey);
+    if (document.querySelector(".cart-added")) animateCartCover(cover);
   } catch {}
 })();

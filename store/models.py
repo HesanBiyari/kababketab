@@ -500,6 +500,13 @@ class ReturnRequest(models.Model):
 class StoreSetting(models.Model):
     """تنظیمات فروشگاه — فقط یک رکورد (pk=1) نگهداری می‌شود."""
     announcement = models.CharField("اعلان نوار بالا", max_length=300, blank=True, help_text="خالی باشد نمایش داده نمی‌شود")
+    maintenance_enabled = models.BooleanField("فعال‌سازی حالت تعمیر و نگهداری", default=False)
+    maintenance_message = models.TextField("متن حالت تعمیر و نگهداری", default="به زودی برمی‌گردیم... شماره تماس: 02166410976", blank=True)
+    maintenance_logo = models.CharField("نشانی لوگوی حالت تعمیر", max_length=500, blank=True, help_text="خالی باشد لوگوی اصلی سایت نمایش داده می‌شود. مسیر داخلی یا نشانی HTTPS وارد کنید.")
+    maintenance_roles = models.ManyToManyField("auth.Group", blank=True, verbose_name="نقش‌های مستثنا", related_name="+")
+    maintenance_bypass_key = models.CharField("کلید عبور", max_length=128, blank=True, help_text="اختیاری. با افزودن ?کلید به نشانی، دسترسی در همین نشست برقرار می‌شود.")
+    maintenance_admin_notice = models.BooleanField("نمایش پیام فعال بودن به مدیر", default=True)
+    maintenance_page = models.ForeignKey("StorePage", verbose_name="صفحهٔ سفارشی تعمیر", blank=True, null=True, on_delete=models.SET_NULL, related_name="+", help_text="در صورت انتخاب، عنوان و متن معرفی این صفحه نمایش داده می‌شود.")
     kebab_per_10000 = models.PositiveSmallIntegerField("سیخ کباب به‌ازای هر ۱۰٬۰۰۰ تومان خرید", default=1)
     kebab_promo_enabled = models.BooleanField("نمایش معرفی سیخ کباب در صفحهٔ اصلی", default=True)
     kebab_promo_kicker = models.CharField("متن کوچک معرفی سیخ کباب", max_length=120, default="امتیاز خرید، طعم خوشِ کتاب")

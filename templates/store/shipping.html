@@ -20,6 +20,6 @@
   <p>روش فعالی برای این محدوده ثبت نشده است.</p>
   {% endfor %}
   {% endfor %}
-  <a href="{% url 'postal_tracking' %}">رهگیری مرسوله پستی</a>
+  {% include "store/_shipping_details.html" %}
 </article>
 {% endblock %}

@@ -6,13 +6,35 @@
   <header class="admin-conversation-header">
     <div>
       <h2 id="conversation-title">{{ original.subject }}</h2>
-      <p>{{ original.user.get_full_name|default:original.user.get_username }} · {{ original.created_at|date:"Y/m/d H:i" }}</p>
+      <p>{{ customer_label }} · {{ original.created_at|date:"Y/m/d H:i" }}</p>
     </div>
     <span class="admin-conversation-state">{% if original.closed %}بسته{% elif original.reply %}پاسخ داده شده{% else %}در انتظار پاسخ{% endif %}</span>
   </header>
+  <div class="admin-conversation-customer">
+    {% if customer_phone %}<span>موبایل تأییدشده <bdi>{{ customer_phone }}</bdi></span>{% endif %}
+    {% if original.user.email %}<span>ایمیل حساب <bdi>{{ original.user.email }}</bdi></span>{% endif %}
+    {% if can_view_customer_orders %}
+      <h3>آخرین سفارش‌های مشتری</h3>
+      {% for order in customer_orders %}
+        <details{% if forloop.first %} open{% endif %}>
+          <summary><bdi>{{ order.tracking_code }}</bdi> · {{ order.get_status_display }} · ثبت در <bdi>{{ order.created_at|date:"Y/m/d H:i" }}</bdi></summary>
+          <p>گیرنده {{ order.customer_name }} · موبایل <bdi>{{ order.phone }}</bdi>{% if order.email %} · ایمیل <bdi>{{ order.email }}</bdi>{% endif %}</p>
+          {% if order.address %}<p>نشانی {{ order.address }}{% if order.postal_code %} · کد پستی <bdi>{{ order.postal_code }}</bdi>{% endif %}</p>{% endif %}
+          <p>ارسال {{ order.get_shipping_method_display }}{% if order.postal_tracking_code %} · رهگیری پستی <bdi>{{ order.postal_tracking_code }}</bdi>{% endif %}</p>
+          <p>مبلغ سفارش {{ order.total }} تومان · هزینهٔ ارسال {{ order.shipping_cost }} تومان</p>
+          {% if order.customer_note %}<p>یادداشت مشتری {{ order.customer_note }}</p>{% endif %}
+          <ul>{% for item in order.items.all %}<li>{{ item.title_snapshot }} × {{ item.quantity }}</li>{% endfor %}</ul>
+          <a href="{% url 'admin:store_order_change' order.pk %}">جزئیات کامل سفارش</a>
+        </details>
+      {% empty %}
+        <p>سفارشی برای این حساب ثبت نشده است.</p>
+      {% endfor %}
+      <a href="{% url 'admin:store-customer-detail' %}?user_id={{ original.user_id }}">پروندهٔ مشتری و همهٔ سفارش‌ها</a>
+    {% endif %}
+  </div>
   <div class="admin-conversation-messages">
     <div class="admin-conversation-bubble">
-      <strong>مشتری</strong>
+      <strong>{{ customer_label }}</strong>
       <p>{{ original.message }}</p>
     </div>
     {% if original.reply %}

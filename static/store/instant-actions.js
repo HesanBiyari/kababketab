@@ -21,11 +21,22 @@ document.addEventListener("submit", async (event) => {
   cartRequestPending = true;
   const button = event.submitter || form.querySelector("button");
   const body = new FormData(form);
+  const image = form.closest(".bookcard")?.querySelector(".cover img")
+    || (form.closest(".product-actions") && document.querySelector("[data-product-cover] img"));
+  const cover = image ? {
+    src: image.currentSrc || image.src,
+    ...Object.fromEntries(["left", "top", "width", "height"].map(key => [key, image.getBoundingClientRect()[key]])),
+    at: Date.now(),
+  } : null;
   if (button) button.disabled = true;
   try {
     const response = await fetch(form.action, {method: "POST", headers: {Accept: "application/json"}, body});
     const result = await response.json();
     if (response.ok) {
+      document.querySelectorAll(".cart-scroll-shortcut").forEach(link => {
+        link.setAttribute("aria-label", `سبد خرید، ${result.count} کالا`);
+      });
+      if (result.added && cover) document.dispatchEvent(new CustomEvent("cart:added", {detail: {cover}}));
       document.querySelectorAll(".cart-badge,.catalog-count").forEach((badge) => {
         badge.textContent = result.count;
       });

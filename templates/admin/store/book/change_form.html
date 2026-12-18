@@ -1,0 +1,95 @@
+{% extends "admin/change_form.html" %}
+{% load static %}
+{% block extrahead %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'admin/book-editor.css' %}">
+  <script defer src="{% static 'admin/book-editor.js' %}"></script>
+{% endblock %}
+{% block content_title %}<h1>{% if add %}افزودن محصول{% else %}ویرایش محصول{% endif %}</h1>{% endblock %}
+{% block field_sets %}
+{% if not has_change_permission and not has_add_permission %}
+  {{ block.super }}
+{% else %}
+<div class="kb-product-editor">
+  <main class="kb-editor-main">
+    <section class="kb-edit-card kb-title-card">
+      {% include "admin/store/book/_field.html" with field=adminform.form.title %}
+      {% include "admin/store/book/_field.html" with field=adminform.form.slug %}
+    </section>
+    <section class="kb-edit-card">
+      <h2>توضیحات محصول</h2>
+      <div class="kb-card-body">
+        {% include "admin/store/book/_field.html" with field=adminform.form.description %}
+        <small class="kb-word-count" aria-live="polite"></small>
+      </div>
+    </section>
+    <section class="kb-edit-card kb-data-card">
+      <h2>اطلاعات محصول</h2>
+      <div class="kb-data-layout">
+        <div class="kb-data-tabs" role="tablist" aria-label="اطلاعات محصول">
+          <button type="button" data-panel="general">همگانی</button>
+          <button type="button" data-panel="inventory">انبار</button>
+          <button type="button" data-panel="shipping">حمل و نقل</button>
+          <button type="button" data-panel="details">مشخصات کتاب</button>
+        </div>
+        <div class="kb-data-panels">
+          <div data-panel-content="general">
+            {% include "admin/store/book/_field.html" with field=adminform.form.price %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.sale_price %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.is_featured %}
+          </div>
+          <div data-panel-content="inventory">
+            {% include "admin/store/book/_field.html" with field=adminform.form.code %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.isbn %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.stock %}
+          </div>
+          <div data-panel-content="shipping">
+            {% include "admin/store/book/_field.html" with field=adminform.form.weight_grams %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.format_size %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.cover_type %}
+          </div>
+          <div data-panel-content="details">
+            {% include "admin/store/book/_field.html" with field=adminform.form.title_latin %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.pages %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.volume_count %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.publication_year %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.publication_year_gregorian %}
+            {% include "admin/store/book/_field.html" with field=adminform.form.edition_number %}
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <aside class="kb-editor-side">
+    <section class="kb-edit-card">
+      <h2>انتشار</h2>
+      <div class="kb-card-body kb-publish">
+        {% if original %}<p>شناسه محصول <b>{{ original.pk }}</b></p>{% endif %}
+        {% if has_add_permission or has_change_permission %}
+          <button type="submit" name="_continue" class="kb-save-button">{% if add %}ثبت محصول{% else %}به‌روزرسانی{% endif %}</button>
+        {% endif %}
+      </div>
+    </section>
+    <section class="kb-edit-card">
+      <h2>تصویر محصول</h2>
+      <div class="kb-card-body">
+        {% if original.cover_url %}<img class="kb-editor-cover" src="{{ original.cover_url }}" alt="جلد کتاب" loading="lazy">{% endif %}
+        {% include "admin/store/book/_field.html" with field=adminform.form.cover_url %}
+      </div>
+    </section>
+    <section class="kb-edit-card">
+      <h2>دسته‌های محصول</h2>
+      <div class="kb-card-body">{% include "admin/store/book/_field.html" with field=adminform.form.categories %}</div>
+    </section>
+    <section class="kb-edit-card">
+      <h2>پدیدآورندگان و ناشر</h2>
+      <div class="kb-card-body">
+        {% include "admin/store/book/_field.html" with field=adminform.form.author %}
+        {% include "admin/store/book/_field.html" with field=adminform.form.translator %}
+        {% include "admin/store/book/_field.html" with field=adminform.form.publisher %}
+      </div>
+    </section>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}
