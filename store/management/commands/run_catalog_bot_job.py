@@ -1,8 +1,10 @@
 import logging
 import os
+import subprocess
 import time
 from logging.handlers import WatchedFileHandler
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections, connection, transaction
@@ -15,6 +17,30 @@ from store.models import CatalogBotJob as Job
 logger = logging.getLogger(__name__)
 
 
+def backup_database(directory, job_id):
+    db = connection.settings_dict
+    variables = {
+        "NAME": "PGDATABASE", "USER": "PGUSER", "PASSWORD": "PGPASSWORD",
+        "HOST": "PGHOST", "PORT": "PGPORT",
+    }
+    env = {**os.environ, **{name: str(db[key]) for key, name in variables.items()}}
+    with NamedTemporaryFile(dir=directory, prefix=f"catalog-{job_id}-", suffix=".partial", delete=False) as temp:
+        partial = Path(temp.name)
+    try:
+        subprocess.run(
+            ["pg_dump", "-Fc", "-f", str(partial)], env=env, check=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900,
+        )
+        subprocess.run(
+            ["pg_restore", "-l", str(partial)], check=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
+        )
+        backup = partial.rename(partial.with_suffix(".dump"))
+    finally:
+        partial.unlink(missing_ok=True)
+    return backup
+
+
 class Command(BaseCommand):
     help = "پردازش صف بات ایران‌کتاب. حالت زنده به فایل نیاز ندارد."
 
@@ -23,6 +49,7 @@ class Command(BaseCommand):
             "--source", type=Path, default=os.getenv("KABAB_CATALOG_CSV") or None
         )
         parser.add_argument("--loop", action="store_true")
+        parser.add_argument("--backup-dir", type=Path, help="Verified PostgreSQL backup before each write job")
         parser.add_argument("--workers", type=int, default=3)
         parser.add_argument("--delay", type=float, default=os.getenv("KABAB_IRANKETAB_DELAY", "2"))
         parser.add_argument("--resume", type=int, help="شناسه اجرای زنده متوقف‌شده")
@@ -33,6 +60,8 @@ class Command(BaseCommand):
             raise CommandError(
                 "تعداد پردازشگر ۱ تا ۴ و فاصله درخواست ۰٫۵، ۱ یا ۲ ثانیه مجاز است."
             )
+        if opts.get("backup_dir") and connection.vendor != "postgresql":
+            raise CommandError("--backup-dir requires PostgreSQL")
         if opts.get("log_file"):
             handler = WatchedFileHandler(opts["log_file"], encoding="utf-8")
             handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
@@ -88,11 +117,21 @@ class Command(BaseCommand):
                         job = queue.order_by("summary__turn", "pk").first()
             if job is None:
                 return False
+            if opts["resume"]:
+                job.summary.pop("backup_path", None)
             job.status = "running"
             job.finished_at = None
             job.save(update_fields=["status", "finished_at", "summary"])
         try:
             done = True
+            if opts.get("backup_dir") and not job.preview and not job.summary.get("backup_path"):
+                try:
+                    backup = backup_database(opts["backup_dir"], job.pk)
+                except (OSError, subprocess.SubprocessError):
+                    raise ValueError("بکاپ پایگاه داده ناموفق بود؛ اجرای واقعی متوقف شد.") from None
+                job.summary["backup_path"] = str(backup)
+                job.save(update_fields=["summary"])
+                logger.info("Verified database backup for job %s: %s", job.pk, backup)
             if job.mode in LIVE:
                 backoff = Job.objects.filter(summary__has_key="backoff_on").order_by("-finished_at").first()
                 if backoff and backoff.summary["backoff_on"] == timezone.localdate().isoformat():
