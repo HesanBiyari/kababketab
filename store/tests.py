@@ -172,6 +172,7 @@ class PublicPagesTests(SetupMixin, TestCase):
         config = StoreSetting.load()
         config.catalog_mode = True
         config.save(update_fields=["catalog_mode"])
+        self.assertRedirects(self.client.get(reverse("checkout")), reverse("book_list"))
         self.client.force_login(self.user)
 
         listing = self.client.get(reverse("book_list"))
@@ -192,6 +193,19 @@ class PublicPagesTests(SetupMixin, TestCase):
                 self.assertRedirects(self.client.post(path), reverse("book_list"))
         self.assertFalse(Order.objects.exists())
 
+        staff = User.objects.create_user(username="catalog-staff", is_staff=True)
+        VerifiedMobile.objects.create(user=staff, phone="+989120000001")
+        self.client.force_login(staff)
+        detail = self.client.get(self.book.get_absolute_url())
+        self.assertContains(detail, "data-cart-add")
+        self.assertIn("private", detail["Cache-Control"])
+        self.assertRedirects(
+            self.client.post(reverse("cart_add", args=[self.book.pk]), {"quantity": 1}),
+            reverse("cart"),
+        )
+        self.assertEqual(self.client.get(reverse("checkout")).status_code, 200)
+
+        self.client.logout()
         config.catalog_mode = False
         config.save(update_fields=["catalog_mode"])
         self.assertContains(self.client.get(self.book.get_absolute_url()), "data-cart-add")

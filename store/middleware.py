@@ -8,6 +8,7 @@ from django.db.models import F
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import redirect
 from django.template.loader import get_template
+from django.utils.cache import add_never_cache_headers
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.http import escape_leading_slashes
 
@@ -29,6 +30,11 @@ class MaintenanceMiddleware:
         config = StoreSetting.objects.filter(pk=1).first()
         request.maintenance_settings = config
         request.catalog_mode = bool(config and config.catalog_mode)
+        if request.catalog_mode and request.user.is_active and request.user.is_staff:
+            request.catalog_mode = False
+            response = self.get_response(request)
+            add_never_cache_headers(response)
+            return response
         if not config or not config.maintenance_enabled:
             return self.get_response(request)
 
@@ -64,7 +70,6 @@ class MaintenanceMiddleware:
         response["Cache-Control"] = "no-store"
         response["X-Robots-Tag"] = "noindex, nofollow"
         return response
-
 
     def process_view(self, request, view_func, view_args, view_kwargs):
         if not getattr(request, "catalog_mode", False):

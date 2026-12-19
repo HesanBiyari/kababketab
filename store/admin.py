@@ -512,6 +512,7 @@ class CatalogModeForm(forms.ModelForm):
     class Meta:
         model = StoreSetting
         fields = ("catalog_mode",)
+        help_texts = {"catalog_mode": "قیمت و خرید فقط برای مدیران واردشده در دسترس است."}
 
 
 class MaintenanceSettingsForm(forms.ModelForm):
