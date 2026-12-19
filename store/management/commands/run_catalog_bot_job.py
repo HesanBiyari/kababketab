@@ -1,43 +1,149 @@
 import logging
+import os
+import time
+from logging.handlers import WatchedFileHandler
 from pathlib import Path
 
-from django.core.management.base import BaseCommand
-from django.db import transaction
+from django.core.management.base import BaseCommand, CommandError
+from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
 
 from store.catalog_bot import run_job
-from store.models import CatalogBotJob
-
+from store.iran_live import LIVE, run_live
+from store.models import CatalogBotJob as Job
 
 logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
-    help = "Process one pending catalog job against the server's IranKetab export."
+    help = "پردازش صف بات ایران‌کتاب. حالت زنده به فایل نیاز ندارد."
 
     def add_arguments(self, parser):
-        parser.add_argument("--source", type=Path, required=True)
-
-    def handle(self, *args, **options):
-        with transaction.atomic():
-            jobs = CatalogBotJob.objects
-            if jobs.select_for_update().filter(status=CatalogBotJob.Status.RUNNING).first():
-                return
-            job = jobs.select_for_update().filter(status=CatalogBotJob.Status.QUEUED).order_by("pk").first()
-            if job is None:
-                return
-            if not jobs.filter(pk=job.pk, status=CatalogBotJob.Status.QUEUED).update(status=CatalogBotJob.Status.RUNNING):
-                return
-
-        try:
-            summary = run_job(job, options["source"])
-        except Exception as exc:
-            logger.error("Catalog bot job %s failed (%s).", job.pk, type(exc).__name__)
-            job.refresh_from_db(fields=["summary"])
-            summary = {**job.summary, "error": str(exc) if type(exc) is ValueError else "اجرای بات کامل نشد."}
-            status = CatalogBotJob.Status.FAILED
-        else:
-            status = CatalogBotJob.Status.FAILED if summary["failed_batches"] else CatalogBotJob.Status.DONE
-        CatalogBotJob.objects.filter(pk=job.pk).update(
-            summary=summary, status=status, finished_at=timezone.now(),
+        parser.add_argument(
+            "--source", type=Path, default=os.getenv("KABAB_CATALOG_CSV") or None
         )
+        parser.add_argument("--loop", action="store_true")
+        parser.add_argument("--workers", type=int, default=3)
+        parser.add_argument("--delay", type=float, default=os.getenv("KABAB_IRANKETAB_DELAY", "2"))
+        parser.add_argument("--resume", type=int, help="شناسه اجرای زنده متوقف‌شده")
+        parser.add_argument("--log-file", type=Path, default=None, help="مسیر فایل لاگ اجرای سرور")
+
+    def handle(self, *args, **opts):
+        if not 1 <= opts["workers"] <= 4 or opts["delay"] not in {0.5, 1.0, 2.0}:
+            raise CommandError(
+                "تعداد پردازشگر ۱ تا ۴ و فاصله درخواست ۰٫۵، ۱ یا ۲ ثانیه مجاز است."
+            )
+        if opts.get("log_file"):
+            handler = WatchedFileHandler(opts["log_file"], encoding="utf-8")
+            handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+            for name in ("store.iran_live", "store.catalog_bot", "store.management.commands.run_catalog_bot_job"):
+                channel = logging.getLogger(name)
+                channel.setLevel(logging.INFO)
+                channel.addHandler(handler)
+        while True:
+            if not connection.in_atomic_block:
+                close_old_connections()
+            postgres = connection.vendor == "postgresql"
+            if postgres:
+                with connection.cursor() as cur:
+                    cur.execute("SELECT pg_try_advisory_lock(2815539301)")
+                    locked = cur.fetchone()[0]
+            else:
+                locked = True
+            worked = False
+            if locked:
+                try:
+                    worked = self.process(opts, postgres)
+                    opts["resume"] = None
+                finally:
+                    if postgres:
+                        with connection.cursor() as cur:
+                            cur.execute("SELECT pg_advisory_unlock(2815539301)")
+            elif opts["resume"]:
+                raise CommandError("پردازشگر دیگری فعال است.")
+            if not opts["loop"]:
+                return
+            time.sleep(0.1 if worked else 5)
+
+    def process(self, opts, postgres):
+        with transaction.atomic():
+            jobs = Job.objects.select_for_update()
+            if opts["resume"]:
+                job = jobs.filter(
+                    pk=opts["resume"], mode__in=LIVE, status__in=["failed", "running"]
+                ).first()
+                if not job:
+                    raise CommandError("اجرای زنده متوقف‌شده پیدا نشد.")
+                job.summary.pop("error", None)
+                job.summary["failed_batches"] = 0
+            else:
+                job = jobs.filter(status="running").first()
+                if job and (not postgres or job.mode not in LIVE):
+                    return False
+                if not job:
+                    queue = jobs.filter(status="queued")
+                    # Interleave long scans with new interactive jobs.
+                    job = queue.exclude(summary__has_key="turn").order_by("pk").first()
+                    if not job:
+                        job = queue.order_by("summary__turn", "pk").first()
+            if job is None:
+                return False
+            job.status = "running"
+            job.finished_at = None
+            job.save(update_fields=["status", "finished_at", "summary"])
+        try:
+            done = True
+            if job.mode in LIVE:
+                backoff = Job.objects.filter(summary__has_key="backoff_on").order_by("-finished_at").first()
+                if backoff and backoff.summary["backoff_on"] == timezone.localdate().isoformat():
+                    raise ValueError("درخواست‌های ایران‌کتاب پس از محدودیت تا فردا متوقف هستند.")
+                delay = opts["delay"]
+                if backoff and backoff.summary.get("rate_trial", "") == os.getenv("KABAB_IRANKETAB_RATE_TRIAL", ""):
+                    delay = max(delay, backoff.summary["next_delay"])
+                job.summary["request_delay"] = delay
+                summary, done = run_live(
+                    job, opts["workers"], delay, one_batch=opts["loop"]
+                )
+                if not done:
+                    summary["turn"] = time.time_ns()
+            else:
+                source = opts["source"]
+                if not source or not source.is_file():
+                    raise ValueError(
+                        "برای حالت فایلی مسیر CSV سرور را با KABAB_CATALOG_CSV تنظیم کنید."
+                    )
+                summary = run_job(job, source)
+            status = (
+                "failed"
+                if summary["failed_batches"]
+                else ("done" if done else "queued")
+            )
+            if (
+                done
+                and summary.get("errors")
+                and summary["errors"] == summary.get("checked")
+            ):
+                status = "failed"
+                summary["error"] = (
+                    "هیچ صفحه‌ای با موفقیت بررسی نشد. پس از رفع خطا اجرای تازه ثبت کنید."
+                )
+        except Exception as exc:
+            logger.exception("Catalog job %s failed", job.pk)
+            job.refresh_from_db(fields=["summary"])
+            summary = {
+                **job.summary,
+                "error": str(exc)
+                if type(exc) is ValueError
+                else "خطای اجرا، گزارش سرور را بررسی کنید.",
+            }
+            status = "failed"
+        Job.objects.filter(pk=job.pk, status="running").update(
+            summary=summary,
+            status=status,
+            finished_at=None if status == "queued" else timezone.now(),
+        )
+        if status != "queued":
+            self.stdout.write(
+                f"job={job.pk} status={status} updated={summary.get('updated', 0)}"
+            )
+        return True

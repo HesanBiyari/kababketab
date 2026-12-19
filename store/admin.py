@@ -85,7 +85,8 @@ class BookStockFilter(admin.SimpleListFilter):
 class BookAdmin(admin.ModelAdmin):
     change_list_template = "admin/store/book/change_list.html"
     change_form_template = "admin/store/book/change_form.html"
-    exclude = ("diamonds_reward",)
+    exclude = ("diamonds_reward", "last_seen_on_iranketab_at", "consecutive_missed_runs", "last_iranketab_404_on",
+               "last_stock_status_reason", "cover_download_attempts", "last_cover_attempt_at")
     list_display = ("cover_preview", "title", "product_id", "stock_status", "price", "sale_price", "stock", "category_names", "is_featured")
     list_display_links = ("cover_preview", "title")
     list_filter = ("is_featured", "publisher", "categories", BookStockFilter)
@@ -817,7 +818,34 @@ class KababBookAdminSite(admin.AdminSite):
 
         if not request.user.is_superuser:
             return self._permission_denied(request)
-        form = CatalogBotForm(request.POST if request.method == "POST" else None)
+        if request.method == "POST" and request.POST.get("resume", "").isdigit():
+            from .iran_live import LIVE
+
+            with transaction.atomic():
+                job = CatalogBotJob.objects.select_for_update().filter(
+                    pk=int(request.POST["resume"]), mode__in=LIVE, status="failed").first()
+                if job and ("total" not in job.summary or job.summary.get("checked", 0) < job.summary["total"]):
+                    job.summary.pop("error", None)
+                    job.status = "queued"
+                    job.finished_at = None
+                    job.save(update_fields=["summary", "status", "finished_at"])
+                    messages.success(request, "درخواست ادامه در صف ثبت شد.")
+            return redirect("admin:store-catalog-bot")
+        if request.method == "POST" and request.POST.get("stop", "").isdigit():
+            from .iran_live import LIVE
+
+            CatalogBotJob.objects.filter(
+                pk=int(request.POST["stop"]), status__in=["running", "queued"], mode__in=LIVE
+            ).update(status="failed", finished_at=timezone.now())
+            messages.info(request, "اجرای زنده پس از پایان بسته جاری متوقف می‌شود.")
+            return redirect("admin:store-catalog-bot")
+        initial_mode = request.GET.get("mode", "live_both")
+        if initial_mode not in CatalogBotJob.Mode.values:
+            initial_mode = "live_both"
+        form = CatalogBotForm(
+            request.POST if request.method == "POST" else None,
+            initial={"mode": initial_mode, "preview": True},
+        )
         if request.method == "POST" and form.is_valid():
             from .catalog_bot import publisher_key
 
@@ -838,6 +866,7 @@ class KababBookAdminSite(admin.AdminSite):
             "title": "بات کاتالوگ ایران‌کتاب",
             "form": form,
             "jobs": CatalogBotJob.objects.order_by("-pk")[:30],
+            "active_jobs": CatalogBotJob.objects.filter(status__in=["queued", "running"]).count(),
             "publishers": Publisher.objects.order_by("name").values_list("name", flat=True),
         })
 
@@ -874,7 +903,7 @@ class KababBookAdminSite(admin.AdminSite):
                             messages.info(request, f"{result['skipped']} ردیف ثبت نشد؛ تطبیق کتاب یا اطلاعات لازم برای ایجاد کتاب تازه کامل نبود.")
                     if covers is not None:
                         linked, unmatched = covers
-                        messages.info(request, f"{linked} جلد به کتاب‌ها وصل شد. {unmatched} عکس کد منطبق نداشت.")
+                        messages.info(request, f"{linked} جلد به کتاب‌ها وصل شد. {unmatched} عکس ثبت نشد (کد منطبق نداشت یا عکس نامعتبر/بیش‌ازحد بزرگ بود).")
                     return redirect("admin:store-book-csv-import")
         context = {
             **self.each_context(request),
@@ -904,19 +933,8 @@ class KababBookAdminSite(admin.AdminSite):
     def supplier_sync_view(self, request):
         if not request.user.has_perm("store.view_suppliersource"):
             raise PermissionDenied
-        from django.core.management import call_command
         from .models import SupplierSource as SS
 
-        if request.method == "POST" and request.user.has_perm("store.change_suppliersource"):
-            slug = request.POST.get("source", "")
-            apply_flag = request.POST.get("apply") == "on"
-            try:
-                call_command("sync_supplier_catalogs", source=slug if slug else None, apply=apply_flag)
-                messages.success(request, f"همگام‌سازی {slug or 'همهٔ منبع‌ها'} انجام شد.")
-            except Exception as exc:
-                logger.error("Supplier sync failed (%s).", type(exc).__name__)
-                messages.error(request, "همگام‌سازی انجام نشد؛ تنظیمات منبع و گزارش فنی را بررسی کنید.")
-            return redirect(reverse("admin:store-supplier-sync"))
         sources = SS.objects.all().order_by("name")
         context = {
             **self.each_context(request), "title": "مدیریت قیمت و تأمین‌کننده‌ها",

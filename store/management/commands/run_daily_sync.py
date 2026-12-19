@@ -1,71 +1,57 @@
-"""ربات به‌روزرسانی روزانهٔ قیمت و موجودی از هر سه تأمین‌کننده.
-
-اجرا:
-    python manage.py run_daily_sync
-    python manage.py run_daily_sync --apply --import-new
-    python manage.py run_daily_sync --source cheshmehdis
-گزارش در logs/daily_sync.log نوشته می‌شود. برای زمان‌بندی روزانه در ویندوز:
-    powershell -File scripts\register_daily_task.ps1
-"""
-import datetime
-import sys
-import traceback
-from pathlib import Path
-
-from django.core.management import call_command
-from django.core.management.base import BaseCommand
-
-LOG_DIR = Path("logs")
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction, connection
+from django.utils import timezone
+from store.models import CatalogBotJob as Job
 
 
 class Command(BaseCommand):
-    help = "همگام‌سازی زمان‌بندی‌شدهٔ قیمت و موجودی از ققنوس، پخش چشمه و کتاب گستر"
+    help = "ثبت بررسی دوره‌ای ایران‌کتاب در صف پنل. اجرا توسط run_catalog_bot_job --loop"
 
     def add_arguments(self, parser):
-        parser.add_argument("--apply", action="store_true", default=True, help="اعمال قیمت مرجع روی فروشگاه (پیش‌فرض فعال)")
-        parser.add_argument("--no-apply", dest="apply", action="store_false", help="فقط ثبت پیشنهادها، بدون اعمال")
-        parser.add_argument("--import-new", action="store_true", help="کتاب‌های جدید چشمه هم وارد شود")
-        parser.add_argument("--sources", default="qoqnoosp,cheshmehdis,gbook", help="ترتیب منبع‌ها با ویرگول")
+        parser.add_argument(
+            "--mode",
+            choices=["live_price", "live_stock", "live_both", "repair"],
+            default="live_both",
+        )
+        parser.add_argument("--publisher", default="")
+        parser.add_argument("--nightly", action="store_true")
+        parser.add_argument("--apply", action="store_true")
+        parser.add_argument("--no-apply", action="store_true")
+        parser.add_argument(
+            "--import-new", action="store_true", help="گزینه قدیمی، نادیده گرفته می‌شود"
+        )
+        parser.add_argument("--sources", default="iranketab")
+        parser.add_argument(
+            "--allow-legacy-suppliers",
+            action="store_true",
+            help="کلید دستی قدیمی؛ منابع ققنوس/چشمه/کتاب گستر همچنان مجاز نیستند",
+        )
 
-    def handle(self, *args, **options):
-        LOG_DIR.mkdir(exist_ok=True)
-        log_path = LOG_DIR / "daily_sync.log"
-
-        class Tee:
-            def __init__(self, stream):
-                self.stream = stream
-                self.file = open(log_path, "a", encoding="utf-8")
-
-            def write(self, text):
-                self.stream.write(text)
-                self.file.write(text)
-
-            def flush(self):
-                self.stream.flush()
-                self.file.flush()
-
-            def isatty(self):
-                return False
-
-        stdout, stderr = sys.stdout, sys.stderr
-        sys.stdout = sys.stderr = Tee(stdout)
-        started = datetime.datetime.now()
-        self.stdout.write(f"\n===== شروع همگام‌سازی روزانه {started:%Y-%m-%d %H:%M:%S} =====")
-        failed = []
-        try:
-            for slug in [s.strip() for s in options["sources"].split(",") if s.strip()]:
-                self.stdout.write(f"--- منبع: {slug} ---")
-                try:
-                    kwargs = {"source": slug, "apply": options["apply"]}
-                    if slug == "cheshmehdis" and options["import_new"]:
-                        kwargs["import_new"] = True
-                    call_command("sync_supplier_catalogs", **kwargs)
-                except Exception as exc:
-                    failed.append(slug)
-                    self.stdout.write(f"خطا در {slug}: {exc}")
-                    traceback.print_exc()
-            self.stdout.write(f"===== پایان {datetime.datetime.now():%Y-%m-%d %H:%M:%S} — ناموفق: {failed or 'هیچ'} =====")
-        finally:
-            sys.stdout, sys.stderr = stdout, stderr
-        if failed:
-            raise SystemExit(1)
+    @transaction.atomic
+    def handle(self, *args, **opts):
+        if opts["sources"] != "iranketab":
+            raise CommandError("تنها منبع فعال ایران‌کتاب است.")
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(2815539302)")
+        params = dict(
+            mode=opts["mode"],
+            publisher=opts["publisher"].strip(),
+            preview=opts["no_apply"] or not opts["apply"],
+        )
+        if opts["nightly"]:
+            if params["mode"] != "live_both" or params["publisher"] or params["preview"]:
+                raise CommandError("اجرای شبانه فقط برای قیمت و موجودی کل کاتالوگ با --apply است.")
+            now = timezone.now()
+            day = timezone.localdate(now).isoformat()
+            if Job.objects.filter(summary__nightly_day=day).exists():
+                self.stdout.write("اجرای شبانه امروز از قبل ثبت شده است.")
+                return
+            job = Job.objects.create(**params, summary={"nightly_day": day, "nightly_started": now.isoformat()})
+            self.stdout.write(f"job={job.pk} preview=False")
+            return
+        if Job.objects.filter(**params, status__in=["queued", "running"]).exists():
+            self.stdout.write("درخواست مشابه در صف است.")
+            return
+        job = Job.objects.create(**params)
+        self.stdout.write(f"job={job.pk} preview={job.preview}")

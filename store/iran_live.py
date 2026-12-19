@@ -1,0 +1,418 @@
+"""Read one edition at a time. Network threads never hold DB connections or locks."""
+
+import hashlib
+import logging
+import os
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from io import BytesIO
+from urllib.parse import urljoin, urlsplit
+
+import requests
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.db.models import Count, Exists, F, OuterRef, Q
+from django.utils import timezone
+from PIL import Image, ImageOps
+
+from scripts.catalog_bot.scraper import BASE_URL, catalog_user_agent, parse_book_page, fa_to_en_digits
+from scripts.catalog_bot.edition_filter import is_signed_edition
+from .book_cover_import import MAX_IMAGE_BYTES
+from .catalog_bot import publisher_key
+from .models import Book, CatalogBotJob, OrderItem
+from .templatetags.book_media import generate_thumbnail
+
+log = logging.getLogger(__name__)
+Mode = CatalogBotJob.Mode
+LIVE = {Mode.REPAIR, Mode.LIVE_PRICE, Mode.LIVE_STOCK, Mode.LIVE_BOTH}
+STOCK_WINDOW = 128
+UNKNOWN_LIMIT = STOCK_WINDOW // 4
+FIELDS = ("pk", "code", "title", "isbn", "price", "sale_price", "stock", "cover_url")
+
+
+class Fetcher:
+    rate_lock = threading.Lock()
+    next_request = 0
+
+    def __init__(self, delay):
+        self.delay = delay
+        self.local = threading.local()
+        self.sessions = []
+        self.blocked = threading.Event()
+        self.stop_statuses = []
+
+    def close(self):
+        for session in self.sessions:
+            session.close()
+
+    def get(self, url, limit):
+        if not hasattr(self.local, "session"):
+            self.local.session = requests.Session()
+            self.local.session.headers["User-Agent"] = catalog_user_agent()
+            self.sessions.append(self.local.session)
+        original_path = urlsplit(url).path
+        for _ in range(5):
+            parts = urlsplit(url)
+            if parts.scheme != "https" or parts.netloc not in {
+                "www.iranketab.ir",
+                "iranketab.ir",
+            }:
+                raise ValueError("نشانی خارج از ایران‌کتاب")
+            with Fetcher.rate_lock:
+                time.sleep(max(0, Fetcher.next_request - time.monotonic()))
+                if self.blocked.is_set():
+                    raise ValueError("توقف منبع")
+                Fetcher.next_request = time.monotonic() + self.delay
+            with self.local.session.get(
+                url, timeout=(6, 18), stream=True, allow_redirects=False
+            ) as r:
+                if r.is_redirect:
+                    url = urljoin(url, r.headers["Location"])
+                    continue
+                if r.status_code in {403, 429, 503}:
+                    self.stop_statuses.append(r.status_code)
+                    self.blocked.set()
+                if r.status_code == 404 and re.fullmatch(r"/book/[0-9]+", original_path):
+                    if not re.fullmatch(re.escape(original_path) + r"(?:-[^/]+)?/?", parts.path):
+                        raise ValueError("تغییر مسیر به صفحه‌ای دیگر با پاسخ 404")
+                if r.status_code != 200:
+                    raise ValueError(f"HTTP {r.status_code}")
+                data = bytearray()
+                for chunk in r.iter_content(65536):
+                    data.extend(chunk)
+                    if len(data) > limit:
+                        raise ValueError("حجم بیش از حد")
+                return bytes(data)
+        raise ValueError("تغییر مسیر بیش از حد")
+
+    def read(self, book, mode):
+        try:
+            page = self.get(BASE_URL + "/book/" + book.code, 4_000_000).decode("utf-8")
+            rows = [r for r in parse_book_page(page) if r.code == book.code]
+            if len(rows) != 1 or not rows[0].title or is_signed_edition(rows[0].title):
+                raise ValueError("نسخه یکتا پیدا نشد")
+            row = rows[0]
+
+            def isbn(s):
+                return re.sub(r"[^0-9X]", "", fa_to_en_digits(s).upper())
+
+            if isbn(book.isbn) and isbn(row.isbn):
+                if isbn(book.isbn) != isbn(row.isbn):
+                    raise ValueError("اختلاف شابک")
+            elif publisher_key(book.title) != publisher_key(row.title):
+                raise ValueError("اختلاف عنوان")
+            if mode != Mode.REPAIR:
+                return row, None, ""
+            if not row.image_url:
+                raise ValueError("جلد در منبع پیدا نشد")
+            raw = self.get(urljoin(BASE_URL, row.image_url), MAX_IMAGE_BYTES)
+            return row, clean_cover(raw), ""
+        except (
+            ValueError,
+            OSError,
+            Image.DecompressionBombError,
+            requests.RequestException,
+        ) as exc:
+            return (
+                None,
+                None,
+                str(exc) if type(exc) is ValueError else type(exc).__name__,
+            )
+
+
+def clean_cover(data):
+    with Image.open(BytesIO(data), formats=["JPEG", "WEBP", "PNG"]) as im:
+        if im.width * im.height > 16_000_000 or min(im.size) < 40:
+            raise ValueError("ابعاد نامعتبر جلد")
+        out = BytesIO()
+        ImageOps.exif_transpose(im).convert("RGB").save(out, "JPEG", quality=91)
+        if out.tell() > MAX_IMAGE_BYTES:
+            raise ValueError("جلد بزرگ‌تر از سقف مجاز")
+        return out.getvalue()
+
+
+def changes(book, row, image, mode):
+    values, warnings = {}, []
+    if mode == Mode.REPAIR:
+        name = "book-covers/" + hashlib.sha256(image).hexdigest() + ".jpg"
+        return {"cover_url": default_storage.url(name)}, warnings
+    if mode in {Mode.LIVE_PRICE, Mode.LIVE_BOTH}:
+        price = int(row.price) if re.fullmatch(r"[0-9]{1,10}", row.price) else 0
+        if not 0 < price <= 2147483647:
+            warnings.append("قیمت نامشخص")
+        elif price < (book.sale_price or 0):
+            warnings.append("قیمت کمتر از تخفیف دستی")
+        elif book.price != price:
+            values["price"] = price
+    if mode in {Mode.LIVE_STOCK, Mode.LIVE_BOTH}:
+        if row.stock_status == "ناموجود":
+            if book.stock:
+                values["stock"] = 0
+                values["last_stock_status_reason"] = "explicit"
+        elif row.stock_status == "موجود" and values.get("price", book.price) > 0:
+            if book.stock == 0:
+                values["stock"] = 1
+                values["last_stock_status_reason"] = "explicit"
+        elif row.stock_status in {"", "نامشخص"}:
+            warnings.append("موجودی نامشخص")
+        else:
+            warnings.append("موجودی نامشخص یا فاقد قیمت")
+    return values, warnings
+
+
+def save_change(book, values, image):
+    # Re-check all relevant values after the HTTP request, including checkout stock.
+    current = Book.objects.filter(**{k: getattr(book, k) for k in FIELDS})
+    if image is not None:
+        name = "book-covers/" + hashlib.sha256(image).hexdigest() + ".jpg"
+        if not default_storage.exists(name):
+            name = default_storage.save(name, ContentFile(image))
+        values["cover_url"] = default_storage.url(name)
+        generate_thumbnail(name)
+    return current.update(**values) == 1
+
+
+def selection(job, summary):
+    qs = Book.objects.filter(
+        pk__gt=summary.get("cursor", 0), code__regex=r"^[0-9]{1,40}$"
+    )
+    if summary.get("codes"):
+        qs = qs.filter(code__in=summary["codes"])
+    if job.publisher:
+        from .models import Publisher
+
+        ids = [
+            pk
+            for pk, name in Publisher.objects.values_list("pk", "name")
+            if publisher_key(name) == publisher_key(job.publisher)
+        ]
+        qs = qs.filter(publisher_id__in=ids)
+    if job.mode == Mode.REPAIR:
+        qs = qs.filter(cover_url="")
+    return qs.only(*FIELDS).order_by("pk")
+
+
+def _record_seen(book):
+    Book.objects.filter(pk=book.pk, consecutive_missed_runs=book.consecutive_missed_runs).update(
+        last_seen_on_iranketab_at=timezone.now(), consecutive_missed_runs=0
+    )
+
+
+def _record_missed(book):
+    """Count at most one confirmed book-page 404 per local calendar date."""
+    day = timezone.localdate()
+    previous_day = book.last_iranketab_404_on
+    if previous_day and previous_day >= day:
+        return False
+    missed = min(32767, book.consecutive_missed_runs + 1) if previous_day else 1
+    values = {"consecutive_missed_runs": missed, "last_iranketab_404_on": day}
+    if missed >= 3:
+        values.update(stock=0, last_stock_status_reason="not_seen_3_days")
+    updated = Book.objects.filter(
+        pk=book.pk, code=book.code, stock=book.stock,
+        consecutive_missed_runs=book.consecutive_missed_runs,
+        last_iranketab_404_on=previous_day,
+    ).update(**values)
+    return bool(updated and missed >= 3 and book.stock)
+
+
+def _record_cover_attempt(book, success):
+    Book.objects.filter(pk=book.pk).update(
+        cover_download_attempts=0 if success else book.cover_download_attempts + 1,
+        last_cover_attempt_at=timezone.now(),
+    )
+
+
+def nightly_selection(qs, started):
+    recent = OrderItem.objects.filter(
+        book_id=OuterRef("pk"), order__created_at__gte=started - timedelta(days=30)
+    )
+    return (
+        qs.annotate(recently_ordered=Exists(recent))
+        .filter(Q(last_iranketab_check_at__isnull=True) | Q(last_iranketab_check_at__lt=started))
+        .filter(
+            Q(stock__gt=0) | Q(recently_ordered=True)
+            | Q(last_iranketab_check_at__isnull=True)
+            | Q(last_iranketab_check_at__lte=started - timedelta(days=7))
+        )
+        .alias(priority=Q(stock__gt=0) | Q(recently_ordered=True))
+        .order_by("-priority", F("last_iranketab_check_at").asc(nulls_first=True), "pk")
+    )
+
+
+def run_live(job, workers=3, delay=1, one_batch=False):
+    s = dict(job.summary)
+    for key in (
+        "checked",
+        "updated",
+        "changed",
+        "skipped",
+        "errors",
+        "warnings",
+        "covers",
+        "prices",
+        "stocks",
+        "failed_batches",
+        "unchanged",
+        "brakes",
+        "unknown_stock",
+        "missed_zeroed",
+    ):
+        s.setdefault(key, 0)
+    s.setdefault("examples", [])
+    s.setdefault("issues", [])
+    started = datetime.fromisoformat(s["nightly_started"]) if s.get("nightly_started") else None
+    qs = selection(job, {} if started else s)
+    if started:
+        qs = nightly_selection(qs, started)
+    if "total" not in s:
+        s["last_pk"] = qs.order_by("-pk").values_list("pk", flat=True).first() or 0
+        s["total"] = min(qs.count(), s.get("limit") or 10**12)
+        if s.get("codes"):
+            s["missing_codes"] = sorted(
+                set(s["codes"]) - set(qs.values_list("code", flat=True))
+            )
+    qs = qs.filter(pk__lte=s["last_pk"])
+    window = s.get("stock_window", [])
+    client = Fetcher(delay)
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            while s["checked"] < s["total"]:
+                if started and timezone.now() >= started + timedelta(hours=20):
+                    s["budget_exhausted"] = True
+                    break
+                if not CatalogBotJob.objects.filter(
+                    pk=job.pk, status="running"
+                ).exists():
+                    break
+                books = list(
+                    (qs if started else qs.filter(pk__gt=s.get("cursor", 0)))[
+                        : min(16, s["total"] - s["checked"])
+                    ]
+                )
+                if not books:
+                    break
+                duplicates = set(
+                    Book.objects.filter(code__in=[b.code for b in books])
+                    .order_by()
+                    .values("code")
+                    .annotate(n=Count("pk"))
+                    .filter(n__gt=1)
+                    .values_list("code", flat=True)
+                )
+                futures = {
+                    b.pk: pool.submit(client.read, b, job.mode)
+                    for b in books
+                    if b.code not in duplicates
+                }
+                results = {pk: future.result() for pk, future in futures.items()}
+                timeouts = sum(
+                    result[2] in {"Timeout", "ConnectTimeout", "ReadTimeout"}
+                    for result in results.values()
+                )
+                if client.blocked.is_set() or timeouts >= 6:
+                    if getattr(client, "stop_statuses", []):
+                        s["http_stop_counts"] = {
+                            str(code): client.stop_statuses.count(code) for code in (403, 429, 503)
+                        }
+                    s["timeouts_in_stopped_batch"] = timeouts
+                    s["backoff_on"] = timezone.localdate().isoformat()
+                    s["rate_trial"] = os.getenv("KABAB_IRANKETAB_RATE_TRIAL", "")
+                    s["next_delay"] = 1.0 if delay == 0.5 else 2.0
+                    CatalogBotJob.objects.filter(pk=job.pk, status="running").update(summary=s)
+                    raise ValueError("محدودیت یا تایم‌اوت ایران‌کتاب؛ توقف تا روز بعد و افزایش فاصله درخواست‌ها.")
+                stock_brake = False
+                if job.mode in {Mode.LIVE_STOCK, Mode.LIVE_BOTH}:
+                    observations = [
+                        int(row.stock_status not in {"موجود", "ناموجود"})
+                        for row, _image, error in results.values() if not error
+                    ]
+                    s["unknown_stock"] += sum(observations)
+                    for observation in observations:
+                        window = (window + [observation])[-STOCK_WINDOW:]
+                        stock_brake |= len(window) == STOCK_WINDOW and sum(window) > UNKNOWN_LIMIT
+                    s["stock_window"] = window
+                    s["brakes"] += int(stock_brake)
+                before_changed, before_errors = s["changed"], s["errors"]
+                for book in books:
+                    row, image, error = (
+                        results[book.pk]
+                        if book.pk in results
+                        else (None, None, "کد تکراری")
+                    )
+                    s["cursor"] = book.pk
+                    s["checked"] += 1
+                    fields, notes = {}, []
+                    if not error:
+                        fields, notes = changes(book, row, image, job.mode)
+                        if fields:
+                            names = {"price": "قیمت", "stock": "موجودی"}
+                            label = "، ".join(
+                                f"{names[key]} از {getattr(book, key)} به {v}"
+                                if key != "cover_url"
+                                else "جلد جدید"
+                                for key, v in fields.items()
+                                if key in names or key == "cover_url"
+                            )
+                            if not job.preview:
+                                try:
+                                    if not save_change(book, fields, image):
+                                        error = "تغییر هم‌زمان کتاب"
+                                except OSError:
+                                    error = "خطای ذخیره جلد"
+                            if not error:
+                                s["changed"] += 1
+                                s["updated"] += int(not job.preview)
+                                for key, counter in (
+                                    ("price", "prices"),
+                                    ("stock", "stocks"),
+                                    ("cover_url", "covers"),
+                                ):
+                                    s[counter] += int(key in fields)
+                                if len(s["examples"]) < 30:
+                                    s["examples"].append(
+                                        f"{book.code} · {book.title} · {label}"
+                                    )
+                        elif not notes:
+                            s["unchanged"] += 1
+                    if not error and not job.preview:
+                        _record_seen(book)
+                        if job.mode == Mode.REPAIR and image is not None:
+                            _record_cover_attempt(book, True)
+                    elif error == "HTTP 404" and not job.preview and job.mode != Mode.REPAIR:
+                        if _record_missed(book):
+                            s["missed_zeroed"] += 1
+                    if error and job.mode == Mode.REPAIR and not job.preview:
+                        _record_cover_attempt(book, False)
+                    if error or notes:
+                        reason = error or "، ".join(notes)
+                        s["errors" if error else "warnings"] += 1
+                        s["skipped"] += int(bool(error) or not fields)
+                        log.warning(
+                            "IranKetab job=%s code=%s %s", job.pk, book.code, reason
+                        )
+                        if len(s["issues"]) < 30:
+                            s["issues"].append(f"{book.code} · {reason}")
+                if started and not job.preview:
+                    Book.objects.filter(pk__in=[book.pk for book in books]).update(
+                        last_iranketab_check_at=timezone.now()
+                    )
+                CatalogBotJob.objects.filter(
+                    pk=job.pk, status__in=["running", "failed"]
+                ).update(summary=s)
+                log.info(
+                    "IranKetab job=%s checked=%s changed=%s failed=%s",
+                    job.pk, len(books), s["changed"] - before_changed, s["errors"] - before_errors,
+                )
+                if stock_brake:
+                    reason = "ترمز ایمنی: بیش از ۲۵٪ از ۱۲۸ نتیجهٔ اخیر نامشخص بود؛ اجرا متوقف شد."
+                    log.warning("IranKetab job=%s %s", job.pk, reason)
+                    raise ValueError(reason)
+                if one_batch and s["checked"] < s["total"]:
+                    return s, False
+    finally:
+        client.close()
+    return s, True

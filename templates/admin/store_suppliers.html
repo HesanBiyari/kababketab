@@ -2,18 +2,9 @@
 {% block content %}
 <main class="kb" style="max-width:900px">
 <section class="kb-panel">
-<h2>همگام‌سازی دستی</h2>
-<p>با هر اجرا، قیمت و موجودی از منبع خوانده و به‌عنوان پیشنهاد ثبت می‌شود؛ اگر «اعمال روی فروشگاه» را بزنید، طبق سیاست هر منبع قیمت و موجودی کتاب‌ها هم به‌روز می‌شود.</p>
-<form method="post" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:14px 0">{% csrf_token %}
-<label style="display:flex;flex-direction:column;gap:4px">منبع
-<select name="source">
-<option value="">همهٔ منبع‌های فعال</option>
-{% for source in sources %}<option value="{{ source.slug }}">{{ source.name }}</option>{% endfor %}
-</select></label>
-<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="apply" checked> اعمال روی فروشگاه</label>
-<button type="submit" class="button default">اجرای همگام‌سازی</button>
-</form>
-<p><small>ربات روزانه: تسک ویندوز «KababBookDailySync» ساعت ۰۴:۰۰ اجرا می‌شود (ثبت با <code>scripts\register_daily_task.ps1</code>). گزارش کامل در <code>logs\daily_sync.log</code>.</small></p>
+<h2>همگام‌سازی کاتالوگ</h2>
+<p>قیمت، موجودی و جلد کتاب‌ها فقط از ایران‌کتاب به‌روز می‌شود.</p>
+{% if request.user.is_superuser %}<p><a href="{% url 'admin:store-catalog-bot' %}">بات کاتالوگ ایران‌کتاب</a></p>{% endif %}
 </section>
 <section class="kb-panel">
 <h2>منبع‌ها</h2>

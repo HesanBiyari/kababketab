@@ -38,6 +38,7 @@ ALIASES = {
     "cover_url": ("cover_url", "نشانی جلد", "تصویر جلد", "آدرس تصویر جلد"),
     "is_featured": ("is_featured", "پیشنهاد ویژه"),
     "source_availability": ("source_availability", "وضعیت موجودی",),
+    "source_availability_reason": ("source_availability_reason", "دلیل وضعیت موجودی", "علت وضعیت موجودی"),
 }
 HEADER_MAP = {alias.strip().casefold(): key for key, aliases in ALIASES.items() for alias in aliases}
 INTEGER_FIELDS = {
@@ -153,7 +154,7 @@ def _find_book(row):
     return matches[0] if matches else None
 
 
-def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False, create_only=False):
+def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False, create_only=False, unknown_as_unavailable=False):
     """Upsert books by ISBN/code/slug. Any invalid row rolls back the full file."""
     rows = _read_csv(uploaded_file)
     created = updated = skipped = 0
@@ -168,12 +169,14 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
                         raise ValueError("برای به‌روزرسانی قیمت و موجودی، شابک یا کد کتاب لازم است.")
                     row = {field: row[field] for field in (
                         "isbn", "code", "slug", "price", "sale_price", "stock", "source_availability",
+                        "source_availability_reason",
                     ) if field in row}
                 book = _find_book(row)
                 is_new = book is None
                 if (is_new and (price_stock_only or existing_only)) or (not is_new and create_only):
                     skipped += 1
                     continue
+                before = None if is_new else (book.price, book.sale_price, book.stock, book.last_stock_status_reason)
                 price_missing = not row.get("price")
                 source_availability = row.get("source_availability", "").replace("‌", "").replace("ي", "ی")
                 if is_new:
@@ -187,7 +190,7 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
                             skipped += 1
                             continue
                         raise ValueError("برای کتاب تازه، قیمت پشت جلد لازم است.")
-                    if source_availability == "نامشخص" and not row.get("stock"):
+                    if source_availability == "نامشخص" and not row.get("stock") and not unknown_as_unavailable:
                         skipped += 1
                         continue
                     book = Book(title=title, slug=row.get("slug", "").strip() or _unique_slug(Book, title))
@@ -213,10 +216,24 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
 
                 # The standard CSV price is the publisher's undiscounted list price.
                 # A non-empty legacy sale_price column remains an explicit per-book override.
-                if row.get("price", "").strip() and not row.get("sale_price", "").strip():
+                if "source_availability" not in row and row.get("price", "").strip() and not row.get("sale_price", "").strip():
                     book.sale_price = None
 
-                if source_availability == "ناموجود":
+                raw_reason = row.get("source_availability_reason", "").strip().casefold()
+                if raw_reason in {"explicit", "صریح", "صريح"}:
+                    status_reason = "explicit"
+                elif raw_reason in {"unknown", "نامشخص"}:
+                    status_reason = "unknown"
+                elif source_availability in {"موجود", "ناموجود"}:
+                    status_reason = "explicit"
+                elif source_availability == "نامشخص":
+                    status_reason = "unknown"
+                else:
+                    status_reason = ""
+                if status_reason:
+                    book.last_stock_status_reason = status_reason
+
+                if source_availability == "ناموجود" or (unknown_as_unavailable and source_availability == "نامشخص"):
                     book.stock = 0
                 elif source_availability == "موجود" and book.price > 0:
                     book.stock = max(1, book.stock)
@@ -251,9 +268,12 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
 
                 if book.sale_price is not None and book.sale_price > book.price:
                     raise ValueError("قیمت با تخفیف نمی‌تواند از قیمت اصلی بیشتر باشد.")
+                if price_stock_only and before == (book.price, book.sale_price, book.stock, book.last_stock_status_reason):
+                    skipped += 1
+                    continue
                 book.full_clean(exclude=["categories"])
                 if price_stock_only:
-                    book.save(update_fields=["price", "sale_price", "stock"])
+                    book.save(update_fields=["price", "sale_price", "stock", "last_stock_status_reason"])
                 else:
                     book.save()
                 if getattr(book, "_csv_categories", None):

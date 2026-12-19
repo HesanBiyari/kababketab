@@ -2,18 +2,43 @@ import csv
 import io
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from django import forms
 from django.core.files.base import ContentFile
 from django.db import transaction
+from django.utils import timezone
 
 from .book_cover_import import MAX_IMAGE_BYTES, import_book_covers
 from .book_csv_import import BookCSVImportError, HEADER_MAP, _number, import_books_csv
-from .models import Book, CatalogBotJob
+from .models import Book, CatalogBotJob, Publisher
 
 
 class CatalogBotForm(forms.ModelForm):
+    codes = forms.CharField(required=False, max_length=4000, label="کدهای ایران‌کتاب برای اجرای زنده",
+                            help_text="اختیاری، حداکثر ۱۰۰ کد با فاصله یا ویرگول")
+    limit = forms.IntegerField(required=False, min_value=1, label="حداکثر کتاب در اجرای زنده",
+                               help_text="خالی برای همه. برای آزمایش ابتدا ۱۰ کتاب انتخاب کنید.")
+
+    def clean_codes(self):
+        value = self.cleaned_data["codes"]
+        codes = list(dict.fromkeys(c for c in re.split(r"[,،\s]+", value) if c))
+        if len(codes) > 100 or any(not re.fullmatch(r"\d{1,40}", c) for c in codes):
+            raise forms.ValidationError("حداکثر ۱۰۰ کد عددی مجاز است.")
+        return ["".join(str(int(ch)) for ch in c) for c in codes]
+
+    def clean(self):
+        data = super().clean()
+        from .iran_live import LIVE
+        if data.get("mode") not in LIVE and (data.get("codes") or data.get("limit")):
+            raise forms.ValidationError("محدودیت تعداد و کدها فقط برای حالت زنده است.")
+        return data
+
+    def save(self, commit=True):
+        self.instance.summary = {k: self.cleaned_data[k] for k in ("codes", "limit") if self.cleaned_data[k]}
+        return super().save(commit=commit)
+
     class Meta:
         model = CatalogBotJob
         fields = ("mode", "publisher", "preview")
@@ -62,7 +87,26 @@ def source_rows(source, publisher):
             row.setdefault("source_availability", "نامشخص")
             if row["source_availability"].replace("‌", "") not in {"موجود", "ناموجود"}:
                 row["source_availability"] = "نامشخص"
+            raw_reason = row.get("source_availability_reason", "").strip().casefold()
+            if raw_reason in {"explicit", "صریح", "صريح"}:
+                row["source_availability_reason"] = "explicit"
+            elif raw_reason in {"unknown", "نامشخص"}:
+                row["source_availability_reason"] = "unknown"
+            elif row["source_availability"] in {"موجود", "ناموجود"}:
+                row["source_availability_reason"] = "explicit"
+            else:
+                row["source_availability_reason"] = "unknown"
             yield row
+
+
+LEGACY_COVER_HOSTS = ("qoqnoosp.com", "cheshmehdis.com")
+
+
+def _is_legacy_external_cover(value):
+    parts = urlsplit(value or "")
+    return parts.scheme in {"http", "https"} and any(
+        parts.netloc.endswith(host) for host in LEGACY_COVER_HOSTS
+    )
 
 
 def apply_covers(rows, existing, images, preview):
@@ -70,13 +114,21 @@ def apply_covers(rows, existing, images, preview):
     for row in rows:
         code = row["code"]
         books = existing.get(code, [])
-        if len(books) != 1 or books[0].cover_url:
+        if len(books) != 1:
             continue
-        if normalize_title(books[0].title) != normalize_title(row["title"]):
+        book = books[0]
+        if book.cover_url and not _is_legacy_external_cover(book.cover_url):
+            continue
+        if normalize_title(book.title) != normalize_title(row["title"]):
             continue
         image = images / f"{code}.jpg"
         if image.is_file() and 0 < image.stat().st_size <= MAX_IMAGE_BYTES:
             selected.append(image)
+        elif not preview:
+            Book.objects.filter(pk=book.pk).update(
+                cover_download_attempts=book.cover_download_attempts + 1,
+                last_cover_attempt_at=timezone.now(),
+            )
     if preview or not selected:
         return len(selected), 0
     data = io.BytesIO()
@@ -84,6 +136,10 @@ def apply_covers(rows, existing, images, preview):
         for image in selected:
             archive.write(image, image.name)
     linked, _ = import_book_covers(ContentFile(data.getvalue()))
+    if linked:
+        Book.objects.filter(code__in=[image.stem for image in selected]).update(
+            cover_download_attempts=0, last_cover_attempt_at=timezone.now()
+        )
     return len(selected), linked
 
 
@@ -100,9 +156,14 @@ def run_job(job, source):
     if not rows:
         raise ValueError("برای محدودهٔ انتخابی ردیفی در خروجی بات پیدا نشد.")
 
+    unknown_stock = sum(1 for row in rows.values() if row.get("source_availability") == "نامشخص")
+    stock_brake = len(rows) >= 128 and unknown_stock * 4 > len(rows)
     summary = dict(matched=0, new_candidates=0, created=0, updated=0,
                    cover_candidates=0, covers=0, skipped=len(repeats), failed_batches=0,
-                   missing_price=0, isbn_review=0, ready_new=0)
+                   missing_price=0, isbn_review=0, ready_new=0,
+                   total_rows=len(rows), unknown_stock=unknown_stock,
+                   stock_brake=stock_brake,
+                   brake_reason="unknown_over_25_percent" if stock_brake else "")
     items = list(rows.values())
     for start in range(0, len(items), 16):
         batch = items[start:start + 16]
@@ -143,6 +204,8 @@ def run_job(job, source):
                     if job.mode in {job.Mode.FULL, job.Mode.NEW} and row["code"] not in matches and row["source_availability"] == "نامشخص":
                         # List a new title with unknown availability without offering it for purchase.
                         row = {**row, "stock": "0"}
+                    if row.get("source_availability") in {"نامشخص", ""} and row["code"] in matches:
+                        row = {**row, "stock": "", "source_availability": "", "source_availability_reason": ""}
                     records.append(row)
                 if records and not job.preview:
                     output = io.StringIO(newline="")
@@ -154,7 +217,8 @@ def run_job(job, source):
                         result = import_books_csv(ContentFile(output.getvalue().encode("utf-8")),
                                                   price_stock_only=job.mode == job.Mode.PRICE,
                                                   existing_only=job.mode in {job.Mode.PRICE, job.Mode.DETAILS},
-                                                  create_only=job.mode == job.Mode.NEW)
+                                                  create_only=job.mode == job.Mode.NEW,
+                                                  unknown_as_unavailable=False)
                     except BookCSVImportError:
                         summary["failed_batches"] += 1
                         summary["skipped"] += len(records)
@@ -162,8 +226,10 @@ def run_job(job, source):
                         for field in ("created", "updated", "skipped"):
                             summary[field] += result[field]
 
-            if job.mode in {job.Mode.COVERS, job.Mode.FULL}:
-                if job.mode == job.Mode.FULL and not job.preview:
+            if job.mode in {job.Mode.COVERS, job.Mode.FULL, job.Mode.NEW}:
+                if job.mode == job.Mode.NEW:
+                    batch = [row for row in batch if row["code"] not in matches]
+                if job.mode in {job.Mode.FULL, job.Mode.NEW} and not job.preview:
                     for book in Book.objects.select_for_update().filter(code__in=codes).only("code", "title", "cover_url"):
                         if book.code not in matches:
                             matches.setdefault(book.code, []).append(book)
@@ -175,4 +241,6 @@ def run_job(job, source):
                     summary["cover_candidates"] += candidates
                     summary["covers"] += linked
         CatalogBotJob.objects.filter(pk=job.pk).update(summary=summary)
+    if stock_brake:
+        raise ValueError("ترمز ایمنی: بیش از ۲۵٪ از ردیف‌های فایل موجودی نامشخص دارند.")
     return summary

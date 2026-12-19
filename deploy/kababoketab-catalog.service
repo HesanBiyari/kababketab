@@ -1,0 +1,22 @@
+[Unit]
+Description=Kababoketab IranKetab catalog queue
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kababoketab
+Group=www-data
+WorkingDirectory=/srv/kababoketab
+EnvironmentFile=/etc/kababoketab/kababoketab.env
+ExecStart=/srv/kababoketab/.venv/bin/python -u manage.py run_catalog_bot_job --loop --workers 3 --log-file /srv/kababoketab/logs/catalog-bot.log --settings=config.settings.production
+Restart=on-failure
+RestartSec=15
+UMask=0007
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

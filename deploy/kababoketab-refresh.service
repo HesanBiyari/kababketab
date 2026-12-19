@@ -1,0 +1,14 @@
+[Unit]
+Description=Queue an IranKetab price and availability check
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=kababoketab
+Group=www-data
+WorkingDirectory=/srv/kababoketab
+EnvironmentFile=/etc/kababoketab/kababoketab.env
+ExecStart=/srv/kababoketab/.venv/bin/python manage.py run_daily_sync --mode live_both --nightly --apply --settings=config.settings.production
+UMask=0007
+PrivateTmp=true
+NoNewPrivileges=true

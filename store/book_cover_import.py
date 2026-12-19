@@ -1,10 +1,12 @@
 import hashlib
+import io
 import re
 from pathlib import PurePosixPath
 from zipfile import BadZipFile, ZipFile
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from PIL import Image, ImageOps
 
 from .book_csv_import import BookCSVImportError
 from .models import Book
@@ -13,61 +15,110 @@ from .templatetags.book_media import generate_thumbnail
 
 MAX_COVER_ZIP_BYTES = 100 * 1024 * 1024
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+# Entries larger than this are skipped (not converted) to bound zip-bomb risk;
+# ordinary covers above 5 MB are downscaled instead of rejected.
+MAX_IMAGE_ENTRY_BYTES = 25 * 1024 * 1024
+ALLOWED_SUFFIXES = {".jpg", ".jpeg", ".webp", ".png"}
+
+
+def normalize_cover_image(data):
+    """Validate by content and return (bytes, extension).
+
+    Accepts real JPEG, WebP and PNG (by magic/format, not file name).
+    PNG and oversized images are converted/downscaled to JPEG <= 5 MB.
+    Raises ValueError for anything that is not a usable cover image.
+    """
+    try:
+        image_obj = Image.open(io.BytesIO(data))
+        image_obj.load()
+    except Exception as exc:
+        raise ValueError("عکس قابل خواندن نیست") from exc
+    with image_obj as im:
+        fmt = (im.format or "").upper()
+        if fmt not in {"JPEG", "PNG", "WEBP"}:
+            raise ValueError(f"قالب نامعتبر عکس: {fmt or '?'}")
+        if im.width * im.height > 16_000_000 or min(im.size) < 40:
+            raise ValueError("ابعاد نامعتبر عکس")
+        if fmt == "JPEG" and len(data) <= MAX_IMAGE_BYTES:
+            return data, "jpg"
+        if fmt == "WEBP" and len(data) <= MAX_IMAGE_BYTES:
+            return data, "webp"
+        image = ImageOps.exif_transpose(im).convert("RGB")
+    for _ in range(8):
+        out = io.BytesIO()
+        image.save(out, "JPEG", quality=91)
+        payload = out.getvalue()
+        if len(payload) <= MAX_IMAGE_BYTES:
+            return payload, "jpg"
+        width, height = image.size
+        if max(width, height) <= 80:
+            break
+        image = image.resize((max(1, width // 2), max(1, height // 2)))
+    raise ValueError("عکس پس از کوچک‌سازی هم بزرگ‌تر از سقف مجاز است")
 
 
 def import_book_covers(upload):
+    """Link covers by book code; skip (and count) bad images individually."""
     if upload.size > MAX_COVER_ZIP_BYTES:
         raise BookCSVImportError(["سقف فایل ZIP جلدها ۱۰۰ مگابایت است."])
 
     try:
         with ZipFile(upload) as archive:
             entries = {}
+            skipped = []
             members = archive.infolist()
             if len(members) > 10_000:
                 raise BookCSVImportError(["هر ZIP حداکثر ۱۰٬۰۰۰ عضو می‌پذیرد."])
             for member in members:
                 name = PurePosixPath(member.filename.replace("\\", "/"))
-                if member.is_dir() or name.suffix.lower() not in {".jpg", ".jpeg", ".webp"}:
+                if member.is_dir() or name.suffix.lower() not in ALLOWED_SUFFIXES:
                     continue
                 if not re.fullmatch(r"[0-9]{1,40}", name.stem):
                     continue
                 if name.stem in entries:
-                    raise BookCSVImportError([f"برای کد {name.stem} بیش از یک عکس در ZIP وجود دارد."])
-                if member.file_size > MAX_IMAGE_BYTES:
-                    raise BookCSVImportError([f"سقف هر عکس ۵ مگابایت است. کد کتاب {name.stem}"])
+                    skipped.append(name.stem)
+                    continue
+                if member.file_size > MAX_IMAGE_ENTRY_BYTES:
+                    skipped.append(name.stem)
+                    continue
                 entries[name.stem] = member
             if not entries:
                 raise BookCSVImportError(["در ZIP عکسی با نام کد کتاب، مانند 219650.jpg، پیدا نشد."])
-            if len(entries) > 5000 or sum(member.file_size for member in entries.values()) > MAX_COVER_ZIP_BYTES:
-                raise BookCSVImportError(["هر بسته حداکثر ۵۰۰۰ جلد و ۱۰۰ مگابایت عکس بازشده می‌پذیرد."])
+            if len(entries) > 5000:
+                raise BookCSVImportError(["هر بسته حداکثر ۵۰۰۰ جلد می‌پذیرد."])
 
             books = {}
+            duplicate_codes = set()
             codes = list(entries)
             for start in range(0, len(codes), 500):
                 for book in Book.objects.filter(code__in=codes[start:start + 500]).only("code", "cover_url"):
                     if book.code in books:
-                        raise BookCSVImportError([f"کد {book.code} به چند کتاب اشاره می‌کند."])
+                        duplicate_codes.add(book.code)
+                        continue
                     books[book.code] = book
+            for code in duplicate_codes:
+                books.pop(code, None)
+                skipped.append(code)
+            skipped.extend(code for code in entries if code not in books and code not in duplicate_codes)
 
-            covers = []
+            prepared = []
             for code, book in books.items():
-                data = archive.read(entries[code])
-                if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-                    extension = "webp"
-                elif data.startswith(b"\xff\xd8\xff"):
-                    extension = "jpg"
-                else:
-                    raise BookCSVImportError([f"عکس کد {code} باید JPEG یا WebP باشد."])
+                try:
+                    data, extension = normalize_cover_image(archive.read(entries[code]))
+                except Exception:
+                    skipped.append(code)
+                    continue
                 digest = hashlib.sha256(data).hexdigest()
-                covers.append((book, f"book-covers/{digest}.{extension}"))
+                prepared.append((book, data, f"book-covers/{digest}.{extension}"))
 
-            for book, name in covers:
+            for book, data, name in prepared:
                 if not default_storage.exists(name):
-                    name = default_storage.save(name, ContentFile(archive.read(entries[book.code])))
+                    name = default_storage.save(name, ContentFile(data))
                 book.cover_url = default_storage.url(name)
                 generate_thumbnail(name)
-            Book.objects.bulk_update(books.values(), ["cover_url"])
+            if prepared:
+                Book.objects.bulk_update([book for book, _, _ in prepared], ["cover_url"])
     except (BadZipFile, RuntimeError, NotImplementedError) as exc:
         raise BookCSVImportError(["فایل ZIP خراب است یا با رمز یا فشرده‌سازی پشتیبانی‌نشده ساخته شده است."]) from exc
 
-    return len(books), len(entries) - len(books)
+    return len(prepared), len(skipped)

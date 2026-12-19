@@ -48,17 +48,23 @@ from tqdm import tqdm
 # تنظیمات و ثابت‌های کلی
 # ─────────────────────────────────────────────────────────────────────────────
 
-from publisher_catalog import read_publishers
-from edition_filter import is_signed_edition
+if __package__:
+    from .publisher_catalog import read_publishers
+    from .edition_filter import is_signed_edition
+else:
+    from publisher_catalog import read_publishers
+    from edition_filter import is_signed_edition
 
 BASE_URL = "https://www.iranketab.ir"
 LOGGER_NAME = "iranketab"
 
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/124.0.0.0 Safari/537.36"
-)
+def catalog_user_agent():
+    contact = os.getenv("KABAB_IRANKETAB_CONTACT_EMAIL", "").strip()
+    identify = "KababoketabCatalog/2 (+https://kababoketab.com/"
+    return f"{identify}; {contact})" if contact else f"{identify})"
+
+
+USER_AGENT = catalog_user_agent()
 
 # ستون‌های خروجی CSV (نام‌ها فارسی هستند تا در اکسل خوانا باشند)
 CSV_COLUMNS = [
@@ -76,6 +82,7 @@ CSV_COLUMNS = [
     "سال انتشار شمسی",
     "سری چاپ",
     "وضعیت موجودی",
+    "دلیل وضعیت موجودی",
     "قیمت پشت جلد (تومان)",
     "درصد تخفیف",
     "مسیر عکس",
@@ -293,6 +300,46 @@ class HttpClient:
             response.encoding = "utf-8"
         return response.text
 
+    def normalize_image_bytes(self, data: bytes):
+        """Validate by content; convert PNG/oversized to JPEG <= 5MB. None if invalid."""
+        if data.startswith(b"\xff\xd8\xff"):
+            kind = "JPEG"
+        elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+            kind = "PNG"
+        elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            kind = "WEBP"
+        else:
+            return None
+        if kind in {"JPEG", "WEBP"} and len(data) <= 5 * 1024 * 1024:
+            return data
+        try:
+            from io import BytesIO
+
+            from PIL import Image, ImageOps
+        except Exception:
+            return None
+        try:
+            with Image.open(BytesIO(data)) as im:
+                if (im.format or "").upper() not in {"JPEG", "PNG", "WEBP"}:
+                    return None
+                if im.width * im.height > 16_000_000 or min(im.size) < 40:
+                    return None
+                image = ImageOps.exif_transpose(im).convert("RGB")
+        except Exception:
+            return None
+        for _ in range(8):
+            from io import BytesIO
+
+            out = BytesIO()
+            image.save(out, "JPEG", quality=91)
+            if out.tell() <= 5 * 1024 * 1024:
+                return out.getvalue()
+            width, height = image.size
+            if max(width, height) <= 80:
+                break
+            image = image.resize((max(1, width // 2), max(1, height // 2)))
+        return None
+
     def download_image(self, url: str, destination: Path) -> bool:
         """دانلود یک فایل تصویری و ذخیره امن آن (نوشتن در فایل موقت + rename)."""
         try:
@@ -311,6 +358,11 @@ class HttpClient:
             self.log.warning(
                 "محتوای دریافتی عکس نبود: %s (Content-Type=%s)", url, content_type or "?"
             )
+            return False
+
+        data = self.normalize_image_bytes(data)
+        if data is None:
+            self.log.warning("محتوای دریافتی جلد معتبر نبود: %s", url)
             return False
 
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -342,6 +394,7 @@ class BookRow:
     publish_year: str = ""
     print_series: str = ""
     stock_status: str = ""
+    stock_reason: str = ""
     price: str = ""
     discount: str = ""
     image_path: str = ""
@@ -363,6 +416,7 @@ class BookRow:
             "سال انتشار شمسی": self.publish_year,
             "سری چاپ": self.print_series,
             "وضعیت موجودی": self.stock_status,
+            "دلیل وضعیت موجودی": self.stock_reason or ("explicit" if self.stock_status in {"موجود", "ناموجود"} else "unknown"),
             "قیمت پشت جلد (تومان)": self.price,
             "درصد تخفیف": self.discount,
             "مسیر عکس": self.image_path,
@@ -468,15 +522,23 @@ def label_link_names(container, label: str) -> str:
     return "، ".join(dict.fromkeys(names))
 
 
-def detect_stock(block, actions) -> str:
+def detect_stock_with_reason(block, actions):
+    """Return (status, reason): explicit from buttons/phrases, else unknown."""
     if actions is not None:
-        add_button = actions.select_one(
+        if actions.select_one("button[data-product-reminder]"):
+            return "ناموجود", "explicit"
+        if actions.select_one(
             'button.update-cart[data-action="add"]:not([disabled]):not([hidden]):not([aria-disabled="true"])'
-        )
-        return "موجود" if add_button else "ناموجود"
-    if any(clean_text(node) in UNAVAILABLE_KEYWORDS for node in block.stripped_strings):
-        return "ناموجود"
-    return ""
+        ):
+            return "موجود", "explicit"
+    # Containment, not exact-node equality: "این کتاب ناموجود است" counts.
+    if any(keyword in clean_text(node) for node in block.stripped_strings for keyword in UNAVAILABLE_KEYWORDS):
+        return "ناموجود", "explicit"
+    return "", "unknown"
+
+
+def detect_stock(block, actions) -> str:
+    return detect_stock_with_reason(block, actions)[0]
 
 
 def extract_version(block, genres: str) -> BookRow:
@@ -519,7 +581,7 @@ def extract_version(block, genres: str) -> BookRow:
         if image_el and image_el.get("src"):
             image_url = image_el["src"].strip()
 
-    status = detect_stock(block, actions)
+    status, stock_reason = detect_stock_with_reason(block, actions)
 
     return BookRow(
         code=code,
@@ -536,6 +598,7 @@ def extract_version(block, genres: str) -> BookRow:
         publish_year=label_value(block, "سال انتشار شمسی:"),
         print_series=label_value(block, "سری چاپ:"),
         stock_status=status,
+        stock_reason=stock_reason,
         price=str(price) if price is not None else "",
         image_url=image_url,
     )
@@ -716,6 +779,9 @@ class Scraper:
         self.publishers: list[dict[str, Any]] = []
         # نسخه‌هایی که در همین اجرا پردازش شده‌اند تا کار تکراری انجام نشود
         self.processed_codes: set[str] = set()
+        self.image_attempts: dict[str, int] = {}
+        self.crawl_publishers: dict[str, dict[str, Any]] = {}
+        self._current_seen_codes: set[str] = set()
 
         # آمار نهایی
         self.stats = {
@@ -905,26 +971,40 @@ class Scraper:
 
         existed = row.code in self.csv_store
 
-        # Resumption: ردیف موجود رد می‌شود، اما اگر عکسش گم شده باشد تکمیل می‌شود
-        if existed and not self.args.force:
-            if self.ensure_image(row):
-                stored = self.csv_store.get(row.code)
-                if stored is not None:
-                    stored["مسیر عکس"] = str(self.images_dir / f"{row.code}.jpg")
-                    self.csv_store.upsert(stored)
-            self.stats["skipped"] += 1
-            self.processed_codes.add(row.code)
-            return
-
         # درصد تخفیف بر اساس ناشر همان نسخه
         discount = self.discounts.lookup(row.publisher) if self.discounts else None
         row.discount = DiscountIndex.format_discount(discount)
 
+        # Resumption: ردیف موجود با وضعیت/قیمت تازه به‌روزرسانی می‌شود و
+        # اگر عکسش گم شده باشد تکمیل می‌شود (نه فقط کتاب‌های تازه).
+        if existed and not self.args.force:
+            self.ensure_image(row)
+            stored = self.csv_store.get(row.code)
+            if stored is not None:
+                fresh = row.to_csv_row()
+                if not fresh.get("مسیر عکس") and stored.get("مسیر عکس"):
+                    fresh["مسیر عکس"] = stored["مسیر عکس"]
+                changed = fresh != stored
+                stored.update(fresh)
+                self.csv_store.upsert(stored)
+                self.stats["updated" if changed else "skipped"] += 1
+            else:
+                self.stats["skipped"] += 1
+            if not self.args.no_images and not row.image_path:
+                self.stats["missing_images"] = self.stats.get("missing_images", 0) + 1
+            self.processed_codes.add(row.code)
+            self._current_seen_codes.add(row.code)
+            return
+
         self.ensure_image(row)
+        if not self.args.no_images and not row.image_path:
+            self.log.warning("جلد دریافت نشد: %s", row.code)
+            self.stats["missing_images"] = self.stats.get("missing_images", 0) + 1
 
         existed = row.code in self.csv_store
         self.csv_store.upsert(row.to_csv_row())
         self.processed_codes.add(row.code)
+        self._current_seen_codes.add(row.code)
         self.stats["updated" if existed else "new"] += 1
 
     def ensure_image(self, row: BookRow) -> bool:
@@ -935,9 +1015,13 @@ class Scraper:
         if image_path.exists():
             row.image_path = str(image_path)
             return False
-        ok = self.client.download_image(
-            urljoin(self.client.base_url + "/", row.image_url), image_path
-        )
+        ok = False
+        url = urljoin(self.client.base_url + "/", row.image_url)
+        while self.image_attempts.get(row.code, 0) < 3 and not ok:
+            self.image_attempts[row.code] = self.image_attempts.get(row.code, 0) + 1
+            ok = self.client.download_image(url, image_path)
+            if not ok and self.image_attempts[row.code] < 3:
+                time.sleep(min(30, max(2.0, self.client.delay) * 2 ** (self.image_attempts[row.code] - 1)))
         if ok:
             row.image_path = str(image_path)
             self.stats["images"] += 1
@@ -946,10 +1030,14 @@ class Scraper:
     def run_publisher(self, publisher: dict[str, Any]) -> tuple[bool, int]:
         """پردازش یک ناشر؛ (آیا همه صفحات پیمایش شد، تعداد خطاها) برمی‌گرداند."""
         errors = 0
+        self._current_seen_codes = set()
         try:
             cards, complete = self.collect_cards(publisher)
         except requests.RequestException as exc:
             self.log.error("دریافت صفحه ناشر %s ناموفق بود: %s", publisher.get("name"), exc)
+            self.crawl_publishers[str(publisher.get("name") or "")] = {
+                "complete": False, "seen_codes": [], "errors": 1,
+            }
             return False, 1
 
         if self.args.max_books is not None and len(cards) > self.args.max_books:
@@ -964,9 +1052,11 @@ class Scraper:
             leave=False,
             dynamic_ncols=True,
         )
+        missing_before = self.stats.get("missing_images", 0)
         for card in progress:
             try:
                 if not self.args.force and self.is_done(card["code"]):
+                    self._current_seen_codes.add(card["code"])
                     self.stats["skipped"] += 1
                     continue
 
@@ -994,7 +1084,14 @@ class Scraper:
                 )
 
         self.csv_store.save(force=True)
-        return complete, errors
+        missing_delta = self.stats.get("missing_images", 0) - missing_before
+        self.crawl_publishers[str(publisher.get("name") or "")] = {
+            "complete": bool(complete and errors == 0),
+            "seen_codes": sorted(self._current_seen_codes),
+            "errors": errors,
+            "missing_images": missing_delta,
+        }
+        return complete, errors + missing_delta
 
     # ------------------------------------------------------------------- اجرا
     def run(self) -> None:
@@ -1039,8 +1136,26 @@ class Scraper:
                 )
 
         self.csv_store.save(force=True)
+        self.write_crawl_report()
         elapsed = time.monotonic() - started
         self.print_summary(elapsed)
+
+    def write_crawl_report(self) -> None:
+        rows = list(self.csv_store.rows.values())
+        unknown = sum(
+            1 for row in rows if row.get("وضعیت موجودی") not in {"موجود", "ناموجود"}
+        )
+        payload = {
+            "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "publishers": self.crawl_publishers,
+            "stats": {**self.stats, "total_rows": len(rows), "unknown_stock": unknown},
+        }
+        path = self.base_dir / "crawl-report.json"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError as exc:
+            self.log.error("ذخیره گزارش پیمایش ناموفق بود (%s): %s", path, exc)
 
     def run_count_only(self, publishers: list[dict[str, Any]]) -> None:
         """فقط تعداد کتاب‌های هر ناشر را می‌شمارد؛ چیزی ذخیره یا دانلود نمی‌شود."""

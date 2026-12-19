@@ -5,15 +5,17 @@
     <summary aria-describedby="catalog-bot-guide">توضیحات</summary>
   </details>
   <div class="kb-field-guide-card" id="catalog-bot-guide">
-    <p>بات از آخرین خروجی ذخیره‌شدهٔ ایران‌کتاب استفاده می‌کند. نام ناشر را وارد کن یا برای همهٔ ناشران آن را خالی بگذار.</p>
+    <p>حالت‌های فایلی از آخرین خروجی ذخیره‌شدهٔ ایران‌کتاب روی سرور استفاده می‌کنند. حالت‌های «زنده» نسخهٔ هر کتاب را مستقیم از ایران‌کتاب می‌خوانند و فقط فیلدهای انتخاب‌شده را تغییر می‌دهند؛ شابک یا عنوان باید منطبق باشد. نام ناشر را وارد کن یا برای همهٔ ناشران خالی بگذار.</p>
     <dl>
       <dt>فقط ثبت کتاب‌های تازه</dt><dd>کتاب‌های تازهٔ واجد شرایط را ثبت می‌کند.</dd>
       <dt>فقط قیمت و موجودی</dt><dd>قیمت پشت جلد و وضعیت فروش کتاب‌های موجود در سایت را به‌روز می‌کند.</dd>
       <dt>فقط مشخصات</dt><dd>اطلاعاتی مثل نویسنده، مترجم و توضیحات را به‌روز می‌کند.</dd>
       <dt>فقط جلدهای خالی</dt><dd>جلدهای آماده را برای کتاب‌هایی که نشانی جلد ندارند ثبت می‌کند.</dd>
       <dt>به‌روزرسانی کامل</dt><dd>کتاب‌های تازه، اطلاعات کتاب‌های منطبق و جلدهای خالی را پردازش می‌کند.</dd>
+      <dt>زنده | ترمیم جلدهای خالی</dt><dd>فقط کتاب‌های بدون جلد را از ایران‌کتاب بررسی و جلد را روی سرور خودمان ذخیره می‌کند.</dd>
+      <dt>زنده | فقط موجودی / فقط قیمت / قیمت و موجودی</dt><dd>بدون فایل CSV؛ موجودی نامشخص ناموجود حساب می‌شود، مگر بیشتر از ۱۰٪ یک دسته نامشخص باشد که ترمز ایمنی موجودی را نگه می‌دارد.</dd>
     </dl>
-    <p>اول با تیک «فقط پیش‌نمایش» گزارش بگیر. برای اعمال، تیک را بردار و یک‌بار ثبت کن. وضعیت را در جدول گزارش ببین.</p>
+    <p>اول با تیک «فقط پیش‌نمایش» گزارش بگیر. برای اعمال، تیک را بردار و یک‌بار ثبت کن. وضعیت را در جدول گزارش ببین. پردازشگر سرور باید روشن باشد.</p>
   </div>
 </div>
 <p>نوع اجرا را انتخاب کن. برای بررسی نتیجه پیش از ثبت، «فقط پیش‌نمایش» را روشن بگذار.</p>
@@ -24,28 +26,39 @@
   <input type="submit" value="ثبت در صف">
 </form>
 <h2>گزارش اجراها</h2>
-<p><a href="{% url 'admin:store-catalog-bot' %}">تازه‌کردن گزارش</a></p>
+<p>{{ active_jobs }} درخواست در صف یا در حال اجرا · <a href="{% url 'admin:store-catalog-bot' %}">تازه‌کردن گزارش</a></p>
 <div class="kb-catalog-report"><table>
-  <thead><tr><th>زمان</th><th>ناشر</th><th>نوع اجرا</th><th>وضعیت</th><th>نتیجه</th></tr></thead>
+  <thead><tr><th>اجرا و زمان</th><th>ناشر</th><th>نوع اجرا</th><th>وضعیت</th><th>نتیجه</th></tr></thead>
   <tbody>
     {% for job in jobs %}
     <tr>
-      <td>{{ job.created_at }}</td>
+      <td>#{{ job.pk }}<br>{{ job.created_at }}</td>
       <td>{{ job.publisher|default:"همه" }}</td>
       <td>{{ job.get_mode_display }}{% if job.preview %} (پیش‌نمایش){% endif %}</td>
-      <td>{{ job.get_status_display }}</td>
-      <td>{% if job.summary %}منطبق: {{ job.summary.matched|default_if_none:"—" }}،
-        کد بی‌تطبیق: {{ job.summary.new_candidates|default_if_none:"—" }}،
-        آمادهٔ بررسی برای ثبت: {{ job.summary.ready_new|default_if_none:"—" }}،
-        قیمت نامعتبر یا خالی: {{ job.summary.missing_price|default_if_none:"—" }}،
-        شابک نیازمند بررسی: {{ job.summary.isbn_review|default_if_none:"—" }}،
-        جدید: {{ job.summary.created|default_if_none:"—" }}،
-        به‌روزشده: {{ job.summary.updated|default_if_none:"—" }}،
-        جلد آماده: {{ job.summary.cover_candidates|default_if_none:"—" }}،
-        جلد ثبت‌شده: {{ job.summary.covers|default_if_none:"—" }}،
-        ردشده: {{ job.summary.skipped|default_if_none:"—" }}،
-        بستهٔ ناموفق: {{ job.summary.failed_batches|default_if_none:"—" }}
-        {% if job.summary.error %}<p>{{ job.summary.error }}</p>{% endif %}{% endif %}</td>
+      <td>{{ job.get_status_display }}
+        {% if job.mode == 'repair' or 'live_' in job.mode %}
+        {% if job.status == 'running' or job.status == 'queued' %}
+        <form method="post">{% csrf_token %}<button type="submit" name="stop" value="{{ job.pk }}">توقف</button></form>
+        {% elif job.status == 'failed' %}
+        {% if 'total' not in job.summary or job.summary.checked < job.summary.total %}
+        <form method="post">{% csrf_token %}<button type="submit" name="resume" value="{{ job.pk }}">ادامه</button></form>
+        {% endif %}{% endif %}{% endif %}</td>
+      <td>{% with s=job.summary %}
+        {% if 'checked' in s %}
+        {% if s.codes %}کدها {{ s.codes|join:"، " }}<br>{% endif %}
+        {% if s.limit %}سقف {{ s.limit }}<br>{% endif %}
+        <progress value="{{ s.checked }}" max="{{ s.total|default:1 }}"></progress> {{ s.checked }} از {{ s.total }}<br>
+        تفاوت {{ s.changed }} · ثبت‌شده {{ s.updated }} · بدون تغییر {{ s.unchanged }}<br>
+        قیمت {{ s.prices }} · موجودی {{ s.stocks }} · جلد {{ s.covers }} · نامشخص {{ s.unknown_stock|default_if_none:"—" }} · ترمز موجودی {{ s.brakes|default_if_none:"—" }}<br>
+        خطا {{ s.errors }} · هشدار {{ s.warnings }} · ردشده {{ s.skipped }}
+        {% if s.missing_codes %}<p>خارج از انتخاب یا پیدا نشد {{ s.missing_codes|join:"، " }}</p>{% endif %}
+        {% if s.examples %}<details><summary>نمونه تغییرات، حداکثر ۳۰ مورد</summary>{% for item in s.examples %}<p>{{ item }}</p>{% endfor %}</details>{% endif %}
+        {% if s.issues %}<details open><summary>خطا و هشدار، حداکثر ۳۰ مورد</summary>{% for item in s.issues %}<p>{{ item }}</p>{% endfor %}</details>{% endif %}
+        {% elif 'matched' in s %}
+        منطبق {{ s.matched }} · کد تازه {{ s.new_candidates }} · آمادهٔ بررسی برای ثبت {{ s.ready_new|default_if_none:"—" }} · قیمت نامعتبر {{ s.missing_price|default_if_none:"—" }} · شابک نیازمند بررسی {{ s.isbn_review|default_if_none:"—" }} · جدید {{ s.created }} · به‌روزشده {{ s.updated }} · جلد آماده {{ s.cover_candidates }} · جلد ثبت‌شده {{ s.covers }} · ردشده {{ s.skipped }} · بسته ناموفق {{ s.failed_batches }} · نامشخص {{ s.unknown_stock|default_if_none:"—" }}{% if s.stock_brake %} · <strong>ترمز ایمنی موجودی فعال بود</strong>{% endif %}{% if s.seen_books is not None %} · دیده‌شده {{ s.seen_books }} · شمارش غایب {{ s.missed_counted|default_if_none:"—" }} · صفرشده پس از ۳ غیبت {{ s.missed_zeroed|default_if_none:"—" }}{% endif %}
+        {% endif %}
+        {% if s.error %}<p class="errornote">{{ s.error }}</p>{% endif %}
+        {% endwith %}</td>
     </tr>
     {% empty %}<tr><td colspan="5">هنوز اجرایی ثبت نشده است.</td></tr>{% endfor %}
   </tbody>

@@ -11,7 +11,10 @@ from bs4 import BeautifulSoup
 
 from edition_filter import is_signed_edition
 
-BASE = "https://kababoketab.com"
+import os
+BASE = os.environ.get("KABAB_STORE_URL", "https://kababoketab.com").rstrip("/")
+if not BASE.startswith("https://"):
+    raise ValueError("نشانی پنل باید HTTPS باشد.")
 IMPORT = BASE + "/admin/store/books/import-csv/"
 LOGIN = BASE + "/admin/login/"
 

@@ -1,0 +1,12 @@
+/srv/kababoketab/logs/catalog-bot.log {
+    daily
+    rotate 3
+    maxage 3
+    maxsize 50M
+    compress
+    delaycompress
+    missingok
+    notifempty
+    su kababoketab www-data
+    create 0640 kababoketab www-data
+}

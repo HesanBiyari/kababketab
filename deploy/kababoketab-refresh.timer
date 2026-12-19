@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily IranKetab refresh (enable only after preview approval)
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=false
+Unit=kababoketab-refresh.service
+
+[Install]
+WantedBy=timers.target

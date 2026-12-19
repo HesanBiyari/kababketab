@@ -58,7 +58,7 @@ class Book(models.Model):
     title = models.CharField("عنوان", max_length=240)
     title_latin = models.CharField("عنوان لاتین", max_length=240, blank=True)
     slug = models.SlugField(unique=True, allow_unicode=True)
-    code = models.CharField("کد کتاب", max_length=40, blank=True)
+    code = models.CharField("کد کتاب", max_length=40, blank=True, db_index=True)
     isbn = models.CharField("شابک", max_length=32, blank=True)
     author = models.ForeignKey(Author, null=True, blank=True, on_delete=models.SET_NULL, related_name="books")
     translator = models.CharField("مترجم", max_length=160, blank=True)
@@ -77,6 +77,13 @@ class Book(models.Model):
     cover_type = models.CharField("نوع جلد", max_length=60, blank=True)
     edition_number = models.PositiveSmallIntegerField("سری چاپ", null=True, blank=True)
     cover_url = models.CharField("نشانی تصویر جلد", max_length=200, blank=True, validators=[validate_book_cover_url])
+    last_seen_on_iranketab_at = models.DateTimeField("آخرین مشاهده در ایران‌کتاب", null=True, blank=True)
+    last_iranketab_check_at = models.DateTimeField(blank=True, null=True, editable=False, db_index=True)
+    last_iranketab_404_on = models.DateField(blank=True, null=True, editable=False)
+    consecutive_missed_runs = models.PositiveSmallIntegerField("اجراهای پیاپی دیده‌نشده در ایران‌کتاب", default=0)
+    last_stock_status_reason = models.CharField("دلیل آخرین وضعیت موجودی", max_length=32, blank=True)
+    cover_download_attempts = models.PositiveSmallIntegerField("تلاش‌های دانلود جلد", default=0)
+    last_cover_attempt_at = models.DateTimeField("آخرین تلاش دانلود جلد", null=True, blank=True)
     is_featured = models.BooleanField("پیشنهاد ویژه", default=False)
     diamonds_reward = models.PositiveSmallIntegerField("الماس خرید", default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -624,7 +631,11 @@ class CatalogBotJob(models.Model):
         NEW = "new", "فقط ثبت کتاب‌های تازه"
         PRICE = "price", "فقط قیمت و موجودی"
         DETAILS = "details", "فقط مشخصات"
-        COVERS = "covers", "فقط جلدهای خالی"
+        COVERS = "covers", "فقط جلدهای خالی از فایل"
+        REPAIR = "repair", "زنده | ترمیم جلدهای خالی"
+        LIVE_STOCK = "live_stock", "زنده | فقط موجودی"
+        LIVE_PRICE = "live_price", "زنده | فقط قیمت پشت جلد"
+        LIVE_BOTH = "live_both", "زنده | قیمت و موجودی"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "در صف"
