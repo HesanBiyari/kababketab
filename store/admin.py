@@ -200,21 +200,6 @@ class ArticleAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("title",)}
     filter_horizontal = ("topics",)
 
-class CustomerTypeFilter(admin.SimpleListFilter):
-    title = "نوع مشتری"
-    parameter_name = "customer_type"
-
-    def lookups(self, request, model_admin):
-        return [("member", "عضو"), ("guest", "مهمان")]
-
-    def queryset(self, request, queryset):
-        if self.value() == "member":
-            return queryset.filter(user__isnull=False)
-        if self.value() == "guest":
-            return queryset.filter(user__isnull=True)
-        return queryset
-
-
 class OrderExportForm(forms.Form):
     start = forms.DateField(label="از تاریخ سفارش", widget=forms.DateInput(attrs={"type": "date"}))
     end = forms.DateField(label="تا تاریخ سفارش", widget=forms.DateInput(attrs={"type": "date"}))
@@ -256,7 +241,6 @@ class OrderAdmin(admin.ModelAdmin):
     list_display_links = ("order_label",)
     search_fields = ("tracking_code", "postal_tracking_code", "customer_name", "phone", "email")
     search_help_text = "کد سفارش، کد رهگیری پستی، نام، موبایل یا ایمیل"
-    list_filter = ("created_at", "sales_channel", CustomerTypeFilter, "shipping_method")
     actions = (
         "mark_ready", "mark_shipped", "mark_delivered", "mark_incomplete",
         "mark_price_difference", "mark_out_of_stock", "mark_ordered", "export_selected", "print_postal_labels",
@@ -351,9 +335,8 @@ class OrderAdmin(admin.ModelAdmin):
             '<a class="kb-order-preview" href="{}" aria-label="پیش‌نمایش سفارش" title="پیش‌نمایش سفارش">'
             '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
             '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></a>'
-            ' · <a href="{}">جزئیات</a> · <a href="{}">چاپ فاکتور</a> · <a href="{}">برچسب پستی</a>',
+            ' · <a href="{}">چاپ فاکتور</a> · <a href="{}">برچسب پستی</a>',
             reverse("admin:store-order-preview", args=[order.pk]),
-            reverse("admin:store_order_change", args=[order.pk]),
             reverse("admin:store-order-invoice", args=[order.pk]),
             reverse("admin:store-order-label", args=[order.pk]),
         )
