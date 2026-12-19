@@ -21,6 +21,8 @@
 .kb-order-preview-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
 .kb-order-preview-details section { padding: 12px; background: var(--darkened-bg); border-radius: 8px; overflow-wrap: anywhere; }
 #kb-order-preview table { width: 100%; }
+.kb-order-preview-book { display: flex; align-items: center; gap: 8px; }
+.kb-order-preview-book img { flex: none; object-fit: contain; }
 .kb-order-preview svg { vertical-align: middle; }
 
 .kb-order-status-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 16px; }

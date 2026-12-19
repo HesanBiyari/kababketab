@@ -111,13 +111,6 @@ body :is(a[href], button, summary, select, [role="button"], input[type="submit"]
   body :is(.bookcard .cover, .showcase-cover):hover img { transform: scale(1.075); }
 }
 body :is(a[href], button, summary, [role="button"], input[type="submit"]):not(:disabled, .showcase-cover):active { scale: .96; }
-.motion-tap {
-  position: fixed; width: 30px; height: 30px; z-index: 1100; pointer-events: none;
-  border: 2px solid #279bdb; border-radius: 50%;
-  box-shadow: 0 0 13px #299ff4a0, inset 0 0 6px #78e1ed80;
-  animation: motion-tap 430ms ease-out both;
-}
-@keyframes motion-tap { from { transform: translate(-50%, -50%) scale(.3); opacity: .8; } to { transform: translate(-50%, -50%) scale(2.15); opacity: 0; } }
 @media (max-width: 700px) {
   .home-hero[data-motion-scene] { min-height: 320px; border-radius: 16px; }
 }
@@ -703,23 +696,8 @@ footer.shop-footer {
   from { transform: translateY(3px) rotate(0); opacity: .9; }
   to { transform: translateY(64px) rotate(var(--turn)); opacity: 0; }
 }
-.motion-pointer-glow {
-  position: fixed; inset: 0 auto auto 0; pointer-events: none; z-index: 1098;
-  width: 74px; height: 74px; border-radius: 50%; opacity: 0;
-  background: radial-gradient(circle, #62e2f57d 0%, #279dee50 23%, #238af021 49%, transparent 72%);
-}
-.motion-pointer-spark {
-  position: fixed; pointer-events: none; z-index: 1099; opacity: 0;
-  width: var(--trail-width, 15px); height: 3px; border-radius: 5px;
-  background: linear-gradient(90deg, transparent, #2d8af0 40%, #90f4e3 92%);
-  box-shadow: 0 0 7px #399ded99;
-}
-.motion-pointer-spark[data-shape="diamond"] {
-  width: 6px; height: 6px; border-radius: 1px;
-  background: #d34b60; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
 @media (prefers-reduced-motion: reduce) {
-  .motion-tap, .motion-pointer-glow, .motion-pointer-spark, .phone-auth-particles { display: none; }
+  .phone-auth-particles { display: none; }
   .phone-auth-meter i { transition: none; }
 }
 
@@ -762,10 +740,6 @@ footer.shop-footer {
   .storefront-nav .navlinks > a .store-icon, .storefront-nav .about-dropdown > summary .store-icon { width: 13px; height: 13px; }
 }
 
-.motion-tap-contact { width: 58px; height: 58px; animation-duration: 660ms; }
-.motion-pointer-spark[data-shape="diamond"] {
-  width: 8px; height: 8px; background: #e1405a;
-}
 .shop-footer-names a, .phone-auth-policy a { text-decoration: underline; text-underline-offset: .2em; }
 .phone-auth-panel .phone-auth-policy { margin: .8rem 0 0; font-size: .79rem; }
 

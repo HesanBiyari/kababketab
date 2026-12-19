@@ -12,7 +12,7 @@ from django.contrib.auth.admin import UserAdmin
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, F, Prefetch, Q, Sum, Value
-from django.db.models.functions import Coalesce, Greatest
+from django.db.models.functions import Greatest
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
@@ -227,12 +227,8 @@ class OrderExportForm(forms.Form):
 
 
 def excel_response(orders):
-    orders = orders.select_related("user").annotate(
-        export_quantity=Coalesce(Sum("items__quantity"), Value(0)),
-        export_item_count=Count("items"),
-    ).prefetch_related(
-        Prefetch("items", queryset=OrderItem.objects.select_related("book__publisher").order_by("pk")),
-        Prefetch("sep_payments", queryset=SepPayment.objects.filter(state="paid"), to_attr="verified_payments"),
+    orders = orders.prefetch_related(
+        Prefetch("items", queryset=OrderItem.objects.select_related("book").order_by("pk")),
     )
     return FileResponse(
         build_order_workbook(orders.iterator(chunk_size=200)),
@@ -271,7 +267,7 @@ class OrderAdmin(admin.ModelAdmin):
     fieldsets = (
         ("اطلاعات سفارش", {"fields": ("tracking_code", "order_created_at", "status", "user")}),
         ("مشخصات خریدار", {"fields": ("customer_name", "phone", "email")}),
-        ("ارسال و تحویل", {"fields": ("shipping_method", "province", "city", "address", "postal_code", "postal_tracking_code", "received_at")}),
+        ("ارسال و تحویل", {"fields": ("shipping_method", "province", "city", "address", "postal_code", "postal_tracking_code")}),
         ("یادداشت مشتری", {"fields": ("customer_note",)}),
     )
     inlines = []
@@ -1133,7 +1129,7 @@ class KababBookAdminSite(admin.AdminSite):
             return redirect("admin:store_order_changelist")
         return TemplateResponse(request, "admin/store/order/_preview.html", {
             "order": order,
-            "items": order.items.order_by("pk"),
+            "items": order.items.select_related("book").order_by("pk"),
             "can_edit": can_edit,
             "status_actions": [(code, label) for code, label in Order.STATUS if code in actions and order.status != code],
         })

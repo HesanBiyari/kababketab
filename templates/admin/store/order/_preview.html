@@ -25,7 +25,10 @@
   <thead><tr><th>کتاب</th><th>تعداد</th><th>قیمت واحد در سفارش</th><th>جمع</th></tr></thead>
   <tbody>
     {% for item in items %}
-    <tr><td>{{ item.title_snapshot }}</td><td>{{ item.quantity|fa_num }}</td><td>{{ item.unit_price|fa_num }} تومان</td><td>{{ item.line_total|fa_num }} تومان</td></tr>
+    <tr><td><span class="kb-order-preview-book">
+      {% if item.book.cover_url %}<img src="{{ item.book.cover_url }}" alt="" width="30" height="42">{% endif %}
+      {{ item.title_snapshot }}
+    </span></td><td>{{ item.quantity|fa_num }}</td><td>{{ item.unit_price|fa_num }} تومان</td><td>{{ item.line_total|fa_num }} تومان</td></tr>
     {% empty %}
     <tr><td colspan="4">این سفارش ردیف کتاب ندارد.</td></tr>
     {% endfor %}
