@@ -5,23 +5,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>برگهٔ سفارش {{ order.tracking_code }}</title>
+  <link rel="stylesheet" href="{% static 'fonts/dana.css' %}">
   <style>
-    @font-face {
-      font-family: Vazirmatn;
-      src: url("{% static 'fonts/Vazirmatn-Regular.woff2' %}") format("woff2");
-      font-weight: 400;
-    }
-    @font-face {
-      font-family: Vazirmatn;
-      src: url("{% static 'fonts/Vazirmatn-Bold.woff2' %}") format("woff2");
-      font-weight: 700;
-    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       background: #fff;
       color: #171717;
-      font: 15px/1.9 Vazirmatn, Tahoma, sans-serif;
+      font: 15px/1.9 Dana, Tahoma, sans-serif;
     }
     strong, .sender h1 { font-weight: 700; color: #111; }
     bdi, time { font-variant-numeric: tabular-nums; }

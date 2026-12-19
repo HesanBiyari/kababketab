@@ -14,7 +14,7 @@
   --kb-text: #f3f6f5;
   --kb-muted: #c0cac8;
 }
-html, body { color-scheme: dark !important; background: var(--kb-bg) !important; color: var(--kb-text) !important; font-family: Tahoma, Arial, sans-serif !important; line-height: 1.8; }
+html, body { color-scheme: dark !important; background: var(--kb-bg) !important; color: var(--kb-text) !important; font-family: Dana, Tahoma, Arial, sans-serif !important; line-height: 1.8; }
 body { direction: rtl; }
 #container, #content, #content-main, #content-related { background: transparent !important; color: var(--kb-text) !important; }
 a:link, a:visited { color: #5ac4bd !important; }

@@ -1,15 +1,7 @@
-@font-face {
-  font-family: Vazirmatn;
-  src: url("../fonts/Vazirmatn-Regular.woff2") format("woff2");
-  font-weight: 400;
-}
-@font-face {
-  font-family: Vazirmatn;
-  src: url("../fonts/Vazirmatn-Bold.woff2") format("woff2");
-  font-weight: 700;
-}
+@import url("../fonts/dana.css");
+
 * { box-sizing: border-box; }
-body { margin: 0; background: #eef1f4; color: #141414; font: 11px/1.8 Vazirmatn, Tahoma, sans-serif; }
+body { margin: 0; background: #eef1f4; color: #141414; font: 11px/1.8 Dana, Tahoma, sans-serif; }
 .invoice-toolbar { display: flex; gap: .75rem; align-items: center; width: min(210mm, 100% - 1rem); margin: .75rem auto; font-size: 13px; }
 .invoice-toolbar button { font: inherit; color: white; border: 0; padding: .5rem .85rem; border-radius: .4rem; background: #b82025; cursor: pointer; }
 .invoice-toolbar a { color: #145e63; }
