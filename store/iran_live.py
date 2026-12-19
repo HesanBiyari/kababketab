@@ -6,6 +6,7 @@ import os
 import re
 import threading
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from io import BytesIO
@@ -123,7 +124,48 @@ class Fetcher:
             )
 
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_TEXT_CHUNKS = {b"tEXt", b"zTXt", b"iTXt"}
+PNG_TEXT_LIMIT_ERRORS = {
+    "Decompressed data too large for PngImagePlugin.MAX_TEXT_CHUNK",
+}
+
+
+def _png_without_text(data):
+    """Copy PNG chunks without inflating the text that exceeded Pillow's limit."""
+    source = memoryview(data)
+    output = BytesIO()
+    output.write(PNG_SIGNATURE)
+    offset = len(PNG_SIGNATURE)
+    while offset + 12 <= len(source):
+        payload_size = int.from_bytes(source[offset:offset + 4], "big")
+        end = offset + 12 + payload_size
+        if end > len(source):
+            break
+        kind = bytes(source[offset + 4:offset + 8])
+        expected_crc = int.from_bytes(source[end - 4:end], "big")
+        if zlib.crc32(source[offset + 4:end - 4]) != expected_crc:
+            raise ValueError("Invalid PNG chunk checksum")
+        if kind not in PNG_TEXT_CHUNKS:
+            output.write(source[offset:end])
+        if kind == b"IEND" and payload_size == 0:
+            return output.getvalue()
+        offset = end
+    raise ValueError("Incomplete PNG")
+
+
 def clean_cover(data):
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("حجم بیش از حد")
+    try:
+        return _encode_cover(data)
+    except ValueError as exc:
+        if not data.startswith(PNG_SIGNATURE) or str(exc) not in PNG_TEXT_LIMIT_ERRORS:
+            raise
+    return _encode_cover(_png_without_text(data))
+
+
+def _encode_cover(data):
     with Image.open(BytesIO(data), formats=["JPEG", "WEBP", "PNG"]) as im:
         if im.width * im.height > 16_000_000 or min(im.size) < 40:
             raise ValueError("ابعاد نامعتبر جلد")

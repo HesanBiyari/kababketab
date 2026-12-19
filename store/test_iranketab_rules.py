@@ -13,7 +13,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command, CommandError
 from django.test import TestCase
 from django.utils import timezone
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from scripts.catalog_bot.scraper import (
     BookRow,
@@ -25,7 +25,7 @@ from scripts.catalog_bot.scraper import (
 )
 from .book_cover_import import import_book_covers, normalize_cover_image
 from .catalog_bot import run_job
-from .iran_live import Fetcher
+from .iran_live import Fetcher, clean_cover
 from .models import Book, CatalogBotJob as Job, Publisher
 
 FIXTURES = Path(__file__).parent / "test_fixtures"
@@ -218,6 +218,32 @@ class FileModeRulesTests(TestCase):
         seen.refresh_from_db()
         self.assertEqual((missed.consecutive_missed_runs, missed.stock), (0, 5))
         self.assertEqual(seen.consecutive_missed_runs, 0)
+
+
+class LiveCoverMetadataTests(TestCase):
+    def test_excessive_png_text_is_dropped_without_disabling_pillow_limits(self):
+        metadata = PngImagePlugin.PngInfo()
+        limit = PngImagePlugin.MAX_TEXT_CHUNK
+        metadata.add_text("Description", "x" * (limit + 1), zip=True)
+        png = io.BytesIO()
+        Image.new("RGB", (64, 64), "red").save(png, "PNG", pnginfo=metadata)
+        original = png.getvalue()
+
+        with self.assertRaisesRegex(ValueError, "PngImagePlugin.MAX_TEXT_CHUNK"):
+            Image.open(io.BytesIO(original)).load()
+        jpeg = clean_cover(original)
+        with Image.open(io.BytesIO(jpeg)) as repaired:
+            self.assertEqual((repaired.format, repaired.size), ("JPEG", (64, 64)))
+            self.assertNotIn("Description", repaired.info)
+        self.assertEqual(PngImagePlugin.MAX_TEXT_CHUNK, limit)
+
+    def test_excessive_png_text_does_not_bypass_cover_dimensions(self):
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add_text("Description", "x" * (PngImagePlugin.MAX_TEXT_CHUNK + 1), zip=True)
+        png = io.BytesIO()
+        Image.new("RGB", (20, 20)).save(png, "PNG", pnginfo=metadata)
+        with self.assertRaisesRegex(ValueError, "ابعاد نامعتبر جلد"):
+            clean_cover(png.getvalue())
 
 
 class CoverImportTests(TestCase):
