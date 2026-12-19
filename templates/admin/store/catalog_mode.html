@@ -1,0 +1,15 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<form method="post">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <fieldset class="module aligned">
+    <div class="form-row">
+      {{ form.catalog_mode.errors }}
+      {{ form.catalog_mode }} {{ form.catalog_mode.label_tag }}
+      <div class="help">{{ form.catalog_mode.help_text }}</div>
+    </div>
+  </fieldset>
+  <div class="submit-row"><input type="submit" value="ذخیره تنظیمات" class="default"></div>
+</form>
+{% endblock %}

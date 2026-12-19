@@ -502,11 +502,16 @@ class StoreSettingAdmin(admin.ModelAdmin):
             "fields": ("hero_book_1", "hero_book_2", "hero_book_3", "homepage_bestsellers"),
             "description": "کتاب‌های بنر را به ترتیب انتخاب کنید. جای خالی بنر خودکار پر می‌شود. بدون انتخاب پرفروش‌ها، رتبه‌بندی واقعی فروش نمایش داده می‌شود. حداکثر هشت کتاب در ویترین پرفروش‌ها دیده می‌شود.",
         }),
-        ("فروشگاه", {"fields": ("catalog_mode",)}),
         ("اعلان سایت", {"fields": ("announcement",), "description": "خالی باشد نمایش داده نمی‌شود"}),
     )
     def has_add_permission(self, request): return False
     def has_delete_permission(self, request, obj=None): return False
+
+
+class CatalogModeForm(forms.ModelForm):
+    class Meta:
+        model = StoreSetting
+        fields = ("catalog_mode",)
 
 
 class MaintenanceSettingsForm(forms.ModelForm):
@@ -710,6 +715,8 @@ class KababBookAdminSite(admin.AdminSite):
             if slug == "settings" and app_label in (None, "store") and request.user.has_perm("store.change_storesetting"):
                 models.append({"object_name": "MaintenanceSettings", "name": "حالت تعمیر و نگهداری",
                                "admin_url": reverse("admin:store-maintenance")})
+                models.append({"object_name": "CatalogMode", "name": "حالت کاتالوگ",
+                               "admin_url": reverse("admin:store-catalog-mode")})
             used.update(model_names)
             if slug == "orders":
                 models.sort(key=lambda model: model["object_name"] != "Order")
@@ -759,6 +766,7 @@ class KababBookAdminSite(admin.AdminSite):
     def get_urls(self):
         custom_urls = [
             path("store/", self.admin_view(self.index), name="store-dashboard"),
+            path("store/catalog-mode/", self.admin_view(self.catalog_mode_view), name="store-catalog-mode"),
             path("store/maintenance/", self.admin_view(self.maintenance_view), name="store-maintenance"),
             path("store/section/<slug:section>/", self.admin_view(self.section_view), name="store-section"),
             path("store/customers/", self.admin_view(self.customer_list_view), name="store-customers"),
@@ -778,6 +786,19 @@ class KababBookAdminSite(admin.AdminSite):
             path("store/books/import-csv/template/", self.admin_view(self.book_csv_template_view), name="store-book-csv-template"),
         ]
         return custom_urls + super().get_urls()
+
+    def catalog_mode_view(self, request):
+        if not request.user.has_perm("store.change_storesetting"):
+            return self._permission_denied(request)
+        config = StoreSetting.load()
+        form = CatalogModeForm(request.POST if request.method == "POST" else None, instance=config)
+        if request.method == "POST" and form.is_valid():
+            form.save(commit=False).save(update_fields=["catalog_mode", "updated_at"])
+            messages.success(request, "تنظیمات حالت کاتالوگ ذخیره شد.")
+            return redirect("admin:store-catalog-mode")
+        return TemplateResponse(request, "admin/store/catalog_mode.html", {
+            **self.each_context(request), "title": "حالت کاتالوگ", "form": form,
+        })
 
     def maintenance_view(self, request):
         if not request.user.has_perm("store.change_storesetting"):
