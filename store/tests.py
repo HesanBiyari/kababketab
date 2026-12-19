@@ -168,6 +168,34 @@ class PublicPagesTests(SetupMixin, TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "کباب و کتاب")
 
+    def test_catalog_mode_hides_prices_and_blocks_direct_purchases(self):
+        config = StoreSetting.load()
+        config.catalog_mode = True
+        config.save(update_fields=["catalog_mode"])
+        self.client.force_login(self.user)
+
+        listing = self.client.get(reverse("book_list"))
+        self.assertContains(listing, "اطلاعات بیشتر")
+        self.assertNotContains(listing, "data-cart-add")
+        detail = self.client.get(self.book.get_absolute_url())
+        self.assertNotContains(detail, "currentprice")
+        self.assertNotContains(detail, '"offers"')
+
+        paths = [
+            reverse("cart_add", args=[self.book.pk]),
+            reverse("checkout"),
+            reverse("sep_start"),
+            reverse("wallet"),
+        ]
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertRedirects(self.client.post(path), reverse("book_list"))
+        self.assertFalse(Order.objects.exists())
+
+        config.catalog_mode = False
+        config.save(update_fields=["catalog_mode"])
+        self.assertContains(self.client.get(self.book.get_absolute_url()), "data-cart-add")
+
     def test_book_list_sorts(self):
         for sort in ("popular", "cheap", "expensive", "rating", "newest"):
             r = self.client.get(reverse("book_list"), {"sort": sort})

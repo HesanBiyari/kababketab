@@ -507,6 +507,7 @@ class ReturnRequest(models.Model):
 class StoreSetting(models.Model):
     """تنظیمات فروشگاه — فقط یک رکورد (pk=1) نگهداری می‌شود."""
     announcement = models.CharField("اعلان نوار بالا", max_length=300, blank=True, help_text="خالی باشد نمایش داده نمی‌شود")
+    catalog_mode = models.BooleanField("حالت کاتالوگ", default=False, help_text="نمایش اطلاعات کتاب‌ها بدون قیمت و امکان خرید.")
     maintenance_enabled = models.BooleanField("فعال‌سازی حالت تعمیر و نگهداری", default=False)
     maintenance_message = models.TextField("متن حالت تعمیر و نگهداری", default="به زودی برمی‌گردیم... شماره تماس: 02166410976", blank=True)
     maintenance_logo = models.CharField("نشانی لوگوی حالت تعمیر", max_length=500, blank=True, help_text="خالی باشد لوگوی اصلی سایت نمایش داده می‌شود. مسیر داخلی یا نشانی HTTPS وارد کنید.")

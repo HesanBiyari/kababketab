@@ -1,6 +1,6 @@
 {% extends "store/base.html" %}{% load fa static %}
 {% block title %}کباب و کتاب | جایی برای پیدا کردن کتاب بعدی‌ات{% endblock %}
-{% block meta_description %}کتاب‌های تازه، پرفروش و پیشنهادهای کباب و کتاب را پیدا کن؛ مشخصات کامل، قیمت روز و خرید آنلاین با ارسال به سراسر ایران.{% endblock %}
+{% block meta_description %}کتاب‌های تازه، پرفروش و پیشنهادهای کباب و کتاب را پیدا کن؛ مشخصات کامل{% if not request.catalog_mode %}، قیمت روز و خرید آنلاین با ارسال به سراسر ایران{% endif %}.{% endblock %}
 {% block content %}
 <section class="home-hero" aria-labelledby="home-title" data-motion-scene>
   <div class="motion-scenery" aria-hidden="true">
@@ -16,7 +16,7 @@
     <div class="showcase-stage">
       {% for book in showcase %}
       <a class="showcase-cover" data-slot="{{ forloop.counter0 }}" data-book-link
-         data-title="{{ book.title }}" data-price="{{ book.current_price|fa_num }} تومان"
+         data-title="{{ book.title }}" {% if not request.catalog_mode %}data-price="{{ book.current_price|fa_num }} تومان"{% endif %}
          href="{{ book.get_absolute_url }}">
         <img src="{{ book.cover_url }}" alt="جلد {{ book.title }}" decoding="async">
       </a>
@@ -25,7 +25,7 @@
     {% with book=showcase.0 %}
     <div class="showcase-caption">
       <a data-showcase-title href="{{ book.get_absolute_url }}">{{ book.title }}</a>
-      <span data-showcase-price>{{ book.current_price|fa_num }} تومان</span>
+      {% if request.catalog_mode %}<a data-showcase-more href="{{ book.get_absolute_url }}">اطلاعات بیشتر</a>{% else %}<span data-showcase-price>{{ book.current_price|fa_num }} تومان</span>{% endif %}
       {% if showcase|length > 1 %}
       <span class="showcase-position" data-showcase-position>۱ / {{ showcase|length|fa_num }}</span>
       {% endif %}

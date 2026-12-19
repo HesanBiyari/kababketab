@@ -502,6 +502,7 @@ class StoreSettingAdmin(admin.ModelAdmin):
             "fields": ("hero_book_1", "hero_book_2", "hero_book_3", "homepage_bestsellers"),
             "description": "کتاب‌های بنر را به ترتیب انتخاب کنید. جای خالی بنر خودکار پر می‌شود. بدون انتخاب پرفروش‌ها، رتبه‌بندی واقعی فروش نمایش داده می‌شود. حداکثر هشت کتاب در ویترین پرفروش‌ها دیده می‌شود.",
         }),
+        ("فروشگاه", {"fields": ("catalog_mode",)}),
         ("اعلان سایت", {"fields": ("announcement",), "description": "خالی باشد نمایش داده نمی‌شود"}),
     )
     def has_add_permission(self, request): return False

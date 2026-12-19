@@ -1,3 +1,4 @@
+{% if not request.catalog_mode %}
 <a class="cart-scroll-shortcut" href="{% url 'cart' %}" hidden aria-label="سبد خرید، {{ cart_count }} کالا">
   <span class="cart-art" aria-hidden="true">
     <svg viewBox="0 0 84 72" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -24,3 +25,4 @@
   <span class="cart-shortcut-copy"><strong>سبد خرید</strong><small>مشاهده سبد</small></span>
   <span class="cart-badge">{{ cart_count }}</span>
 </a>
+{% endif %}

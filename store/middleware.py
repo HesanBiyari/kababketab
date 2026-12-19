@@ -6,6 +6,7 @@ from time import time
 from django.conf import settings
 from django.db.models import F
 from django.http import HttpResponse, HttpResponseRedirect
+from django.shortcuts import redirect
 from django.template.loader import get_template
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.http import escape_leading_slashes
@@ -27,6 +28,7 @@ class MaintenanceMiddleware:
             return self.get_response(request)
         config = StoreSetting.objects.filter(pk=1).first()
         request.maintenance_settings = config
+        request.catalog_mode = bool(config and config.catalog_mode)
         if not config or not config.maintenance_enabled:
             return self.get_response(request)
 
@@ -62,6 +64,20 @@ class MaintenanceMiddleware:
         response["Cache-Control"] = "no-store"
         response["X-Robots-Tag"] = "noindex, nofollow"
         return response
+
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        if not getattr(request, "catalog_mode", False):
+            return None
+
+        name = request.resolver_match.url_name
+        if name in {"cart", "cart_add", "cart_update", "checkout", "sep_start"} or (
+            name == "wallet" and request.method == "POST"
+        ):
+            response = redirect("book_list")
+            response["Cache-Control"] = "no-store"
+            return response
+        return None
 
 
 def reserve_quota(scope, identity, limit, window):

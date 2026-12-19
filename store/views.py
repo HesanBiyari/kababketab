@@ -515,7 +515,7 @@ def order_confirmation(request):
     from .sep import configured
     order_id=request.session.get("last_order_id")
     order=Order.objects.filter(pk=order_id).filter(Q(user_id=request.user.pk) | Q(user__isnull=True)).prefetch_related("items").first() if order_id else None
-    return render(request,"store/order_confirmation.html",{"order":order, "sep_enabled": configured()})
+    return render(request,"store/order_confirmation.html",{"order":order, "sep_enabled": not request.catalog_mode and configured()})
 
 @never_cache
 @require_http_methods(["GET", "HEAD"])
