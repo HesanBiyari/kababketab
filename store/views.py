@@ -68,7 +68,9 @@ def home(request):
         .annotate(_current_price=current_book_price_expression())
         .filter(_current_price__lt=F("price")).order_by("-pk")[:8]
     )
-    bestsellers = Book.objects.select_related("author", "publisher").annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered")))).filter(sold_count__gt=0).order_by(Case(When(stock__gt=0, then=0), default=1), "-sold_count", "title")[:8]
+    # Aggregate purchased books first instead of grouping the entire catalog.
+    bestseller_ids = list(OrderItem.objects.filter(order__status__in=("paid", "preparing", "ready", "shipped", "delivered")).values("book_id").annotate(sold_count=Sum("quantity")).filter(sold_count__gt=0).order_by(Case(When(book__stock__gt=0, then=0), default=1), "-sold_count", "book__title").values_list("book_id", flat=True)[:8])
+    bestsellers = Book.objects.filter(pk__in=bestseller_ids).select_related("author", "publisher").order_by(Case(*[When(pk=pk, then=position) for position, pk in enumerate(bestseller_ids)], default=8))
     curated_books = list(store_settings.homepage_bestsellers.select_related("author", "publisher").order_by(Case(When(stock__gt=0, then=0), default=1), "title", "pk")[:8])
     publishers = Publisher.objects.filter(show_on_homepage=True, books__isnull=False).distinct().prefetch_related(
         Prefetch("books", queryset=available_first(Book.objects.select_related("author", "publisher"))[:12],
