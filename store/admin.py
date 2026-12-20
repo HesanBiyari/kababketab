@@ -261,9 +261,13 @@ class OrderAdmin(admin.ModelAdmin):
     inlines = []
 
     def get_queryset(self, request):
-        return super().get_queryset(request).annotate(
+        queryset = super().get_queryset(request).annotate(
             display_total=Greatest(Value(0), F("subtotal") - F("coupon_discount")) + F("shipping_cost") + F("postal_credit"),
         )
+        status = request.GET.get("status__exact")
+        if status in dict(Order.STATUS):
+            queryset = queryset.filter(status=status)
+        return queryset
 
     @admin.display(description="تاریخ ثبت")
     def order_created_at(self, order):
@@ -293,7 +297,7 @@ class OrderAdmin(admin.ModelAdmin):
         params = request.GET.copy()
         selected = params.pop("status__exact", [""])[-1]
         params.pop("p", None)
-        counts = dict(self.get_queryset(request).order_by().values("status").annotate(n=Count("pk")).values_list("status", "n"))
+        counts = dict(super().get_queryset(request).order_by().values("status").annotate(n=Count("pk")).values_list("status", "n"))
         tabs = []
         for value, label in [("", "همه"), *Order.STATUS]:
             query = params.copy()

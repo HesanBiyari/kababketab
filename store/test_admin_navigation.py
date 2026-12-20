@@ -134,6 +134,27 @@ class OrderListQuickStatusTests(TestCase):
         self.assertContains(response, 'class="kb-order-row-actions"')
         self.assertNotContains(response, "kb-order-quick-links")
 
+    def test_status_tabs_filter_orders_and_keep_all_counts(self):
+        ready_order = Order.objects.create(
+            tracking_code="QUICK2", customer_name="خریدار دوم", phone="09120000001",
+            shipping_method="pickup", subtotal=20000, status="ready",
+        )
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("admin:store_order_changelist") + "?status__exact=ready")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([order.pk for order in response.context["cl"].result_list], [ready_order.pk])
+        self.assertEqual(response.context["cl"].result_count, 1)
+        tabs = {tab["label"]: tab for tab in response.context["order_status_tabs"]}
+        self.assertEqual(tabs["همه"]["count"], 2)
+        self.assertEqual(tabs["آماده"]["count"], 1)
+        self.assertEqual(tabs["در حال انجام"]["count"], 1)
+        self.assertTrue(tabs["آماده"]["current"])
+        self.assertFalse(tabs["در حال انجام"]["current"])
+
+        all_response = self.client.get(reverse("admin:store_order_changelist"))
+        self.assertEqual({order.pk for order in all_response.context["cl"].result_list}, {self.order.pk, ready_order.pk})
+        self.assertTrue({tab["label"]: tab for tab in all_response.context["order_status_tabs"]}["همه"]["current"])
+
     def test_manual_status_select_updates_any_order_status(self):
         self.client.force_login(self.manager)
         next_url = reverse("admin:store_order_changelist") + "?status__exact=paid"
