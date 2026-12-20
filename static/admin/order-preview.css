@@ -27,3 +27,59 @@
 
 .kb-order-status-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 16px; }
 .kb-order-status-actions button { cursor: pointer; }
+
+.kb-order-status-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  min-width: 212px;
+}
+.kb-order-status-btn {
+  cursor: pointer;
+  box-sizing: border-box;
+  padding: 4px 6px;
+  border: 1px solid var(--border-color, #cbd5df);
+  border-radius: 6px;
+  background: var(--darkened-bg, #f0f4f7);
+  color: inherit;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.65;
+  text-align: center;
+  transition: border-color .15s, background-color .15s, color .15s, transform .1s;
+}
+.kb-order-status-btn:hover:not(:disabled) {
+  border-color: #155e58;
+  background: #e6f5f2;
+  color: #155e58;
+}
+.kb-order-status-btn:active:not(:disabled) { transform: translateY(1px); }
+.kb-order-status-btn:focus-visible { outline: 2px solid #155e58; outline-offset: 1px; }
+.kb-order-status-btn.is-current {
+  cursor: default;
+  border-color: #155e58;
+  background: #155e58;
+  color: #fff;
+}
+.kb-order-status-form { display: none; }
+.kb-order-row-actions { display: grid; gap: 6px; min-width: 132px; }
+.kb-order-action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 5px 10px;
+  border: 1px solid var(--border-color, #cbd5df);
+  border-radius: 6px;
+  background: var(--darkened-bg, #f0f4f7);
+  color: inherit !important;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.7;
+  text-decoration: none;
+  transition: border-color .15s, background-color .15s;
+}
+.kb-order-action-btn:hover { border-color: #155e58; background: #e6f5f2; color: #155e58 !important; }
+.kb-order-action-btn svg { flex: none; }

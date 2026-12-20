@@ -1,6 +1,7 @@
 import csv
 import io
 import logging
+from urllib.parse import urlencode
 
 from django.contrib import admin, messages
 from django.contrib.admin.models import LogEntry
@@ -13,13 +14,15 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, F, Prefetch, Q, Sum, Value
 from django.db.models.functions import Greatest
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse, QueryDict
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.utils import formats, timezone
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 from django.utils.dateparse import parse_date
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import path, reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
@@ -237,7 +240,7 @@ def render_postal_labels(request, orders):
 class OrderAdmin(admin.ModelAdmin):
     change_form_template = "admin/store/order/change_form.html"
     change_list_template = "admin/store/order/change_list.html"
-    list_display = ("order_label", "created_at", "status_badge", "billing", "order_total", "row_actions", "order_source")
+    list_display = ("order_label", "created_at", "status_badge", "billing", "order_total", "quick_status", "row_actions")
     list_display_links = ("order_label",)
     search_fields = ("tracking_code", "postal_tracking_code", "customer_name", "phone", "email")
     search_help_text = "کد سفارش، کد رهگیری پستی، نام، موبایل یا ایمیل"
@@ -257,9 +260,13 @@ class OrderAdmin(admin.ModelAdmin):
     inlines = []
 
     def get_queryset(self, request):
-        return super().get_queryset(request).annotate(
+        queryset = super().get_queryset(request).annotate(
             display_total=Greatest(Value(0), F("subtotal") - F("coupon_discount")) + F("shipping_cost") + F("postal_credit"),
         )
+        status = request.GET.get("status__exact")
+        if status in dict(Order.STATUS):
+            queryset = queryset.filter(status=status)
+        return queryset
 
     @admin.display(description="تاریخ ثبت")
     def order_created_at(self, order):
@@ -289,7 +296,7 @@ class OrderAdmin(admin.ModelAdmin):
         params = request.GET.copy()
         selected = params.pop("status__exact", [""])[-1]
         params.pop("p", None)
-        counts = dict(self.get_queryset(request).order_by().values("status").annotate(n=Count("pk")).values_list("status", "n"))
+        counts = dict(super().get_queryset(request).order_by().values("status").annotate(n=Count("pk")).values_list("status", "n"))
         tabs = []
         for value, label in [("", "همه"), *Order.STATUS]:
             query = params.copy()
@@ -302,6 +309,9 @@ class OrderAdmin(admin.ModelAdmin):
                 "current": value == selected,
             })
         context["order_status_tabs"] = tabs
+        base_query = params.urlencode()
+        for order in context["cl"].result_list:
+            order._kb_changelist_base_query = base_query
         return response
 
     @admin.action(description="خروجی اکسل سفارش‌های انتخاب‌شده", permissions=["view"])
@@ -332,18 +342,47 @@ class OrderAdmin(admin.ModelAdmin):
     @admin.display(description="عملیات")
     def row_actions(self, order):
         return format_html(
-            '<a class="kb-order-preview" href="{}" aria-label="پیش‌نمایش سفارش" title="پیش‌نمایش سفارش">'
-            '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
-            '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></a>'
-            ' · <a href="{}">چاپ فاکتور</a> · <a href="{}">برچسب پستی</a>',
+            '<div class="kb-order-row-actions">'
+            '<a class="kb-order-action-btn kb-order-preview" href="{}" aria-label="پیش‌نمایش سفارش" title="پیش‌نمایش سفارش">'
+            '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
+            '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>'
+            '<span>پیش‌نمایش</span></a>'
+            '<a class="kb-order-action-btn" href="{}">چاپ فاکتور</a>'
+            '<a class="kb-order-action-btn" href="{}">برچسب پستی</a>'
+            '</div>',
             reverse("admin:store-order-preview", args=[order.pk]),
             reverse("admin:store-order-invoice", args=[order.pk]),
             reverse("admin:store-order-label", args=[order.pk]),
         )
 
-    @admin.display(description="مبدأ", ordering="sales_channel")
-    def order_source(self, order):
-        return order.get_sales_channel_display() or "نامشخص"
+    @admin.display(description="تغییر وضعیت سفارش")
+    def quick_status(self, order):
+        form_id = f"kb-order-status-form-{order.pk}"
+        base_query = getattr(order, "_kb_changelist_base_query", "")
+        changelist_url = reverse("admin:store_order_changelist")
+        items = []
+        for code, label in Order.STATUS:
+            query = QueryDict(base_query, mutable=True)
+            query["status__exact"] = code
+            target_url = f"{changelist_url}?{query.urlencode()}"
+            action_url = reverse("admin:store-order-preview", args=[order.pk]) + "?" + urlencode({"next": target_url})
+            items.append((code, label, action_url, code == order.status))
+        buttons = format_html_join(
+            "",
+            '<button type="submit" class="kb-order-status-btn{}" form="{}" formaction="{}" formmethod="post" name="status" value="{}"{}>{}</button>',
+            (
+                (
+                    " is-current" if current else "",
+                    form_id,
+                    action_url,
+                    code,
+                    mark_safe(' aria-current="true" disabled') if current else "",
+                    label,
+                )
+                for code, label, action_url, current in items
+            ),
+        )
+        return format_html('<div class="kb-order-status-buttons">{}</div>', buttons)
 
     def _bulk_fulfilment(self, request, queryset, status, allowed):
         with transaction.atomic():
@@ -391,6 +430,24 @@ class OrderAdmin(admin.ModelAdmin):
     @admin.action(description="تغییر وضعیت به سفارش داده‌شده", permissions=["change"])
     def mark_ordered(self, request, queryset):
         self._bulk_fulfilment(request, queryset, "ordered", self.processing_statuses)
+
+    def set_order_status(self, request, order, status):
+        with transaction.atomic():
+            locked = Order.objects.select_for_update().get(pk=order.pk)
+            if locked.status == status:
+                self.message_user(request, f"وضعیت سفارش {locked.tracking_code} تغییری نکرد.")
+                return
+            locked.status = status
+            fields = ["status"]
+            if status == "delivered" and not locked.received_at:
+                locked.received_at = timezone.now()
+                fields.append("received_at")
+            locked.save(update_fields=fields)
+            settle_order_discounts(locked, status, request.user)
+            if status == "shipped":
+                notify_order_status(locked)
+            self.log_change(request, locked, f"تغییر وضعیت به {locked.get_status_display()}")
+        self.message_user(request, f"وضعیت سفارش {locked.tracking_code} به {locked.get_status_display()} تغییر کرد.")
 
     def save_model(self, request, obj, form, change):
         with transaction.atomic():
@@ -1128,10 +1185,19 @@ class KababBookAdminSite(admin.AdminSite):
         if request.method == "POST":
             if not can_edit:
                 raise PermissionDenied
-            action = actions.get(request.POST.get("status", ""))
-            if action is None:
-                raise Http404
-            action(request, Order.objects.filter(pk=order.pk))
+            next_url = request.POST.get("next") or request.GET.get("next", "")
+            if request.POST.get("manual_status"):
+                status = request.POST.get("status", "")
+                if status not in dict(Order.STATUS):
+                    raise Http404
+                order_admin.set_order_status(request, order, status)
+            else:
+                action = actions.get(request.POST.get("status", ""))
+                if action is None:
+                    raise Http404
+                action(request, Order.objects.filter(pk=order.pk))
+            if url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
+                return redirect(next_url)
             return redirect("admin:store_order_changelist")
         return TemplateResponse(request, "admin/store/order/_preview.html", {
             "order": order,
