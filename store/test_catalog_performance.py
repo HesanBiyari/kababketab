@@ -1,0 +1,65 @@
+from django.db import connection
+from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+
+from .models import Book, Category, Publisher, StoreSetting
+
+
+class CatalogPaginationTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.parent = Category.objects.create(name="Parent", slug="perf-parent")
+        cls.child = Category.objects.create(
+            name="Child", slug="perf-child", parent=cls.parent,
+        )
+        cls.available = Book.objects.create(
+            title="Available", slug="perf-available", price=100, stock=1,
+        )
+        cls.available.categories.add(cls.parent, cls.child)
+        cls.unavailable = Book.objects.create(
+            title="Unavailable", slug="perf-unavailable", price=50, stock=0,
+        )
+
+    def test_unfiltered_count_does_not_deduplicate_the_catalog(self):
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse("book_list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["page_obj"].paginator.count, 2)
+        self.assertEqual(
+            [book.pk for book in response.context["books"]],
+            [self.available.pk, self.unavailable.pk],
+        )
+        counts = [
+            entry["sql"] for entry in queries
+            if "COUNT(" in entry["sql"].upper() and '"store_book"' in entry["sql"]
+        ]
+        self.assertEqual(len(counts), 1)
+        self.assertNotIn("DISTINCT", counts[0].upper())
+
+    def test_parent_category_still_counts_and_renders_each_book_once(self):
+        response = self.client.get(reverse("book_list"), {"category": self.parent.slug})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["page_obj"].paginator.count, 1)
+        self.assertEqual(
+            [book.pk for book in response.context["books"]], [self.available.pk],
+        )
+
+    def test_home_omits_automatic_shelves_and_their_queries(self):
+        publisher = Publisher.objects.create(
+            name="Homepage publisher", slug="perf-publisher", show_on_homepage=True,
+        )
+        self.available.publisher = publisher
+        self.available.save(update_fields=["publisher"])
+        StoreSetting.load().homepage_bestsellers.add(self.available)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse("home"))
+        self.assertEqual(response.status_code, 200)
+        for key in ("bestsellers", "discounted_books", "newest"):
+            self.assertNotIn(key, response.context)
+        self.assertNotContains(response, "home-discount-shelf")
+        self.assertNotContains(response, "home-offer-title")
+        self.assertContains(response, "Homepage publisher")
+        sql = " ".join(entry["sql"] for entry in queries)
+        self.assertNotIn('"store_orderitem"', sql)
+        self.assertNotIn('"store_storesetting_homepage_bestsellers"', sql)

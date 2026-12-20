@@ -63,15 +63,6 @@ def home(request):
                         .exclude(pk__in=[book.pk for book in showcase])
                         .order_by("-is_featured", "-pk")[:3 - len(showcase)])
 
-    discounted_books = (
-        Book.objects.select_related("author", "publisher").filter(stock__gt=0)
-        .annotate(_current_price=current_book_price_expression())
-        .filter(_current_price__lt=F("price")).order_by("-pk")[:8]
-    )
-    # Aggregate purchased books first instead of grouping the entire catalog.
-    bestseller_ids = list(OrderItem.objects.filter(order__status__in=("paid", "preparing", "ready", "shipped", "delivered")).values("book_id").annotate(sold_count=Sum("quantity")).filter(sold_count__gt=0).order_by(Case(When(book__stock__gt=0, then=0), default=1), "-sold_count", "book__title").values_list("book_id", flat=True)[:8])
-    bestsellers = Book.objects.filter(pk__in=bestseller_ids).select_related("author", "publisher").order_by(Case(*[When(pk=pk, then=position) for position, pk in enumerate(bestseller_ids)], default=8))
-    curated_books = list(store_settings.homepage_bestsellers.select_related("author", "publisher").order_by(Case(When(stock__gt=0, then=0), default=1), "title", "pk")[:8])
     publishers = Publisher.objects.filter(show_on_homepage=True, books__isnull=False).distinct().prefetch_related(
         Prefetch("books", queryset=available_first(Book.objects.select_related("author", "publisher"))[:12],
                  to_attr="homepage_books")
@@ -84,9 +75,6 @@ def home(request):
     return render(request, "store/home.html", {
         "showcase": showcase,
         "promo_books": Book.objects.filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
-        "bestsellers": curated_books or bestsellers,
-        "discounted_books": discounted_books,
-        "newest": Book.objects.select_related("author", "publisher").filter(stock__gt=0)[:8],
         "custom_shelves": custom_shelves,
         "publisher_rows": publisher_rows,
         "settings": store_settings,
@@ -209,7 +197,11 @@ def book_list(request):
         books = books.order_by("search_rank", "-created_at", "-pk")
     else:
         books = books.order_by(*order_by) if order_by else available_first(books)
-    page_obj = Paginator(books.distinct(), 24).get_page(request.GET.get("page"))
+    # Only category joins can repeat a book. Deduplicating every column of the
+    # entire catalog makes both the count and the first page unnecessarily slow.
+    if category:
+        books = books.distinct()
+    page_obj = Paginator(books, 24).get_page(request.GET.get("page"))
     query_params = request.GET.copy()
     query_params.pop("page", None)
     sort_params = query_params.copy()
