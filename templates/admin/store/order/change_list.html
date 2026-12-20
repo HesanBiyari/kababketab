@@ -8,7 +8,6 @@
 <form id="kb-order-status-form-{{ order.pk }}" class="kb-order-status-form" method="post" action="{% url 'admin:store-order-preview' order.pk %}">
   {% csrf_token %}
   <input type="hidden" name="manual_status" value="1">
-  <input type="hidden" name="next" value="{{ request.get_full_path }}">
 </form>
 {% endfor %}
 <dialog id="kb-order-preview" aria-label="پیش‌نمایش سفارش">

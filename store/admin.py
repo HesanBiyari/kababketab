@@ -14,7 +14,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, F, Prefetch, Q, Sum, Value
 from django.db.models.functions import Greatest
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse, QueryDict
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
@@ -241,7 +241,6 @@ class OrderAdmin(admin.ModelAdmin):
     change_form_template = "admin/store/order/change_form.html"
     change_list_template = "admin/store/order/change_list.html"
     list_display = ("order_label", "created_at", "status_badge", "billing", "order_total", "quick_status", "row_actions")
-    QUICK_STATUS_CODES = ("ready", "shipped", "delivered", "out_of_stock", "incomplete", "price_difference", "ordered")
     list_display_links = ("order_label",)
     search_fields = ("tracking_code", "postal_tracking_code", "customer_name", "phone", "email")
     search_help_text = "کد سفارش، کد رهگیری پستی، نام، موبایل یا ایمیل"
@@ -310,9 +309,9 @@ class OrderAdmin(admin.ModelAdmin):
                 "current": value == selected,
             })
         context["order_status_tabs"] = tabs
-        next_url = request.get_full_path()
+        base_query = params.urlencode()
         for order in context["cl"].result_list:
-            order._kb_changelist_next = next_url
+            order._kb_changelist_base_query = base_query
         return response
 
     @admin.action(description="خروجی اکسل سفارش‌های انتخاب‌شده", permissions=["view"])
@@ -356,37 +355,34 @@ class OrderAdmin(admin.ModelAdmin):
             reverse("admin:store-order-label", args=[order.pk]),
         )
 
-    @admin.display(description="وضعیت")
+    @admin.display(description="تغییر وضعیت سفارش")
     def quick_status(self, order):
-        next_url = getattr(order, "_kb_changelist_next", reverse("admin:store_order_changelist"))
-        action_url = reverse("admin:store-order-preview", args=[order.pk]) + "?" + urlencode({"next": next_url})
+        form_id = f"kb-order-status-form-{order.pk}"
+        base_query = getattr(order, "_kb_changelist_base_query", "")
+        changelist_url = reverse("admin:store_order_changelist")
+        items = []
+        for code, label in Order.STATUS:
+            query = QueryDict(base_query, mutable=True)
+            query["status__exact"] = code
+            target_url = f"{changelist_url}?{query.urlencode()}"
+            action_url = reverse("admin:store-order-preview", args=[order.pk]) + "?" + urlencode({"next": target_url})
+            items.append((code, label, action_url, code == order.status))
         buttons = format_html_join(
             "",
-            '<button type="submit" class="kb-order-quick-btn" formaction="{}" formmethod="post" name="status" value="{}">{}</button>',
-            ((action_url, code, label) for code, label in Order.STATUS
-             if code in self.QUICK_STATUS_CODES and code != order.status),
+            '<button type="submit" class="kb-order-status-btn{}" form="{}" formaction="{}" formmethod="post" name="status" value="{}"{}>{}</button>',
+            (
+                (
+                    " is-current" if current else "",
+                    form_id,
+                    action_url,
+                    code,
+                    mark_safe(' aria-current="true" disabled') if current else "",
+                    label,
+                )
+                for code, label, action_url, current in items
+            ),
         )
-        options = format_html_join(
-            "",
-            '<option value="{}"{}>{}</option>',
-            ((code, mark_safe(" selected") if code == order.status else "", label) for code, label in Order.STATUS),
-        )
-        form_id = f"kb-order-status-form-{order.pk}"
-        return format_html(
-            '<div class="kb-order-quick-status">'
-            '<a class="kb-order-quick-edit" href="{}">تغییر سفارش</a>'
-            '<div class="kb-order-status-picker">'
-            '<select form="{}" name="status" class="kb-order-status-select" aria-label="تغییر وضعیت سفارش">{}</select>'
-            '<button form="{}" type="submit" class="kb-order-status-apply">ثبت وضعیت</button>'
-            '</div>'
-            '<div class="kb-order-quick-buttons">{}</div>'
-            '</div>',
-            reverse("admin:store_order_change", args=[order.pk]),
-            form_id,
-            options,
-            form_id,
-            buttons,
-        )
+        return format_html('<div class="kb-order-status-buttons">{}</div>', buttons)
 
     def _bulk_fulfilment(self, request, queryset, status, allowed):
         with transaction.atomic():
