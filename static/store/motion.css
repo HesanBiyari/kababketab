@@ -740,8 +740,7 @@ footer.shop-footer {
   .storefront-nav .navlinks > a .store-icon, .storefront-nav .about-dropdown > summary .store-icon { width: 13px; height: 13px; }
 }
 
-.shop-footer-names a, .phone-auth-policy a { text-decoration: underline; text-underline-offset: .2em; }
-.phone-auth-panel .phone-auth-policy { margin: .8rem 0 0; font-size: .79rem; }
+.shop-footer-names a { text-decoration: underline; text-underline-offset: .2em; }
 
 .about-hero, .about-actions, .about-story-card h2 {
   display: flex;

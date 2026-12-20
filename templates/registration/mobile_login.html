@@ -1,5 +1,5 @@
 {% extends 'store/base.html' %}
-{% block title %}ورود و عضویت | کباب و کتاب{% endblock %}
+{% block title %}ورود و ثبت‌نام | کباب و کتاب{% endblock %}
 {% block content %}
 <section class="phone-auth" aria-labelledby="phone-auth-title">
   <div class="phone-auth-panel">
@@ -11,14 +11,14 @@
       <span {% if not pending_phone %}aria-current="step"{% endif %}>۱. شماره موبایل</span>
       <span {% if pending_phone %}aria-current="step"{% endif %}>۲. کد تأیید</span>
     </div>
-    <h1 id="phone-auth-title">{% if pending_phone %}کد پیامک را وارد کنید{% elif binding %}شماره موبایل را تأیید کنید{% else %}ورود و عضویت{% endif %}</h1>
+    <h1 id="phone-auth-title">{% if pending_phone %}کد پیامک را وارد کنید{% elif binding %}شماره موبایل را تأیید کنید{% else %}ورود یا ثبت‌نام{% endif %}</h1>
     {% if not available %}
       <p class="phone-auth-error" role="status">ورود پیامکی فعلاً در دسترس نیست.</p>
     {% else %}
       {% if pending_phone %}
         <p>کد شش‌رقمی ارسال‌شده به <bdi dir="ltr">{{ pending_phone }}</bdi> تا پنج دقیقه اعتبار دارد.</p>
       {% else %}
-        <p>شماره موبایل‌تان را وارد کنید تا کد تأیید را پیامک کنیم.</p>
+        <p>شماره موبایل‌تان را وارد کنید تا کد تأیید را پیامک کنیم؛ اگر حساب نداشته باشید، ثبت‌نام خودکار انجام می‌شود.</p>
       {% endif %}
       {% if error %}<p class="phone-auth-error" id="phone-auth-error" role="alert">{{ error }}</p>{% endif %}
       <form method="post" class="phone-auth-form">
@@ -40,9 +40,6 @@
           <button class="phone-auth-submit" type="submit">دریافت کد تأیید <span aria-hidden="true">←</span></button>
         {% endif %}
       </form>
-      {% if not pending_phone %}
-        <p class="phone-auth-policy"><a href="{% url 'privacy' %}">حریم خصوصی</a> و <a href="{% url 'terms' %}">شرایط استفاده</a></p>
-      {% endif %}
       {% if pending_phone %}
         <form method="post" class="phone-auth-options">
           {% csrf_token %}
@@ -51,9 +48,6 @@
           <button name="action" value="resend">ارسال دوبارهٔ کد</button>
         </form>
       {% endif %}
-    {% endif %}
-    {% if not binding and not pending_phone and available %}
-      <p class="phone-auth-legacy"><a href="{% url 'verify_existing_account' %}">تأیید شماره برای حساب قدیمی</a></p>
     {% endif %}
   </div>
 </section>
