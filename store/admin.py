@@ -1,6 +1,7 @@
 import csv
 import io
 import logging
+from urllib.parse import urlencode
 
 from django.contrib import admin, messages
 from django.contrib.admin.models import LogEntry
@@ -18,8 +19,9 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.utils import formats, timezone
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 from django.utils.dateparse import parse_date
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import path, reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
@@ -237,7 +239,8 @@ def render_postal_labels(request, orders):
 class OrderAdmin(admin.ModelAdmin):
     change_form_template = "admin/store/order/change_form.html"
     change_list_template = "admin/store/order/change_list.html"
-    list_display = ("order_label", "created_at", "status_badge", "billing", "order_total", "row_actions", "order_source")
+    list_display = ("order_label", "created_at", "status_badge", "billing", "order_total", "quick_status", "row_actions")
+    QUICK_STATUS_CODES = ("ready", "shipped", "delivered", "out_of_stock", "incomplete", "price_difference", "ordered")
     list_display_links = ("order_label",)
     search_fields = ("tracking_code", "postal_tracking_code", "customer_name", "phone", "email")
     search_help_text = "کد سفارش، کد رهگیری پستی، نام، موبایل یا ایمیل"
@@ -302,6 +305,9 @@ class OrderAdmin(admin.ModelAdmin):
                 "current": value == selected,
             })
         context["order_status_tabs"] = tabs
+        next_url = request.get_full_path()
+        for order in context["cl"].result_list:
+            order._kb_changelist_next = next_url
         return response
 
     @admin.action(description="خروجی اکسل سفارش‌های انتخاب‌شده", permissions=["view"])
@@ -341,9 +347,26 @@ class OrderAdmin(admin.ModelAdmin):
             reverse("admin:store-order-label", args=[order.pk]),
         )
 
-    @admin.display(description="مبدأ", ordering="sales_channel")
-    def order_source(self, order):
-        return order.get_sales_channel_display() or "نامشخص"
+    @admin.display(description="وضعیت")
+    def quick_status(self, order):
+        next_url = getattr(order, "_kb_changelist_next", reverse("admin:store_order_changelist"))
+        action_url = reverse("admin:store-order-preview", args=[order.pk]) + "?" + urlencode({"next": next_url})
+        buttons = format_html_join(
+            "",
+            '<button type="submit" class="kb-order-quick-btn" formaction="{}" formmethod="post" name="status" value="{}">{}</button>',
+            ((action_url, code, label) for code, label in Order.STATUS
+             if code in self.QUICK_STATUS_CODES and code != order.status),
+        )
+        return format_html(
+            '<div class="kb-order-quick-status">'
+            '<a class="kb-order-quick-edit" href="{}">تغییر سفارش</a>'
+            '<div class="kb-order-quick-buttons">{}</div>'
+            '<div class="kb-order-quick-links">{}</div>'
+            '</div>',
+            reverse("admin:store_order_change", args=[order.pk]),
+            buttons,
+            self.row_actions(order),
+        )
 
     def _bulk_fulfilment(self, request, queryset, status, allowed):
         with transaction.atomic():
@@ -1132,6 +1155,9 @@ class KababBookAdminSite(admin.AdminSite):
             if action is None:
                 raise Http404
             action(request, Order.objects.filter(pk=order.pk))
+            next_url = request.POST.get("next") or request.GET.get("next", "")
+            if url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
+                return redirect(next_url)
             return redirect("admin:store_order_changelist")
         return TemplateResponse(request, "admin/store/order/_preview.html", {
             "order": order,

@@ -27,3 +27,30 @@
 
 .kb-order-status-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 16px; }
 .kb-order-status-actions button { cursor: pointer; }
+
+.kb-order-quick-status { display: grid; gap: 6px; min-width: 190px; }
+.kb-order-quick-edit {
+  display: inline-block;
+  width: max-content;
+  padding: 3px 9px;
+  border: 1px solid #9cc9c3;
+  border-radius: 5px;
+  background: #eef8f6;
+  color: #155e58 !important;
+  font-weight: 700;
+  text-decoration: none;
+}
+.kb-order-quick-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.kb-order-quick-btn {
+  cursor: pointer;
+  padding: 2px 7px;
+  border: 1px solid var(--border-color, #cbd5df);
+  border-radius: 4px;
+  background: var(--darkened-bg, #f0f4f7);
+  color: inherit;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.kb-order-quick-btn:hover { border-color: #155e58; background: #e6f5f2; }
+.kb-order-quick-links { display: flex; flex-wrap: wrap; gap: 2px 7px; font-size: 12px; }
+.kb-order-quick-links svg { vertical-align: middle; }

@@ -1,6 +1,6 @@
 from html.parser import HTMLParser
 from io import BytesIO
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -103,3 +103,38 @@ class AdminNavigationTests(TestCase):
         self.assertIn("ROUND(", sheet["N2"].value)
         self.assertIn("A2", sheet.data_validations.dataValidation[0])
         self.assertEqual(workbook["Lists"].sheet_state, "hidden")
+
+
+class OrderListQuickStatusTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.manager = get_user_model().objects.create_superuser(username="order-quick-admin")
+        cls.order = Order.objects.create(
+            tracking_code="QUICK1", customer_name="خریدار آزمایشی", phone="09120000000",
+            shipping_method="pickup", subtotal=10000, status="paid",
+        )
+
+    def test_status_column_has_actions_and_source_column_is_removed(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("admin:store_order_changelist"))
+        self.assertEqual(response.status_code, 200)
+        list_display = response.context["cl"].list_display
+        self.assertNotIn("order_source", list_display)
+        self.assertEqual(list_display.index("quick_status"), list_display.index("order_total") + 1)
+        self.assertContains(response, 'class="kb-order-quick-edit"', count=1)
+        self.assertContains(response, reverse("admin:store_order_change", args=[self.order.pk]))
+        self.assertContains(response, 'name="status" value="ready"')
+        self.assertContains(response, f'formaction="{reverse("admin:store-order-preview", args=[self.order.pk])}?')
+        self.assertNotContains(response, "column-order_source")
+        self.assertContains(response, "column-quick_status")
+
+    def test_quick_status_button_updates_order_and_returns_to_list(self):
+        self.client.force_login(self.manager)
+        next_url = reverse("admin:store_order_changelist") + "?status__exact=paid"
+        response = self.client.post(
+            reverse("admin:store-order-preview", args=[self.order.pk]) + "?" + urlencode({"next": next_url}),
+            {"status": "ready"},
+        )
+        self.assertRedirects(response, next_url, fetch_redirect_response=False)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "ready")
