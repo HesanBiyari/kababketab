@@ -20,6 +20,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.utils import formats, timezone
 from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 from django.utils.dateparse import parse_date
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import path, reverse
@@ -338,10 +339,14 @@ class OrderAdmin(admin.ModelAdmin):
     @admin.display(description="عملیات")
     def row_actions(self, order):
         return format_html(
-            '<a class="kb-order-preview" href="{}" aria-label="پیش‌نمایش سفارش" title="پیش‌نمایش سفارش">'
-            '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
-            '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></a>'
-            ' · <a href="{}">چاپ فاکتور</a> · <a href="{}">برچسب پستی</a>',
+            '<div class="kb-order-row-actions">'
+            '<a class="kb-order-action-btn kb-order-preview" href="{}" aria-label="پیش‌نمایش سفارش" title="پیش‌نمایش سفارش">'
+            '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
+            '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>'
+            '<span>پیش‌نمایش</span></a>'
+            '<a class="kb-order-action-btn" href="{}">چاپ فاکتور</a>'
+            '<a class="kb-order-action-btn" href="{}">برچسب پستی</a>'
+            '</div>',
             reverse("admin:store-order-preview", args=[order.pk]),
             reverse("admin:store-order-invoice", args=[order.pk]),
             reverse("admin:store-order-label", args=[order.pk]),
@@ -357,15 +362,26 @@ class OrderAdmin(admin.ModelAdmin):
             ((action_url, code, label) for code, label in Order.STATUS
              if code in self.QUICK_STATUS_CODES and code != order.status),
         )
+        options = format_html_join(
+            "",
+            '<option value="{}"{}>{}</option>',
+            ((code, mark_safe(" selected") if code == order.status else "", label) for code, label in Order.STATUS),
+        )
+        form_id = f"kb-order-status-form-{order.pk}"
         return format_html(
             '<div class="kb-order-quick-status">'
             '<a class="kb-order-quick-edit" href="{}">تغییر سفارش</a>'
+            '<div class="kb-order-status-picker">'
+            '<select form="{}" name="status" class="kb-order-status-select" aria-label="تغییر وضعیت سفارش">{}</select>'
+            '<button form="{}" type="submit" class="kb-order-status-apply">ثبت وضعیت</button>'
+            '</div>'
             '<div class="kb-order-quick-buttons">{}</div>'
-            '<div class="kb-order-quick-links">{}</div>'
             '</div>',
             reverse("admin:store_order_change", args=[order.pk]),
+            form_id,
+            options,
+            form_id,
             buttons,
-            self.row_actions(order),
         )
 
     def _bulk_fulfilment(self, request, queryset, status, allowed):
@@ -414,6 +430,24 @@ class OrderAdmin(admin.ModelAdmin):
     @admin.action(description="تغییر وضعیت به سفارش داده‌شده", permissions=["change"])
     def mark_ordered(self, request, queryset):
         self._bulk_fulfilment(request, queryset, "ordered", self.processing_statuses)
+
+    def set_order_status(self, request, order, status):
+        with transaction.atomic():
+            locked = Order.objects.select_for_update().get(pk=order.pk)
+            if locked.status == status:
+                self.message_user(request, f"وضعیت سفارش {locked.tracking_code} تغییری نکرد.")
+                return
+            locked.status = status
+            fields = ["status"]
+            if status == "delivered" and not locked.received_at:
+                locked.received_at = timezone.now()
+                fields.append("received_at")
+            locked.save(update_fields=fields)
+            settle_order_discounts(locked, status, request.user)
+            if status == "shipped":
+                notify_order_status(locked)
+            self.log_change(request, locked, f"تغییر وضعیت به {locked.get_status_display()}")
+        self.message_user(request, f"وضعیت سفارش {locked.tracking_code} به {locked.get_status_display()} تغییر کرد.")
 
     def save_model(self, request, obj, form, change):
         with transaction.atomic():
@@ -1151,11 +1185,17 @@ class KababBookAdminSite(admin.AdminSite):
         if request.method == "POST":
             if not can_edit:
                 raise PermissionDenied
-            action = actions.get(request.POST.get("status", ""))
-            if action is None:
-                raise Http404
-            action(request, Order.objects.filter(pk=order.pk))
             next_url = request.POST.get("next") or request.GET.get("next", "")
+            if request.POST.get("manual_status"):
+                status = request.POST.get("status", "")
+                if status not in dict(Order.STATUS):
+                    raise Http404
+                order_admin.set_order_status(request, order, status)
+            else:
+                action = actions.get(request.POST.get("status", ""))
+                if action is None:
+                    raise Http404
+                action(request, Order.objects.filter(pk=order.pk))
             if url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
                 return redirect(next_url)
             return redirect("admin:store_order_changelist")

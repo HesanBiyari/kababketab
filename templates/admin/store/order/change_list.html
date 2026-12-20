@@ -4,6 +4,13 @@
 {% block extrahead %}{{ block.super }}<script src="{% static 'admin/order-preview.js' %}" defer></script>{% endblock %}
 {% block content %}
 {{ block.super }}
+{% for order in cl.result_list %}
+<form id="kb-order-status-form-{{ order.pk }}" class="kb-order-status-form" method="post" action="{% url 'admin:store-order-preview' order.pk %}">
+  {% csrf_token %}
+  <input type="hidden" name="manual_status" value="1">
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+</form>
+{% endfor %}
 <dialog id="kb-order-preview" aria-label="پیش‌نمایش سفارش">
   <form method="dialog"><button type="submit" aria-label="بستن پیش‌نمایش">×</button></form>
   <div class="kb-order-preview-content"></div>

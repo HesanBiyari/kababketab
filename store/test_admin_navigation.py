@@ -127,6 +127,23 @@ class OrderListQuickStatusTests(TestCase):
         self.assertContains(response, f'formaction="{reverse("admin:store-order-preview", args=[self.order.pk])}?')
         self.assertNotContains(response, "column-order_source")
         self.assertContains(response, "column-quick_status")
+        self.assertContains(response, 'class="kb-order-status-select"')
+        self.assertContains(response, f'id="kb-order-status-form-{self.order.pk}"')
+        self.assertContains(response, "در انتظار بررسی")
+        self.assertContains(response, "مستردشده")
+        self.assertContains(response, 'class="kb-order-row-actions"')
+        self.assertNotContains(response, "kb-order-quick-links")
+
+    def test_manual_status_select_updates_any_order_status(self):
+        self.client.force_login(self.manager)
+        next_url = reverse("admin:store_order_changelist") + "?status__exact=paid"
+        response = self.client.post(
+            reverse("admin:store-order-preview", args=[self.order.pk]),
+            {"manual_status": "1", "status": "preparing", "next": next_url},
+        )
+        self.assertRedirects(response, next_url, fetch_redirect_response=False)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "preparing")
 
     def test_quick_status_button_updates_order_and_returns_to_list(self):
         self.client.force_login(self.manager)
