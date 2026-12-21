@@ -16,12 +16,12 @@
     {% if days %}
       <nav class="postal-days" aria-label="روزهای ارسال">
         {% for day in days %}
-          <a href="?day={{ day|date:'Y-m-d' }}" {% if day == selected_day %}aria-current="page"{% endif %}>{{ day|date:"Y/m/d" }}</a>
+          <a href="?day={{ day|date:'Y-m-d' }}" {% if day == selected_day %}aria-current="page"{% endif %}>{{ day|jalali:"date" }}</a>
         {% endfor %}
       </nav>
       {% for pk in dispatch_page %}
         <a href="{% url 'postal_dispatch_image' pk %}" target="_blank" rel="noopener">
-          <img class="postal-sheet" src="{% url 'postal_dispatch_image' pk %}" alt="برگهٔ ارسال {{ selected_day|date:'Y/m/d' }}">
+          <img class="postal-sheet" src="{% url 'postal_dispatch_image' pk %}" alt="برگهٔ ارسال {{ selected_day|jalali:"date" }}">
         </a>
       {% endfor %}
       {% numbered_pages dispatch_page "sheet" %}

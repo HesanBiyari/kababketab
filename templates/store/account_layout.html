@@ -1,0 +1,22 @@
+{% extends "store/base.html" %}
+{% load static %}
+{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'store/account.css' %}">{% endblock %}
+{% block content %}
+<div class="account-layout">
+  <aside class="account-sidebar">
+    <strong>{{ user.get_full_name|default:user.username }}</strong>
+    <nav aria-label="حساب کاربری">
+      {% with route=request.resolver_match.url_name %}
+      <a href="{% url 'account' %}"{% if route == 'account' or route == 'my_account' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='user' only %} پیشخوان</a>
+      <a href="{% url 'my_orders' %}"{% if route == 'my_orders' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='bag' only %} سفارش‌ها</a>
+      <a href="{% url 'account_addresses' %}"{% if route == 'account_addresses' or route == 'account_address_add' or route == 'account_address_edit' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='pin' only %} آدرس‌ها</a>
+      <a href="{% url 'wallet' %}"{% if route == 'wallet' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='wallet' only %} کیف پول</a>
+      <a href="{% url 'account_profile' %}"{% if route == 'account_profile' %} aria-current="page"{% endif %}>ویرایش حساب</a>
+      {% endwith %}
+      <a href="{% url 'home' %}?chat=1" data-open-support>پشتیبانی</a>
+    </nav>
+    <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">خروج از حساب</button></form>
+  </aside>
+  <div class="account-body">{% block account_content %}{% endblock %}</div>
+</div>
+{% endblock %}

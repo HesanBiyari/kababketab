@@ -3,19 +3,17 @@
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 
 .hero-showcase { position: relative; z-index: 1; min-width: 0; align-self: center; }
-.showcase-stage { display: grid; place-items: center; min-height: clamp(180px, 25vw, 270px); }
+.showcase-stage { display: flex; justify-content: center; align-items: center; gap: 7px; min-height: clamp(156px, 22vw, 250px); }
 .showcase-cover {
-  grid-area: 1 / 1; display: block; width: clamp(80px, 13vw, 150px); aspect-ratio: 2 / 3;
-  overflow: hidden; border-radius: 6px; background: #e6eeed;
-  box-shadow: 0 14px 28px #142c3860;
-  transform: translateX(var(--offset, 0)) rotate(var(--angle, 0)) scale(var(--scale, 1));
-  transition: transform 420ms cubic-bezier(.2,.8,.25,1);
+  display: block; flex: 0 1 32%; min-width: 0; width: min(32%, 150px); max-width: 150px;
+  aspect-ratio: 2 / 3; position: relative; overflow: hidden; border-radius: 6px; background: #e6eeed;
   animation: showcase-arrival 570ms cubic-bezier(.18,.75,.3,1) both;
 }
-.showcase-cover[data-slot="0"] { z-index: 3; }
-.showcase-cover[data-slot="1"] { --offset: -70%; --angle: -13deg; --scale: .84; z-index: 2; animation-delay: 80ms; }
-.showcase-cover[data-slot="2"] { --offset: 70%; --angle: 13deg; --scale: .84; z-index: 1; animation-delay: 155ms; }
-.showcase-cover img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.showcase-cover[data-slot="0"] { order: 1; border-color: #b6e3d8; }
+.showcase-cover[data-slot="1"] { order: 0; }
+.showcase-cover[data-slot="2"] { order: 2; }
+.showcase-cover:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.showcase-cover img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: scale-down; }
 @keyframes showcase-arrival {
   from { opacity: 0; translate: 0 32px; scale: .85; }
   to { opacity: 1; translate: 0; scale: 1; }
@@ -108,7 +106,6 @@ body :is(a[href], button, summary, select, [role="button"], input[type="submit"]
     text-shadow: none;
   }
   body :is(.bookcard .cover img, .showcase-cover img) { transition: transform 360ms cubic-bezier(.15,.8,.25,1); }
-  body :is(.bookcard .cover, .showcase-cover):hover img { transform: scale(1.075); }
 }
 body :is(a[href], button, summary, [role="button"], input[type="submit"]):not(:disabled, .showcase-cover):active { scale: .96; }
 @media (max-width: 700px) {
@@ -203,13 +200,13 @@ html:has(.catalog-panel[open]) { overflow: hidden; }
 .home-promo > div:first-child span { font-size: 13px; font-weight: 700; }
 .promo-selection { background: radial-gradient(circle at 16% 40%, #327e76, #153946 62%); }
 .promo-discounts { background: radial-gradient(circle at 15% 50%, #ec7a5b, #843544 67%); }
-.promo-covers { display: flex; align-items: center; padding-inline: 8px 18px; }
+.promo-covers { display: flex; align-items: center; gap: 5px; padding-inline: 8px; min-width: 0; }
 .promo-covers img {
-  width: clamp(54px, 8vw, 83px); height: auto; aspect-ratio: 2/3; object-fit: cover;
+  width: clamp(54px, 8vw, 83px); height: auto; aspect-ratio: 2/3; object-fit: scale-down;
   border-radius: 4px; box-shadow: 0 7px 17px #09151b78; transform: rotate(12deg);
   transition: transform 230ms ease;
 }
-.promo-covers img + img { margin-inline-start: -24px; transform: rotate(-12deg) translateY(6px); }
+.promo-covers img + img { transform: none; }
 .promo-selection:is(:hover, :focus-visible) img { transform: rotate(3deg) translateY(-4px); }
 .promo-selection:is(:hover, :focus-visible) img + img { transform: rotate(-4deg) translateY(-9px); }
 .promo-percent {
@@ -479,6 +476,7 @@ body .store-benefit:is(:hover, :focus-visible) {
   transform: rotate(-12deg);
 }
 .home-offer-cover {
+  position: relative;
   display: grid;
   place-content: center;
   justify-items: center;
@@ -494,7 +492,7 @@ body .store-benefit:is(:hover, :focus-visible) {
   transition: transform .28s ease;
 }
 .home-offer-cover + .home-offer-cover { transform: translateX(-8%) rotate(9deg); }
-.home-offer-cover img { width: 100%; height: auto; display: block; }
+.home-offer-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: scale-down; display: block; }
 .home-offer-cover b { padding: .25rem; font-size: .7rem; text-align: center; }
 .home-offer-percent {
   position: absolute;

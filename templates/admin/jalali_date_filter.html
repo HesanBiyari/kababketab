@@ -1,0 +1,13 @@
+<details data-filter-title="{{ title }}" open>
+  <summary>{{ title }}</summary>
+  {% for option in choices %}
+  <form method="get" class="kb-date-filter">
+    {% for name, value in option.hidden %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <label for="admin-jalali-date">سال، سال/ماه یا سال/ماه/روز</label>
+    <input id="admin-jalali-date" name="{{ spec.parameter_name }}" value="{{ spec.value|default_if_none:'' }}" placeholder="۱۴۰۵/۰۱" dir="ltr">
+    {% if spec.error %}<p role="alert">{{ spec.error }}</p>{% endif %}
+    <button type="submit">اعمال</button>
+    {% if spec.value %}<a href="{{ option.reset }}">پاک کردن تاریخ</a>{% endif %}
+  </form>
+  {% endfor %}
+</details>

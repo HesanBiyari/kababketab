@@ -58,7 +58,7 @@
       <td>{% if customer.latest_order.province or customer.latest_order.city %}{{ customer.latest_order.province }}{% if customer.latest_order.province and customer.latest_order.city %}، {% endif %}{{ customer.latest_order.city }}{% else %}—{% endif %}</td>
       <td>{{ customer.order_count|fa_num }}</td>
       <td>{{ customer.total_spent|fa_num }} تومان</td>
-      <td>{% if customer.latest_order %}<a href="{% url 'admin:store_order_change' customer.latest_order.pk %}">{{ customer.latest_order.created_at|date:"Y/m/d" }}</a>{% else %}—{% endif %}</td>
+      <td>{% if customer.latest_order %}<a href="{% url 'admin:store_order_change' customer.latest_order.pk %}">{{ customer.latest_order.created_at|jalali:"date" }}</a>{% else %}—{% endif %}</td>
     </tr>
   {% empty %}
     <tr><td colspan="7">مشتری‌ای پیدا نشد.</td></tr>

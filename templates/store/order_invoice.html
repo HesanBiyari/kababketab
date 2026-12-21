@@ -18,7 +18,7 @@
     <header class="invoice-header">
       <img src="{% static 'store/kababoketab-logo.webp' %}" alt="کباب و کتاب">
       <h1>صورت حساب کالا و خدمات</h1>
-      <p>تاریخ چاپ <time data-print-date>—</time></p>
+      <p>تاریخ چاپ <time datetime="{{ print_date|date:'c' }}">{{ print_date|jalali }}</time></p>
     </header>
 
     <section class="party" aria-label="فروشنده">
@@ -39,7 +39,7 @@
       <div>
         <p><strong>نام کامل:</strong> {{ order.customer_name }}</p>
         {% if order.address %}<p><strong>گیرنده:</strong> {{ order.address|linebreaksbr }}</p>{% endif %}
-        <p>{% if order.postal_code %}<strong>کدپستی:</strong> <bdi>{{ order.postal_code }}</bdi> · {% endif %}<strong>تلفن:</strong> <bdi>{{ order.phone }}</bdi> · <strong>تاریخ سفارش:</strong> <time data-order-date datetime="{{ order.created_at|date:'c' }}">{{ order.created_at|date:'Y/m/d H:i' }}</time></p>
+        <p>{% if order.postal_code %}<strong>کدپستی:</strong> <bdi>{{ order.postal_code }}</bdi> · {% endif %}<strong>تلفن:</strong> <bdi>{{ order.phone }}</bdi> · <strong>تاریخ سفارش:</strong> <time data-order-date datetime="{{ order.created_at|date:'c' }}">{{ order.created_at|jalali }}</time></p>
         <p><strong>روش حمل و نقل:</strong> {{ order.get_shipping_method_display }}</p>
       </div>
       <div class="party-aside">
@@ -86,20 +86,6 @@
   </main>
 
   <script>
-    const formatter = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
-      timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short",
-    });
-    const date = document.querySelector("[data-order-date]");
-    const updatePrintDate = () => {
-      const field = document.querySelector("[data-print-date]");
-      const now = new Date();
-      field.dateTime = now.toISOString();
-      field.textContent = formatter.format(now);
-    };
-    const placed = new Date(date.dateTime);
-    if (!Number.isNaN(placed.getTime())) date.textContent = formatter.format(placed);
-    updatePrintDate();
-    addEventListener("beforeprint", updatePrintDate);
     document.querySelector("#print-invoice").addEventListener("click", () => window.print());
   </script>
 </body>

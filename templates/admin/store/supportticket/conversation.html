@@ -1,4 +1,4 @@
-{% extends "admin/change_form.html" %}
+{% extends "admin/change_form.html" %}{% load fa %}
 {% load static %}
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/support-conversation.css' %}">{% endblock %}
 {% block field_sets %}
@@ -6,7 +6,7 @@
   <header class="admin-conversation-header">
     <div>
       <h2 id="conversation-title">{{ original.subject }}</h2>
-      <p>{{ customer_label }} · {{ original.created_at|date:"Y/m/d H:i" }}</p>
+      <p>{{ customer_label }} · {{ original.created_at|jalali }}</p>
     </div>
     <span class="admin-conversation-state">{% if original.closed %}بسته{% elif original.reply %}پاسخ داده شده{% else %}در انتظار پاسخ{% endif %}</span>
   </header>
@@ -17,7 +17,7 @@
       <h3>آخرین سفارش‌های مشتری</h3>
       {% for order in customer_orders %}
         <details{% if forloop.first %} open{% endif %}>
-          <summary><bdi>{{ order.tracking_code }}</bdi> · {{ order.get_status_display }} · ثبت در <bdi>{{ order.created_at|date:"Y/m/d H:i" }}</bdi></summary>
+          <summary><bdi>{{ order.tracking_code }}</bdi> · {{ order.get_status_display }} · ثبت در <bdi>{{ order.created_at|jalali }}</bdi></summary>
           <p>گیرنده {{ order.customer_name }} · موبایل <bdi>{{ order.phone }}</bdi>{% if order.email %} · ایمیل <bdi>{{ order.email }}</bdi>{% endif %}</p>
           {% if order.address %}<p>نشانی {{ order.address }}{% if order.postal_code %} · کد پستی <bdi>{{ order.postal_code }}</bdi>{% endif %}</p>{% endif %}
           <p>ارسال {{ order.get_shipping_method_display }}{% if order.postal_tracking_code %} · رهگیری پستی <bdi>{{ order.postal_tracking_code }}</bdi>{% endif %}</p>

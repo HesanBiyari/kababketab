@@ -1,0 +1,64 @@
+{% load fa l10n %}
+{% for job in jobs %}
+  {% with s=job.summary %}
+  <article class="kb-job" data-job-id="{{ job.pk }}">
+    <div class="kb-bot-heading">
+      <div><h3>{{ job.get_mode_display }}</h3><p>اجرای {{ job.pk|fa_num }} · {{ job.publisher|default:"بدون فیلتر ناشر" }} · {{ job.preview|yesno:"پیش‌نمایش,اجرای واقعی" }}</p></div>
+      <span class="kb-status-badge kb-status-{{ job.status }}">{{ job.get_status_display }}</span>
+    </div>
+    <p>ثبت {{ job.created_at|jalali }}{% if job.finished_at %} · پایان {{ job.finished_at|jalali }}{% endif %}</p>
+    {% if s.phase == "existing" %}<p>مرحلهٔ بررسی محصولات فروشگاه</p>
+    {% elif s.phase == "discovery" %}<p>مرحلهٔ کشف محصولات در فهرست ایران‌کتاب</p>
+    {% elif s.phase == "cleanup" %}<p>مرحلهٔ بررسی موارد قدیمی و تکراری</p>{% endif %}
+    {% if job.has_known_total %}
+      <div class="kb-bot-progress">
+        <progress value="{{ s.checked|default:0|unlocalize }}" max="{{ s.total|unlocalize }}" aria-label="پیشرفت اجرا"></progress>
+        <span>{{ s.checked|default:0|fa_num }} از {{ s.total|fa_num }}</span>
+      </div>
+    {% elif job.status == "running" %}
+      <progress aria-label="پردازش در جریان است"></progress>
+    {% endif %}
+    {% if 'checked' in s or 'matched' in s %}
+    <dl class="kb-job-metrics">
+      {% if 'checked' in s %}<div><dt>بررسی {% if job.mode == "live_import" %}اثر{% else %}محصول{% endif %}</dt><dd>{{ s.checked|fa_num }}</dd></div>{% endif %}
+      {% if 'changed' in s %}<div><dt>دارای تفاوت</dt><dd>{{ s.changed|fa_num }}</dd></div>{% endif %}
+      {% if 'updated' in s %}<div><dt>به‌روزشده</dt><dd>{{ s.updated|fa_num }}</dd></div>{% endif %}
+      {% if 'created' in s %}<div><dt>ثبت تازه</dt><dd>{{ s.created|fa_num }}</dd></div>{% endif %}
+      {% if 'unchanged' in s %}<div><dt>بدون تغییر</dt><dd>{{ s.unchanged|fa_num }}</dd></div>{% endif %}
+      {% if 'errors' in s %}<div><dt>خطا</dt><dd>{{ s.errors|fa_num }}</dd></div>{% endif %}
+      {% if 'warnings' in s %}<div><dt>هشدار</dt><dd>{{ s.warnings|fa_num }}</dd></div>{% endif %}
+    </dl>
+    <details data-job-detail="metrics">
+      <summary>جزئیات پردازش</summary>
+      <dl class="kb-job-metrics">
+        {% for label, value in job.metrics %}
+        <div><dt>{{ label }}</dt><dd>{{ value|fa_num }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% if s.codes %}<p>کدهای درخواست {{ s.codes|join:"، " }}</p>{% endif %}
+      {% if s.missing_codes %}<p>خارج از انتخاب یا پیدا نشد {{ s.missing_codes|join:"، " }}</p>{% endif %}
+      {% if s.stock_job_id %}<p>استعلام موجودی در اجرای {{ s.stock_job_id|fa_num }}</p>{% endif %}
+      {% if s.circuit_state and s.circuit_state != 'closed' %}<p>محافظ درخواست‌ها فعال است.</p>{% endif %}
+    </details>
+    {% endif %}
+    {% if s.error %}<p class="kb-job-error">{{ s.error }}</p>{% endif %}
+    {% if s.failed_codes or s.issues or s.error_counts %}
+      <details data-job-detail="errors"><summary>جزئیات خطاها و هشدارها</summary>
+        {% if s.failed_codes %}<p>کدهای ناموفق {{ s.failed_codes|join:"، " }}</p>{% endif %}
+        {% for label, value in s.error_counts.items %}<p>{{ label }} · {{ value|fa_num }}</p>{% endfor %}
+        {% for item in s.issues %}<p>{{ item }}</p>{% endfor %}
+      </details>
+    {% endif %}
+    {% if s.examples %}<details data-job-detail="examples"><summary>نمونه تغییرات</summary>{% for item in s.examples %}<p>{{ item }}</p>{% endfor %}</details>{% endif %}
+    {% if job.can_pause or job.can_stop or job.can_resume %}
+    <div class="kb-job-actions">
+      {% if job.can_pause %}<form method="post">{% csrf_token %}<button type="submit" name="pause" value="{{ job.pk }}">توقف موقت</button></form>{% endif %}
+      {% if job.can_resume %}<form method="post">{% csrf_token %}<button type="submit" name="resume" value="{{ job.pk }}">ادامه از نقطه ذخیره</button></form>{% endif %}
+      {% if job.can_stop %}<form method="post" data-confirm="اجرای انتخاب‌شده متوقف شود؟ تغییراتی که ثبت شده‌اند باقی می‌مانند.">{% csrf_token %}<button type="submit" name="stop" value="{{ job.pk }}">توقف اجرا</button></form>{% endif %}
+    </div>
+    {% endif %}
+  </article>
+  {% endwith %}
+{% empty %}
+  <p>هنوز اجرایی ثبت نشده است.</p>
+{% endfor %}

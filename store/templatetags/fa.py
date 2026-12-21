@@ -1,4 +1,8 @@
+from datetime import date
+
 from django import template
+
+from store.local_dates import display_jalali
 
 register = template.Library()
 
@@ -50,3 +54,15 @@ def numbered_pages(context, page, param="page", anchor=""):
         "previous": link(page.previous_page_number()) if page.has_previous() else None,
         "following": link(page.next_page_number()) if page.has_next() else None,
     }
+
+
+@register.filter
+def jalali(value, style=None):
+    return display_jalali(value, style)
+
+
+@register.filter
+def admin_readonly(field):
+    name = field.field["field"]
+    value = getattr(field.form.instance, name, None) if isinstance(name, str) else None
+    return display_jalali(value) if isinstance(value, date) else field.contents()

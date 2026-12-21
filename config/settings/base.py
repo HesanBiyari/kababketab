@@ -21,6 +21,15 @@ if not SECRET_KEY:
     raise ImproperlyConfigured("DJANGO_SECRET_KEY را در محیط یا فایل محلی .env تنظیم کنید.")
 SECRET_KEY_FALLBACKS = [value.strip() for value in os.environ.get("DJANGO_SECRET_KEY_FALLBACKS", "").split(",") if value.strip()]
 DEBUG = False
+ADMIN_URL_PREFIX = "ehsan/"
+ADMIN_RECAPTCHA_ENABLED = env_bool("ADMIN_RECAPTCHA_ENABLED", False)
+ADMIN_RECAPTCHA_SITE_KEY = os.environ.get("ADMIN_RECAPTCHA_SITE_KEY", "").strip()
+ADMIN_RECAPTCHA_SECRET_KEY = os.environ.get("ADMIN_RECAPTCHA_SECRET_KEY", "").strip()
+ADMIN_RECAPTCHA_ORIGIN = (
+    "https://www.recaptcha.net"
+    if env_bool("ADMIN_RECAPTCHA_USE_RECAPTCHA_NET", False)
+    else "https://www.google.com"
+)
 # Individual product pages remain authoritative unless explicitly enabled.
 BOOK_WORK_GROUPING_ENABLED = env_bool("BOOK_WORK_GROUPING_ENABLED", False)
 SEP_TERMINAL_ID = os.environ.get("SEP_TERMINAL_ID", "").strip()

@@ -70,7 +70,7 @@
         {% for entry in order_history %}
         <article class="order-history-entry">
           <div>{{ entry.get_change_message }}</div>
-          <small>{{ entry.action_time|date:"Y/m/d H:i" }} · {{ entry.user.get_username }}</small>
+          <small>{{ entry.action_time|jalali }} · {{ entry.user.get_username }}</small>
         </article>
         {% empty %}<p>تغییری برای این سفارش ثبت نشده است.</p>{% endfor %}
         <a href="{% url 'admin:store_order_history' original.pk %}">مشاهدهٔ تاریخچهٔ کامل</a>

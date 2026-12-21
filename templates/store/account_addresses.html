@@ -1,0 +1,22 @@
+{% extends "store/account_layout.html" %}
+{% block title %}آدرس‌ها | کباب و کتاب{% endblock %}
+{% block account_content %}
+<div class="sectionhead"><h1>آدرس‌ها</h1><a class="btn" href="{% url 'account_address_add' %}">افزودن نشانی</a></div>
+{% for item in addresses %}
+  <article class="ticket account-address">
+    <b>{{ item.province }}، {{ item.city }}</b>
+    <p>{{ item.address }}</p>
+    <p>کد پستی <bdi>{{ item.postal_code }}</bdi></p>
+    <a href="{% url 'account_address_edit' item.pk %}">ویرایش نشانی</a>
+  </article>
+{% empty %}
+  <p>هنوز نشانی‌ای در حساب ذخیره نشده است.</p>
+{% endfor %}
+{% if delivery %}
+  <section class="ticket account-address">
+    <h2>آخرین نشانی استفاده‌شده در سفارش</h2>
+    <p>{{ delivery.province }}، {{ delivery.city }}، {{ delivery.address }}</p>
+    {% if delivery.postal_code %}<p>کد پستی <bdi>{{ delivery.postal_code }}</bdi></p>{% endif %}
+  </section>
+{% endif %}
+{% endblock %}

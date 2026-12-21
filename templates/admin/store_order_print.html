@@ -64,7 +64,7 @@
         <p><strong>نام کامل:</strong> {{ order.customer_name }}</p>
         <p><strong>کد پستی:</strong> <bdi>{{ order.postal_code|default:"—" }}</bdi></p>
         <p><strong>تلفن:</strong> <bdi>{{ order.phone }}</bdi></p>
-        <p><strong>تاریخ سفارش:</strong> <time id="order-date" dir="ltr" datetime="{{ order.created_at|date:'c' }}">—</time></p>
+        <p><strong>تاریخ سفارش:</strong> <time id="order-date" dir="ltr" datetime="{{ order.created_at|date:'c' }}">{{ order.created_at|jalali }}</time></p>
         {% if order.customer_note %}
           <p><strong>یادداشت مشتری:</strong> {{ order.customer_note|linebreaksbr }}</p>
         {% endif %}
@@ -104,20 +104,5 @@
       </div>
     </section>
   </main>
-  <script>
-    const orderDate = document.getElementById("order-date");
-    const createdAt = new Date(orderDate.dateTime);
-    if (!Number.isNaN(createdAt.getTime())) {
-      orderDate.textContent = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
-        timeZone: "Asia/Tehran",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }).format(createdAt);
-    }
-  </script>
 </body>
 </html>

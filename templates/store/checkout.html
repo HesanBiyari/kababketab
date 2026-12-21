@@ -1,4 +1,13 @@
-{% extends "store/base.html" %}{% load fa static l10n %}{% block title %}ثبت سفارش | کباب و کتاب{% endblock %}{% block content %}<div class="pagehead"><h1>ثبت سفارش</h1><p>اطلاع‌رسانی سفارش به شمارهٔ موبایل تأییدشدهٔ حساب شما انجام می‌شود.</p></div><div class="cartlayout"><form method="post" class="formbox">{% csrf_token %}<input type="hidden" name="checkout_key" value="{{ checkout_key }}">{{ form.as_p }}<p id="shipping-description" aria-live="polite"></p>
+{% extends "store/base.html" %}{% load fa static l10n %}{% block title %}ثبت سفارش | کباب و کتاب{% endblock %}{% block content %}{% include "store/_destination_fields.html" %}<div class="pagehead"><h1>ثبت سفارش</h1><p>اطلاع‌رسانی سفارش به شمارهٔ موبایل تأییدشدهٔ حساب شما انجام می‌شود.</p></div>{% if saved_addresses %}
+<form method="get" class="checkout-address-switch">
+  <label for="checkout-saved-address">نشانی ذخیره‌شده</label>
+  <select name="address" id="checkout-saved-address">
+  {% for item in saved_addresses %}<option value="{{ item.pk }}"{% if item.pk == selected_address.pk %} selected{% endif %}>{{ item.city }}، {{ item.address|truncatechars:55 }}</option>{% endfor %}
+  </select>
+  <button type="submit" class="btn outline">بارگذاری نشانی</button>
+</form>
+{% endif %}
+<div class="cartlayout"><form method="post" class="formbox">{% csrf_token %}<input type="hidden" name="checkout_key" value="{{ checkout_key }}">{{ form.as_p }}<p id="shipping-description" aria-live="polite"></p>
 {{ form.shipping_options|json_script:"shipping-options" }}
 <script src="{% static 'store/checkout-shipping.js' %}" defer></script>
 <div class="checkout-extras"><h3>کیف پول</h3><p>{{ extras_form.use_wallet }} {{ extras_form.use_wallet.label_tag }}</p><small>موجودی کیف پول: {{ wallet_balance|floatformat:0 }} تومان · <a href="{% url 'wallet' %}">مدیریت کیف پول</a></small></div><p class="muted"><a href="{% url 'terms' %}">شرایط خرید</a> و <a href="{% url 'privacy' %}">حریم خصوصی</a></p><button class="btn" type="submit">ثبت سفارش</button><small>اگر از کیف پول استفاده نکنید، سفارش در انتظار پرداخت ثبت می‌شود و پرداخت در صفحهٔ بعد اختیاری است.</small></form><aside class="summary"><h3>خلاصه سفارش</h3>{% for line in lines %}<p>{{ line.book.title }} × {{ line.quantity }} <b>{{ line.line_total|fa_num }} تومان</b></p>{% endfor %}<hr><p>جمع کتاب‌ها <b>{{ subtotal|fa_num }} تومان</b></p><p id="checkout-shipping-summary" data-subtotal="{{ subtotal|unlocalize }}" aria-live="polite"></p></aside></div>{% endblock %}

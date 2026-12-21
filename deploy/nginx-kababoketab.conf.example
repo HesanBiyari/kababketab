@@ -35,7 +35,7 @@ server {
         add_header X-Frame-Options DENY always;
     }
 
-    location = /admin/store/books/import-csv/ {
+    location = /ehsan/store/books/import-csv/ {
         client_max_body_size 125m;
         limit_req zone=kababoketab_requests burst=30 nodelay;
         limit_req_status 429;

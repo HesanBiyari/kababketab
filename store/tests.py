@@ -482,7 +482,7 @@ class AuthTests(SetupMixin, TestCase):
 
 class SecurityBaselineTests(SetupMixin, TestCase):
     def test_admin_requires_login(self):
-        r = self.client.get("/admin/")
+        r = self.client.get(reverse("admin:index"))
         self.assertEqual(r.status_code, 302)
         self.assertIn("login", r.url)
 

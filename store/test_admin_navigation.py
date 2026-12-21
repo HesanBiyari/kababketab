@@ -22,7 +22,7 @@ class AdminLinksParser(HTMLParser):
         href = dict(attrs).get("href", "")
         url = urlsplit(href)
         if (
-            href.startswith("/admin/")
+            href.startswith("/ehsan/")
             and url.path != reverse("admin:logout")
             and set(parse_qs(url.query)) <= {"phone", "user_id", "order_id"}
         ):

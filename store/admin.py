@@ -3,11 +3,14 @@ import io
 import logging
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django import forms
 from datetime import timedelta
+import hashlib
+import json
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
 from django.core.paginator import Paginator
@@ -17,15 +20,18 @@ from django.db.models.functions import Greatest
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, QueryDict
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
+from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
 from django.utils import formats, timezone
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
-from django.utils.dateparse import parse_date
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import path, reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
+from .admin_auth import ADMIN_CAPTCHA_SESSION_KEY, CaptchaAdminAuthenticationForm
+from .admin_dates import DispatchDateFilter, JalaliAdminDates, JalaliDateFilter, JalaliModelAdmin
+from .local_dates import JalaliDateField, display_jalali
 from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction
 from .wallet_services import process_wallet_transaction, settle_order_discounts
 from .models import PostalDispatchPage, SepPayment
@@ -37,7 +43,7 @@ from .invoices import invoice_response
 
 
 @admin.register(SepPayment)
-class SepPaymentAdmin(admin.ModelAdmin):
+class SepPaymentAdmin(JalaliModelAdmin):
     list_display = ("order", "terminal", "amount", "state", "reference", "rrn", "created_at")
     list_filter = ("state",)
     search_fields = ("order__tracking_code", "reference", "rrn")
@@ -85,7 +91,7 @@ class BookStockFilter(admin.SimpleListFilter):
 
 
 @admin.register(Book)
-class BookAdmin(admin.ModelAdmin):
+class BookAdmin(JalaliModelAdmin):
     change_list_template = "admin/store/book/change_list.html"
     change_form_template = "admin/store/book/change_form.html"
     exclude = ("diamonds_reward", "last_seen_on_iranketab_at", "consecutive_missed_runs", "last_iranketab_404_on",
@@ -140,7 +146,7 @@ class BookShelfItemInline(admin.TabularInline):
     fields = ("book", "position")
 
 @admin.register(BookShelf)
-class BookShelfAdmin(admin.ModelAdmin):
+class BookShelfAdmin(JalaliModelAdmin):
     list_display = ("title", "position", "is_active")
     list_editable = ("position", "is_active")
     search_fields = ("title", "kicker")
@@ -158,7 +164,7 @@ class SupplierOfferInline(admin.TabularInline):
 BookAdmin.inlines = [SupplierOfferInline]
 
 @admin.register(Category)
-class CategoryAdmin(admin.ModelAdmin):
+class CategoryAdmin(JalaliModelAdmin):
     list_display = ("name", "parent", "slug")
     list_editable = ("slug",)
     search_fields = ("name", "slug", "parent__name")
@@ -166,14 +172,14 @@ class CategoryAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("name",)}
 
 @admin.register(StoreNavLink)
-class StoreNavLinkAdmin(admin.ModelAdmin):
+class StoreNavLinkAdmin(JalaliModelAdmin):
     list_display = ("label", "url", "position", "is_active")
     list_editable = ("position", "is_active")
     search_fields = ("label", "url")
     ordering = ("position", "pk")
 
 @admin.register(StorePage)
-class StorePageAdmin(admin.ModelAdmin):
+class StorePageAdmin(JalaliModelAdmin):
     change_list_template = "admin/store/storepage/change_list.html"
     list_display = ("title", "position", "is_published", "show_in_nav")
     list_editable = ("position", "is_published", "show_in_nav")
@@ -183,7 +189,7 @@ class StorePageAdmin(admin.ModelAdmin):
     list_per_page = 40
 
 @admin.register(Publisher)
-class PublisherAdmin(admin.ModelAdmin):
+class PublisherAdmin(JalaliModelAdmin):
     show_facets = admin.ShowFacets.NEVER
     list_display = ("name", "show_on_homepage", "homepage_position", "discount_percent")
     list_editable = ("show_on_homepage", "homepage_position", "discount_percent")
@@ -192,20 +198,32 @@ class PublisherAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("name",)}
 
 @admin.register(Author)
-class AuthorAdmin(admin.ModelAdmin):
+class AuthorAdmin(JalaliModelAdmin):
     search_fields = ("name",)
     prepopulated_fields = {"slug": ("name",)}
 
 @admin.register(Article)
-class ArticleAdmin(admin.ModelAdmin):
+class ArticleAdmin(JalaliModelAdmin):
     list_display = ("title", "premium", "published", "created_at")
     list_filter = ("premium", "published", "topics")
     prepopulated_fields = {"slug": ("title",)}
     filter_horizontal = ("topics",)
 
+class OrderSearchDatesForm(forms.Form):
+    start = JalaliDateField(label="از تاریخ شمسی", required=False)
+    end = JalaliDateField(label="تا تاریخ شمسی", required=False)
+
+    def clean(self):
+        data = super().clean()
+        start, end = data.get("start"), data.get("end")
+        if start and end and start > end:
+            self.add_error("end", "تاریخ پایان باید بعد از تاریخ شروع یا برابر آن باشد.")
+        return data
+
+
 class OrderExportForm(forms.Form):
-    start = forms.DateField(label="از تاریخ سفارش", widget=forms.DateInput(attrs={"type": "date"}))
-    end = forms.DateField(label="تا تاریخ سفارش", widget=forms.DateInput(attrs={"type": "date"}))
+    start = JalaliDateField(label="از تاریخ شمسی سفارش")
+    end = JalaliDateField(label="تا تاریخ شمسی سفارش")
 
     def clean(self):
         values = super().clean()
@@ -237,7 +255,7 @@ def render_postal_labels(request, orders):
 
 
 @admin.register(Order)
-class OrderAdmin(admin.ModelAdmin):
+class OrderAdmin(JalaliModelAdmin):
     change_form_template = "admin/store/order/change_form.html"
     change_list_template = "admin/store/order/change_list.html"
     list_display = ("order_label", "created_at", "status_badge", "billing", "order_total", "quick_status", "row_actions")
@@ -249,7 +267,7 @@ class OrderAdmin(admin.ModelAdmin):
         "mark_price_difference", "mark_out_of_stock", "mark_ordered", "export_selected", "print_postal_labels",
     )
     list_per_page = 40
-    date_hierarchy = "created_at"
+    list_filter = (JalaliDateFilter,)
     readonly_fields = ("tracking_code", "order_created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount")
     fieldsets = (
         ("اطلاعات سفارش", {"fields": ("tracking_code", "order_created_at", "status", "user")}),
@@ -270,7 +288,7 @@ class OrderAdmin(admin.ModelAdmin):
 
     @admin.display(description="تاریخ ثبت")
     def order_created_at(self, order):
-        return order.created_at
+        return display_jalali(order.created_at)
 
     def get_form(self, request, obj=None, **kwargs):
         form = super().get_form(request, obj, **kwargs)
@@ -500,7 +518,7 @@ class OrderItemInline(admin.TabularInline):
 
 OrderAdmin.inlines = [OrderItemInline]
 
-class SupportTicketAdmin(admin.ModelAdmin):
+class SupportTicketAdmin(JalaliModelAdmin):
     change_form_template = "admin/store/supportticket/conversation.html"
     list_display = ("subject", "customer_identity", "created_at", "conversation_status")
     list_select_related = ("user", "user__verifiedmobile")
@@ -540,7 +558,7 @@ class SupportTicketAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
-class ReturnRequestAdmin(admin.ModelAdmin):
+class ReturnRequestAdmin(JalaliModelAdmin):
     list_display = ("order", "created_at", "approved")
     list_filter = ("approved", "created_at")
     search_fields = ("order__tracking_code", "order__customer_name", "reason")
@@ -548,10 +566,10 @@ class ReturnRequestAdmin(admin.ModelAdmin):
     readonly_fields = ("order", "reason", "created_at")
 
 for model in (Review, OrderItem, SummaryTopic):
-    admin.site.register(model)
+    admin.site.register(model, JalaliModelAdmin)
 
 @admin.register(StoreSetting)
-class StoreSettingAdmin(admin.ModelAdmin):
+class StoreSettingAdmin(JalaliModelAdmin):
     list_display = ("announcement", "updated_at")
     autocomplete_fields = ("hero_book_1", "hero_book_2", "hero_book_3", "homepage_bestsellers")
     fieldsets = (
@@ -613,7 +631,7 @@ admin.site.register(SupportTicket, SupportTicketAdmin)
 admin.site.register(ReturnRequest, ReturnRequestAdmin)
 
 @admin.register(WalletAccount)
-class WalletAccountAdmin(admin.ModelAdmin):
+class WalletAccountAdmin(JalaliModelAdmin):
     list_display = ("user", "balance", "updated_at")
     search_fields = ("user__username", "user__first_name", "user__last_name", "user__email")
     readonly_fields = ("user", "balance", "created_at", "updated_at")
@@ -630,7 +648,7 @@ def reject_wallet_topups(modeladmin, request, queryset):
     modeladmin.message_user(request, f"{count} درخواست شارژ رد شد.")
 
 @admin.register(WalletTransaction)
-class WalletTransactionAdmin(admin.ModelAdmin):
+class WalletTransactionAdmin(JalaliModelAdmin):
     list_display = ("user", "kind", "direction", "amount", "status", "created_at", "processed_by")
     list_filter = ("kind", "direction", "status", "created_at")
     search_fields = ("user__username", "user__first_name", "user__last_name", "user__email", "order__tracking_code", "note")
@@ -640,7 +658,7 @@ class WalletTransactionAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None): return False
 
 @admin.register(SupplierSource)
-class SupplierSourceAdmin(admin.ModelAdmin):
+class SupplierSourceAdmin(JalaliModelAdmin):
     list_display = ("name", "format", "enabled", "use_for_price", "use_for_stock", "update_store_prices", "priority", "last_sync_at", "last_sync_status")
     list_filter = ("enabled", "format", "update_store_prices", "use_for_price", "use_for_stock")
     search_fields = ("name", "slug", "feed_url")
@@ -653,7 +671,7 @@ class SupplierSourceAdmin(admin.ModelAdmin):
     )
 
 @admin.register(SupplierOffer)
-class SupplierOfferAdmin(admin.ModelAdmin):
+class SupplierOfferAdmin(JalaliModelAdmin):
     list_display = ("book", "source", "regular_price", "sale_price", "stock", "checked_at")
     list_filter = ("source",)
     search_fields = ("book__title", "book__isbn", "source_isbn")
@@ -661,13 +679,13 @@ class SupplierOfferAdmin(admin.ModelAdmin):
     list_per_page = 40
 
 @admin.register(ShippingRate)
-class ShippingRateAdmin(admin.ModelAdmin):
+class ShippingRateAdmin(JalaliModelAdmin):
     list_display = ("code", "price", "postal_percent", "postal_increment", "active")
     list_editable = ("price", "postal_percent", "postal_increment", "active")
     fields = ("code", "price", "postal_percent", "postal_increment", "active")
 
 @admin.register(PodcastEpisode)
-class PodcastEpisodeAdmin(admin.ModelAdmin):
+class PodcastEpisodeAdmin(JalaliModelAdmin):
     list_display = ("title", "topic", "published", "created_at")
     list_filter = ("published", "topic")
     search_fields = ("title", "description")
@@ -683,7 +701,7 @@ except admin.sites.NotRegistered:
     pass
 
 @admin.register(User)
-class StoreUserAdmin(UserAdmin):
+class StoreUserAdmin(JalaliAdminDates, UserAdmin):
     list_display = ("username", "first_name", "last_name", "email", "is_staff", "is_active", "date_joined")
     search_fields = ("username", "first_name", "last_name", "email")
     list_filter = ("is_staff", "is_active", "date_joined")
@@ -705,11 +723,11 @@ class PostalDispatchUploadForm(forms.ModelForm):
 
 
 @admin.register(PostalDispatchPage)
-class PostalDispatchPageAdmin(admin.ModelAdmin):
+class PostalDispatchPageAdmin(JalaliModelAdmin):
     form = PostalDispatchUploadForm
     fields = ("dispatch_date", "upload", "public_copy")
     list_display = ("dispatch_date", "id")
-    date_hierarchy = "dispatch_date"
+    list_filter = (DispatchDateFilter,)
 
     def has_change_permission(self, request, obj=None):
         return False
@@ -732,6 +750,31 @@ class KababBookAdminSite(admin.AdminSite):
     site_title = "مدیریت فروشگاه"
     index_title = "داشبورد فروشگاه"
 
+    login_form = CaptchaAdminAuthenticationForm
+
+    @property
+    def login_template(self):
+        return "admin/login_recaptcha.html" if settings.ADMIN_RECAPTCHA_ENABLED else None
+
+    def has_permission(self, request):
+        return super().has_permission(request) and (
+            not settings.ADMIN_RECAPTCHA_ENABLED
+            or request.session.get(ADMIN_CAPTCHA_SESSION_KEY) == str(request.user.pk)
+        )
+
+    def login(self, request, extra_context=None):
+        context = dict(extra_context or {})
+        if settings.ADMIN_RECAPTCHA_ENABLED:
+            context.update(
+                recaptcha_site_key=settings.ADMIN_RECAPTCHA_SITE_KEY if settings.ADMIN_RECAPTCHA_SECRET_KEY else "",
+                recaptcha_origin=settings.ADMIN_RECAPTCHA_ORIGIN,
+            )
+        response = super().login(request, context)
+        verified_user = getattr(request, "admin_captcha_user", None)
+        if response.status_code == 302 and verified_user is not None and verified_user == str(request.user.pk):
+            request.session[ADMIN_CAPTCHA_SESSION_KEY] = verified_user
+        return response
+
     sections = (
         ("orders", "سفارشات و محصولات", {"Order", "ReturnRequest", "Book"}),
         ("catalog", "کتاب‌ها و صفحهٔ اصلی", {"BookShelf", "Category", "Publisher", "Author", "StorePage"}),
@@ -746,6 +789,8 @@ class KababBookAdminSite(admin.AdminSite):
         config = getattr(request, "maintenance_settings", None)
         if config is None:
             config = StoreSetting.objects.filter(pk=1).first()
+        match = request.resolver_match
+        context["admin_dashboard_active"] = bool(match and match.url_name in {"index", "store-dashboard"})
         context["maintenance_notice"] = bool(config and config.maintenance_enabled and config.maintenance_admin_notice)
         return context
 
@@ -805,7 +850,39 @@ class KababBookAdminSite(admin.AdminSite):
                 app["name"] = "مدیران پنل"
             if app["app_label"] != "store":
                 grouped.append(app)
+        match = request.resolver_match
+        if match is None:
+            return grouped
+        route = match.url_name
+        parent_path = self.navigation_parent(request)
+        model_admin = getattr(match.func, "model_admin", None)
+        for app in grouped:
+            for model in app["models"]:
+                target = model.get("admin_url") or model.get("add_url")
+                model["active"] = bool(
+                    target and target in {request.path, parent_path}
+                    or model_admin and model_admin.model._meta.app_label == app["app_label"]
+                    and model_admin.model._meta.object_name == model["object_name"]
+                )
+            app["active_model"] = any(model["active"] for model in app["models"])
+            app["active"] = request.path == app["app_url"] or app["active_model"]
+            if route == "app_list" and match.kwargs.get("app_label") == app["app_label"] and app["app_label"] != "store":
+                app["active"] = True
         return grouped
+
+    def navigation_parent(self, request):
+        route = request.resolver_match.url_name
+        routes = {
+            "store-customer-detail": "store-customers",
+            "store-customer-suggest": "store-customers",
+            "store-book-suggest": "store_book_changelist",
+            "store-book-csv-template": "store-book-csv-import",
+            "store-catalog-bot-status": "store-catalog-bot",
+            "auth_user_password_change": "auth_user_changelist",
+        }
+        if route in {"store-order-preview", "store-order-label", "store-order-invoice", "store-order-print"}:
+            return reverse("admin:store_order_changelist")
+        return reverse(f"admin:{routes[route]}") if route in routes else None
 
     def store_section(self, slug, title, models):
         return {
@@ -959,13 +1036,43 @@ class KababBookAdminSite(admin.AdminSite):
             **self.each_context(request),
             "title": "بات کاتالوگ ایران‌کتاب",
             "form": form,
-            "jobs": CatalogBotJob.objects.order_by("-pk")[:30],
+            "jobs": self.catalog_jobs(),
             "active_jobs": CatalogBotJob.objects.filter(status__in=["queued", "running"]).count(),
             "paused_jobs": CatalogBotJob.objects.filter(status="paused").count(),
             "grouping_enabled": is_work_grouping_enabled(config),
             "grouping_override": config.work_grouping_enabled if config else None,
             "publishers": Publisher.objects.order_by("name").values_list("name", flat=True),
         })
+
+    def catalog_jobs(self):
+        from .iran_live import NETWORK_MODES
+        from .models import CatalogBotJob
+
+        labels = {
+            "verified": "بررسی معتبر", "new_candidates": "نامزد ثبت",
+            "prices": "قیمت", "stocks": "موجودی", "covers": "جلد",
+            "descriptions": "معرفی", "work_links": "شناسه اثر",
+            "unknown_stock": "موجودی نامشخص", "requests": "درخواست شبکه",
+            "failed_batches": "بسته ناموفق", "skipped": "ردشده", "matched": "منطبق",
+            "limit": "سقف بررسی", "seconds": "مدت پردازش (ثانیه)",
+            "card_price_hits": "قیمت از فهرست", "detail_cache_hits": "صفحهٔ اثر از کش",
+            "brakes": "توقف محافظتی",
+        }
+        jobs = list(CatalogBotJob.objects.order_by("-pk")[:30])
+        for job in jobs:
+            s = job.summary or {}
+            job.has_known_total = bool(s.get("total") and "checked" in s and not s.get("phase"))
+            running = job.status in {CatalogBotJob.Status.QUEUED, CatalogBotJob.Status.RUNNING}
+            network = job.mode in NETWORK_MODES
+            job.can_pause = network and running
+            job.can_stop = network and (running or job.status == CatalogBotJob.Status.PAUSED)
+            job.can_resume = network and (
+                job.status == CatalogBotJob.Status.PAUSED
+                or job.status == CatalogBotJob.Status.FAILED
+                and ("total" not in s or s.get("checked", 0) < s["total"])
+            )
+            job.metrics = [(label, s[key]) for key, label in labels.items() if s.get(key) is not None]
+        return jobs
 
     def catalog_bot_status_json(self, request):
         from django.http import JsonResponse
@@ -974,7 +1081,8 @@ class KababBookAdminSite(admin.AdminSite):
         if not request.user.is_superuser:
             return JsonResponse({"error": "forbidden"}, status=403)
         rows = []
-        for job in CatalogBotJob.objects.order_by("-pk")[:30]:
+        jobs = self.catalog_jobs()
+        for job in jobs:
             s = job.summary or {}
             checked = int(s.get("checked") or 0)
             total = int(s.get("total") or 0)
@@ -998,11 +1106,20 @@ class KababBookAdminSite(admin.AdminSite):
                 "circuit_state": s.get("circuit_state") or "closed",
                 "error": s.get("error") or "",
             })
-        return JsonResponse({
-            "active_jobs": CatalogBotJob.objects.filter(status__in=["queued", "running"]).count(),
-            "paused_jobs": CatalogBotJob.objects.filter(status="paused").count(),
+        version = hashlib.sha256(json.dumps([
+            (job.pk, job.status, job.summary, job.finished_at) for job in jobs
+        ], sort_keys=True, default=str).encode()).hexdigest()
+        data = {
+            "active_jobs": CatalogBotJob.objects.filter(status__in=[CatalogBotJob.Status.QUEUED, CatalogBotJob.Status.RUNNING]).count(),
+            "paused_jobs": CatalogBotJob.objects.filter(status=CatalogBotJob.Status.PAUSED).count(),
             "jobs": rows,
-        })
+            "report_version": version,
+        }
+        if request.GET.get("version") != version:
+            data["report_html"] = render_to_string(
+                "admin/store/_catalog_jobs.html", {"jobs": jobs}, request=request,
+            )
+        return JsonResponse(data)
 
     def book_csv_import_view(self, request):
         if not request.user.has_perm("store.change_book"):
@@ -1211,19 +1328,26 @@ class KababBookAdminSite(admin.AdminSite):
         if not request.user.has_perm("store.view_order"):
             raise PermissionDenied
         term = request.GET.get("q", "").strip()
-        start = parse_date(request.GET.get("from", ""))
-        end = parse_date(request.GET.get("to", ""))
+        dates = request.GET.copy()
+        for key, legacy in (("start", "from"), ("end", "to")):
+            if key not in dates and legacy in dates:
+                dates[key] = dates[legacy]
+        date_form = OrderSearchDatesForm(dates)
+        valid_dates = date_form.is_valid()
+        start = date_form.cleaned_data.get("start")
+        end = date_form.cleaned_data.get("end")
         orders = Order.objects.select_related("user").prefetch_related("items").order_by("-created_at")
         if term:
             orders = orders.filter(customer_order_search_query(term)).distinct()
+        if not valid_dates:
+            orders = orders.none()
         if start:
             orders = orders.filter(created_at__date__gte=start)
         if end:
             orders = orders.filter(created_at__date__lte=end)
         context = {
             **self.each_context(request), "title": "جست‌وجوی سفارش‌ها",
-            "query": term, "start_date": request.GET.get("from", ""),
-            "end_date": request.GET.get("to", ""), "orders": orders[:500],
+            "query": term, "date_form": date_form, "orders": orders[:500],
             "opts": Order._meta, "has_permission": True,
         }
         return TemplateResponse(request, "admin/store_orders.html", context)

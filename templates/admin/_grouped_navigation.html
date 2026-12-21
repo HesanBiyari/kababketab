@@ -1,14 +1,14 @@
 <div class="kb-admin-groups">
-  <a class="kb-admin-top-link" href="{% url 'admin:index' %}">پیشخوان</a>
+  <a class="kb-admin-top-link" href="{% url 'admin:index' %}"{% if admin_dashboard_active %} aria-current="page"{% endif %}>پیشخوان</a>
   {% for app in available_apps %}
-    <details class="kb-admin-group">
-      <summary>{{ app.name }}</summary>
+    <details class="kb-admin-group"{% if app.active %} open data-current-group{% endif %}>
+      <summary{% if app.active and not app.active_model %} aria-current="page"{% endif %}>{{ app.name }}</summary>
       <ul>
         {% for model in app.models %}
           {% if model.admin_url %}
-            <li><a href="{{ model.admin_url }}"{% if request.path == model.admin_url %} aria-current="page"{% endif %}>{{ model.name }}</a></li>
+            <li><a href="{{ model.admin_url }}"{% if model.active %} aria-current="page"{% endif %}>{{ model.name }}</a></li>
           {% elif model.add_url %}
-            <li><a href="{{ model.add_url }}">{{ model.name }}</a></li>
+            <li><a href="{{ model.add_url }}"{% if model.active %} aria-current="page"{% endif %}>{{ model.name }}</a></li>
           {% endif %}
         {% endfor %}
       </ul>

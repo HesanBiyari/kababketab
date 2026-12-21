@@ -9,6 +9,8 @@ from django.db.models.functions import Round
 from django.urls import reverse
 from django.utils import timezone
 
+from .local_dates import display_jalali
+
 class Category(models.Model):
     name = models.CharField("نام موضوع", max_length=120)
     slug = models.SlugField(unique=True, allow_unicode=True)
@@ -336,6 +338,19 @@ class CouponRedemption(models.Model):
         verbose_name_plural = "مصرف کدهای تخفیف"
     def __str__(self): return f"{self.coupon.code} — {self.order.tracking_code}"
 
+class DeliveryAddress(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="delivery_addresses")
+    province = models.CharField("استان", max_length=80)
+    city = models.CharField("شهر", max_length=80)
+    address = models.CharField("نشانی کامل", max_length=500)
+    postal_code = models.CharField("کد پستی", max_length=20)
+
+    class Meta:
+        ordering = ["-pk"]
+        verbose_name = "نشانی ارسال"
+        verbose_name_plural = "نشانی‌های ارسال"
+
+
 class Order(models.Model):
     checkout_key = models.CharField(max_length=64, null=True, blank=True, unique=True, editable=False)
 
@@ -491,7 +506,7 @@ class PostalDispatchPage(models.Model):
         verbose_name_plural = "برگه‌های ارسال پستی"
 
     def __str__(self):
-        return str(self.dispatch_date)
+        return display_jalali(self.dispatch_date, "date")
 
 
 class SupportTicket(models.Model):

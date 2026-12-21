@@ -3,6 +3,10 @@ from django.contrib.auth import views as auth_views
 from . import sep, views
 from .mobile_login import LegacyAccountLogin, mobile_login
 urlpatterns = [
+ path("accounts/addresses/", views.account_addresses, name="account_addresses"),
+ path("accounts/addresses/add/", views.account_address_edit, name="account_address_add"),
+ path("accounts/addresses/<int:pk>/", views.account_address_edit, name="account_address_edit"),
+ path("accounts/profile/", views.account_profile, name="account_profile"),
  path("publishers/", views.publisher_list, name="publisher_list"),
  path("publishers/<str:slug>/", views.publisher_detail, name="publisher_detail"),
  path("tracking/dispatch/<int:pk>/", views.postal_dispatch_image, name="postal_dispatch_image"),

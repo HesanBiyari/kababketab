@@ -44,6 +44,6 @@ sitemaps = {"catalog": CatalogSitemap, "books": BookSitemap, "publishers": Publi
 def robots(request):
     sitemap = request.build_absolute_uri(reverse("store_sitemap"))
     return HttpResponse(
-        f"User-agent: *\nDisallow: /admin/\nDisallow: /accounts/\nDisallow: /cart/\nDisallow: /checkout/\nSitemap: {sitemap}\n",
+        f"User-agent: *\nDisallow: /accounts/\nDisallow: /cart/\nDisallow: /checkout/\nSitemap: {sitemap}\n",
         content_type="text/plain; charset=utf-8",
     )

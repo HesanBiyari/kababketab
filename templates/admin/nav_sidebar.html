@@ -1,6 +1,7 @@
 {% load i18n static %}
 <button class="sticky toggle-nav-sidebar" id="toggle-nav-sidebar" aria-label="{% translate 'Toggle navigation' %}"></button>
 <nav class="sticky" id="nav-sidebar" aria-label="{% translate 'Sidebar' %}">
+  <input type="search" id="nav-filter" aria-label="جست‌وجو در منوی مدیریت" placeholder="جست‌وجو در منو" autocomplete="off">
   {% include "admin/_grouped_navigation.html" %}
 </nav>
 <script defer src="{% static 'admin/grouped-navigation.js' %}"></script>

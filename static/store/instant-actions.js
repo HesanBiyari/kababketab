@@ -105,6 +105,7 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
   });
   form.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !list.hidden) {
+      event.preventDefault();
       hide();
       input.focus();
     }

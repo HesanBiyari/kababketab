@@ -98,7 +98,7 @@ def run_menu():
         import webbrowser
         from admin_upload import BASE
         action = {"5": "repair", "6": "live_stock", "7": "live_price", "8": "live_both"}[mode]
-        url = BASE + "/admin/store/catalog-bot/?mode=" + action
+        url = BASE + "/ehsan/store/catalog-bot/?mode=" + action
         print("در پنل وارد شوید و درخواست را ثبت کنید:", url)
         webbrowser.open(url)
         return

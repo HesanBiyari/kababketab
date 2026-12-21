@@ -18,10 +18,15 @@
 <div class="storefront-sticky">
 <header class="header wrap">
   <div class="header-account">
-    {% if user.is_authenticated %}<a class="headbutton" href="{% url 'account' %}">حساب من</a><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="headbutton mutedbutton">خروج</button></form>{% else %}<a class="headbutton" href="{% url 'login' %}">ورود / عضویت</a>{% endif %}
-    {% if not request.catalog_mode %}<a class="cartbutton" href="{% url 'cart' %}">{% include 'store/_icon.html' with icon='bag' only %} سبد خرید <span class="cart-badge">{{ cart_count }}</span></a>{% endif %}
+    {% if not request.catalog_mode %}<a class="cartbutton" href="{% url 'cart' %}" aria-label="سبد خرید" aria-describedby="header-cart-count">{% include 'store/_icon.html' with icon='bag' only %}<span class="header-button-text">سبد خرید</span><span class="cart-badge" id="header-cart-count">{{ cart_count }}</span></a>{% endif %}
+    {% if user.is_authenticated %}
+      <a class="headbutton header-user" href="{% url 'account' %}" aria-label="حساب من">{% include 'store/_icon.html' with icon='user' only %}<span class="header-button-text">حساب من</span></a>
+      <form class="header-logout" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="headbutton mutedbutton">خروج</button></form>
+    {% else %}
+      <a class="headbutton header-user" href="{% url 'login' %}" aria-label="ورود یا عضویت">{% include 'store/_icon.html' with icon='user' only %}<span class="header-button-text">ورود / عضویت</span></a>
+    {% endif %}
   </div>
-  <a class="brand" href="{% url 'home' %}" aria-label="کتابفروشی کباب و کتاب"><img class="brand-logo" src="{% static 'store/kababoketab-logo.webp' %}" alt="کتابفروشی کباب و کتاب"></a>
+  <a class="brand" href="{% url 'home' %}" aria-label="کتابفروشی کباب و کتاب"><img class="brand-logo" width="1024" height="289" src="{% static 'store/kababoketab-logo.webp' %}" alt="کتابفروشی کباب و کتاب"></a>
   {% include "store/_header_search.html" with search_class="search-desktop" %}
 </header>
 <nav class="nav storefront-nav" aria-label="منوی اصلی"><div class="wrap navlinks">

@@ -1,187 +1,62 @@
 {% extends "admin/base_site.html" %}
-{% load static %}
-{% block extrahead %}
+{% load fa static %}
+{% block extrastyle %}
 {{ block.super }}
 <link rel="stylesheet" href="{% static 'admin/catalog-bot.css' %}">
 {% endblock %}
 {% block content %}
 <div class="kb-bot-wrap" data-status-url="{% url 'admin:store-catalog-bot-status' %}">
-  <div class="kb-bot-hero">
-    <div>
-      <h2>بات کاتالوگ ایران‌کتاب · نسخه بهینه‌شده</h2>
-      <p style="margin:0;color:#475569;font-size:13px;">پشتیبانی از API سریع ناشران (۱۰۰ کتاب در هر صفحه)، کش اشتراکی آثار، توقف/ادامه با حفظ موقعیت و محدودیت منابع برای سرور مشترک.</p>
-    </div>
-    <div class="kb-bot-stats">
-      <div class="kb-bot-stat"><strong id="kb-active-count">{{ active_jobs }}</strong>در صف یا در حال اجرا</div>
-      <div class="kb-bot-stat"><strong id="kb-paused-count">{{ paused_jobs|default:0 }}</strong>متوقف‌شده (قابل ادامه)</div>
-    </div>
+  <p>درخواست را در صف ثبت کنید. پردازشگر سرور، اطلاعات را از ایران‌کتاب می‌خواند و نتیجه را در گزارش همان اجرا ثبت می‌کند.</p>
+  <div class="kb-bot-stats">
+    <div><strong id="kb-active-count" data-count="{{ active_jobs }}">{{ active_jobs|fa_num }}</strong> در صف یا در حال اجرا</div>
+    <div><strong id="kb-paused-count">{{ paused_jobs|fa_num }}</strong> توقف موقت</div>
   </div>
-
-  <div class="kb-bot-grouping">
-    <div>
-      <strong>گروه‌بندی نسخه‌های یک اثر:</strong>
-      <span style="margin-right:6px;">{% if grouping_enabled %}فعال (نمایش همه نسخه‌های یک اثر در یک صفحه مشترک){% else %}غیرفعال (نمایش هر نسخه به‌صورت محصول مستقل){% endif %}</span>
-    </div>
-    <form method="post">
-      {% csrf_token %}
-      <button type="submit" name="toggle_grouping" value="on" class="kb-btn-toggle {% if grouping_override == True %}active{% endif %}">فعال‌سازی</button>
-      <button type="submit" name="toggle_grouping" value="off" class="kb-btn-toggle {% if grouping_override == False %}active-off{% endif %}">غیرفعال‌سازی</button>
-      <button type="submit" name="toggle_grouping" value="default" class="kb-btn-toggle {% if grouping_override == None %}active{% endif %}">پیش‌فرض سرور</button>
-    </form>
-  </div>
-
-  <div class="catalog-start">
-    <h3>اجرای عملیات جدید</h3>
-    <div class="kb-bot-shortcuts">
-      <a href="?mode=live_import" data-mode="live_import">ثبت تمام نسخه‌های یک اثر</a>
-      <a href="?mode=live_fast" data-mode="live_fast">قیمت و موجودی سریع</a>
-      <a href="?mode=live_price" data-mode="live_price">فقط قیمت</a>
-      <a href="?mode=live_stock" data-mode="live_stock">فقط موجودی</a>
-      <a href="?mode=live_desc" data-mode="live_desc">تکمیل معرفی کتاب</a>
-      <a href="?mode=live_group" data-mode="live_group">گروه‌بندی تدریجی آثار</a>
-    </div>
-
-    <form method="post" class="kb-catalog-form catalog-form-ready" id="catalog-form-ready">
+  <section class="kb-bot-panel" aria-labelledby="job-form-title">
+    <h2 id="job-form-title">درخواست جدید</h2>
+    <form method="post" class="kb-catalog-form" id="catalog-form-ready">
       {% csrf_token %}
       {{ form.non_field_errors }}
-      <div>
-        {{ form.mode.label_tag }}
-        {{ form.mode }}
-        {{ form.mode.errors }}
+      <div>{{ form.mode.label_tag }} {{ form.mode }} {{ form.mode.errors }}</div>
+      <p id="catalog-mode-help" role="status"></p>
+      <div class="kb-bot-fields">
+        <div id="catalog-codes">{{ form.codes.label_tag }} {{ form.codes }} {{ form.codes.errors }}<small>{{ form.codes.help_text }}</small></div>
+        <div id="catalog-publisher">{{ form.publisher.label_tag }} {{ form.publisher }} {{ form.publisher.errors }}</div>
+        <div id="catalog-limit">{{ form.limit.label_tag }} {{ form.limit }} {{ form.limit.errors }}<small>{{ form.limit.help_text }}</small></div>
       </div>
-      <p id="catalog-mode-help" role="status">عملیات مورد نظر را انتخاب کنید.</p>
-
-      <div id="catalog-codes">
-        {{ form.codes.label_tag }}
-        {{ form.codes }}
-        {{ form.codes.errors }}
-        <small>{{ form.codes.help_text }}</small>
-      </div>
-
-      <div id="catalog-publisher">
-        {{ form.publisher.label_tag }}
-        {{ form.publisher }}
-        {{ form.publisher.errors }}
-      </div>
-
-      <div id="catalog-limit">
-        {{ form.limit.label_tag }}
-        {{ form.limit }}
-        {{ form.limit.errors }}
-        <small>برای آزمایش اولیه پیشنهاد می‌شود ۱۰ تا ۵۰ کتاب انتخاب کنید.</small>
-      </div>
-
-      <details class="kb-resource-box">
-        <summary>تنظیمات منابع و سرعت (حفظ پایداری سرور و دو سایت دیگر)</summary>
-        <div class="kb-resource-grid">
-          <div>{{ form.workers.label_tag }}{{ form.workers }}{{ form.workers.errors }}<small>{{ form.workers.help_text }}</small></div>
-          <div>{{ form.request_delay.label_tag }}{{ form.request_delay }}{{ form.request_delay.errors }}<small>{{ form.request_delay.help_text }}</small></div>
-          <div>{{ form.batch_size.label_tag }}{{ form.batch_size }}{{ form.batch_size.errors }}<small>{{ form.batch_size.help_text }}</small></div>
+      <datalist id="catalog-publishers">{% for publisher in publishers %}<option value="{{ publisher }}">{% endfor %}</datalist>
+      <details class="kb-bot-options"{% if form.workers.errors or form.request_delay.errors or form.batch_size.errors %} open{% endif %}>
+        <summary>تنظیمات سرعت و پردازش</summary>
+        <div class="kb-bot-fields">
+          <div>{{ form.workers.label_tag }} {{ form.workers }} {{ form.workers.errors }}<small>{{ form.workers.help_text }}</small></div>
+          <div>{{ form.request_delay.label_tag }} {{ form.request_delay }} {{ form.request_delay.errors }}<small>{{ form.request_delay.help_text }}</small></div>
+          <div>{{ form.batch_size.label_tag }} {{ form.batch_size }} {{ form.batch_size.errors }}<small>{{ form.batch_size.help_text }}</small></div>
         </div>
       </details>
-
-      <div id="catalog-confirm">
-        {{ form.confirm_full }}
-        {{ form.confirm_full.label_tag }}
-        {{ form.confirm_full.errors }}
+      <div class="kb-bot-preview">
+        {{ form.preview }} {{ form.preview.label_tag }} {{ form.preview.errors }}
+        <small>پیش‌نمایش، درخواست‌های ایران‌کتاب و نتیجهٔ احتمالی را در صف ثبت می‌کند. کتاب‌ها و موجودی فروشگاه در پیش‌نمایش تغییر نمی‌کنند.</small>
       </div>
-
-      <div class="catalog-preview kb-preview-box">
-        {{ form.preview }}
-        {{ form.preview.label_tag }}
-        {{ form.preview.errors }}
-        <small>تا وقتی این گزینه فعال باشد هیچ تغییری روی دیتابیس اعمال نمی‌شود.</small>
-      </div>
-
-      <datalist id="catalog-publishers">
-        {% for publisher in publishers %}<option value="{{ publisher }}">{% endfor %}
-      </datalist>
-
-      <input type="submit" id="catalog-submit" value="ثبت پیش‌نمایش در صف">
+      <div id="catalog-confirm">{{ form.confirm_full }} {{ form.confirm_full.label_tag }} {{ form.confirm_full.errors }}</div>
+      <button type="submit" class="button" id="catalog-submit">ثبت درخواست در صف</button>
     </form>
-  </div>
-
-  <div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <h3 style="margin:0;">گزارش اجراها</h3>
-      <a href="{% url 'admin:store-catalog-bot' %}">تازه‌کردن گزارش</a>
-    </div>
-    <div class="kb-catalog-report">
-      <table>
-        <thead>
-          <tr>
-            <th>اجرا و زمان</th>
-            <th>ناشر</th>
-            <th>نوع عملیات</th>
-            <th>وضعیت و کنترل</th>
-            <th>پیشرفت و جزئیات نتیجه</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for job in jobs %}
-          <tr data-job-id="{{ job.pk }}">
-            <td><strong>#{{ job.pk }}</strong><br><small>{{ job.created_at }}</small></td>
-            <td>{{ job.publisher|default:"همه" }}</td>
-            <td>{{ job.get_mode_display }}{% if job.preview %}<br><small>(پیش‌نمایش)</small>{% endif %}</td>
-            <td>
-              <span data-job-status class="kb-status-badge kb-status-{{ job.status }}">{{ job.get_status_display }}</span>
-              {% if job.mode == 'repair' or 'live_' in job.mode %}
-              <div class="kb-job-actions">
-                {% if job.status == 'running' or job.status == 'queued' %}
-                <form method="post">{% csrf_token %}<button type="submit" class="kb-btn-pause" name="pause" value="{{ job.pk }}">توقف موقت</button></form>
-                <form method="post">{% csrf_token %}<button type="submit" class="kb-btn-stop" name="stop" value="{{ job.pk }}">لغو</button></form>
-                {% elif job.status == 'paused' or job.status == 'failed' %}
-                {% if 'total' not in job.summary or job.summary.checked < job.summary.total %}
-                <form method="post">{% csrf_token %}<button type="submit" class="kb-btn-resume" name="resume" value="{{ job.pk }}">ادامه</button></form>
-                {% endif %}
-                {% endif %}
-              </div>
-              {% endif %}
-            </td>
-            <td class="kb-metrics-line">
-              {% with s=job.summary %}
-              {% if 'phase' in s and 'checked' in s %}
-                {% if s.limit %}سقف: {{ s.limit }} · {% endif %}
-                بررسی: {{ s.checked }} · موفق/کامل: {{ s.verified }} · کاندید تازه: {{ s.new_candidates }} · ثبت تازه: {{ s.created }} · تغییرکرده: {{ s.changed }} · به‌روزشده: {{ s.updated }} · بدون تغییر: {{ s.unchanged }}<br>
-                قیمت: {{ s.prices }} · موجودی: {{ s.stocks }} · جلد: {{ s.covers }} · معرفی: {{ s.descriptions|default:0 }} · شناسه اثر: {{ s.work_links|default:0 }}<br>
-                خطا: {{ s.errors }} · هشدار: {{ s.warnings }} · موجودی نامشخص: {{ s.unknown_stock }} · درخواست: {{ s.requests }} · زمان: {{ s.seconds }} ثانیه
-                {% if s.failed_codes %}<details><summary>کدهای نیازمند بررسی</summary>{{ s.failed_codes|join:"، " }}</details>{% endif %}
-                {% if s.issues %}<details><summary>گزارش خطا و هشدار</summary>{% for item in s.issues %}<p>{{ item }}</p>{% endfor %}</details>{% endif %}
-              {% elif 'checked' in s %}
-                {% if s.codes %}کدها: {{ s.codes|join:"، " }}<br>{% endif %}
-                {% if s.limit %}سقف: {{ s.limit }} · {% endif %}
-                <div class="kb-progress-wrap">
-                  <progress value="{{ s.checked }}" max="{{ s.total|default:1 }}"></progress>
-                  <span data-job-counter>{{ s.checked }} از {{ s.total }}</span>
-                </div>
-                تغییرکرده: <strong>{{ s.changed }}</strong> · ثبت‌شده: <strong>{{ s.updated }}</strong> · بدون تغییر: {{ s.unchanged }}
-                {% if job.mode == "live_import" %} · نسخه جدید: {{ s.created|default:0 }} · قابل ثبت: {{ s.new_candidates|default:0 }}{% endif %}<br>
-                قیمت: {{ s.prices }} · موجودی: {{ s.stocks }} · جلد: {{ s.covers }} · معرفی: {{ s.descriptions|default:0 }} · لینک اثر: {{ s.work_links|default:0 }}<br>
-                کش API/کارت: {{ s.card_price_hits|default:0 }} · کش صفحه اثر: {{ s.detail_cache_hits|default:0 }} · نامشخص: {{ s.unknown_stock|default_if_none:"—" }} · ترمز ایمنی: {{ s.brakes|default_if_none:"—" }}
-                {% if s.requests %} · درخواست: {{ s.requests }}{% endif %}
-                {% if s.seconds %} · زمان: {{ s.seconds }} ثانیه{% endif %}
-                {% if s.circuit_state %} · Circuit: {{ s.circuit_state }}{% endif %}<br>
-                خطا: <strong>{{ s.errors }}</strong> · هشدار: {{ s.warnings }} · ردشده: {{ s.skipped }}
-                {% if job.mode == "live_fast" and s.stock_job_id %} · استعلام موجودی در اجرای #{{ s.stock_job_id }}{% endif %}
-                {% if s.missing_codes %}<p>خارج از انتخاب یا پیدا نشد: {{ s.missing_codes|join:"، " }}</p>{% endif %}
-                {% if s.examples %}<details><summary>نمونه تغییرات (حداکثر ۳۰ مورد)</summary>{% for item in s.examples %}<p>{{ item }}</p>{% endfor %}</details>{% endif %}
-                {% if s.error_counts %}<details><summary>خلاصه خطاها بر اساس نوع</summary>{% for k, v in s.error_counts.items %}<p>{{ k }}: {{ v }}</p>{% endfor %}</details>{% endif %}
-                {% if s.failed_codes %}<details><summary>کدهای ناموفق برای بررسی مجدد</summary><p>{{ s.failed_codes|join:"، " }}</p></details>{% endif %}
-                {% if s.issues %}<details><summary>جزئیات خطا و هشدار (حداکثر ۳۰ مورد)</summary>{% for item in s.issues %}<p>{{ item }}</p>{% endfor %}</details>{% endif %}
-              {% elif 'matched' in s %}
-                منطبق: {{ s.matched }} · کد تازه: {{ s.new_candidates }} · جدید: {{ s.created }} · به‌روزشده: {{ s.updated }} · ردشده: {{ s.skipped }} · بسته ناموفق: {{ s.failed_batches }}
-              {% endif %}
-              {% if s.error %}<p class="errornote">{{ s.error }}</p>{% endif %}
-              {% endwith %}
-            </td>
-          </tr>
-          {% empty %}
-          <tr><td colspan="5">هنوز اجرایی ثبت نشده است.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
+  </section>
+  <section class="kb-bot-panel" aria-labelledby="job-report-title">
+    <div class="kb-bot-heading"><h2 id="job-report-title">گزارش اجراها</h2><a href="{% url 'admin:store-catalog-bot' %}">تازه‌کردن صفحه</a></div>
+    <p id="catalog-poll-error" role="status" hidden>تازه‌سازی گزارش انجام نشد. دوباره تلاش می‌شود.</p>
+    <div id="catalog-jobs">{% include "admin/store/_catalog_jobs.html" %}</div>
+  </section>
+  <details class="kb-bot-panel kb-bot-options">
+    <summary>نمایش نسخه‌های یک اثر در فروشگاه</summary>
+    <p>با فعال‌بودن گروه‌بندی، نسخه‌هایی که شناسهٔ اثر مشترک دارند در صفحهٔ مشترک دیده می‌شوند. وضعیت فعلی <b>{{ grouping_enabled|yesno:"فعال,غیرفعال" }}</b> است.</p>
+    <form method="post" data-confirm="تنظیم نمایش نسخه‌ها در فروشگاه تغییر کند؟">
+      {% csrf_token %}
+      <div class="kb-job-actions">
+        <button type="submit" name="toggle_grouping" value="on" aria-pressed="{{ grouping_override|yesno:'true,false,false' }}">فعال</button>
+        <button type="submit" name="toggle_grouping" value="off" aria-pressed="{% if grouping_override == False %}true{% else %}false{% endif %}">غیرفعال</button>
+        <button type="submit" name="toggle_grouping" value="default" aria-pressed="{% if grouping_override is None %}true{% else %}false{% endif %}">پیش‌فرض سرور</button>
+      </div>
+    </form>
+  </details>
 </div>
 <script src="{% static 'admin/catalog-bot-ui.js' %}" defer></script>
 {% endblock %}

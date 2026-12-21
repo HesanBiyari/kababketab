@@ -1,5 +1,8 @@
 from django import forms
-from .models import Order, ReturnRequest, Review, SupportTicket, ShippingRate
+from django.contrib.auth import get_user_model
+
+from .destinations import canonical_name, cities_by_province
+from .models import DeliveryAddress, Order, ReturnRequest, Review, SupportTicket, ShippingRate
 from .utils import normalize_phone
 from .shipping import DESCRIPTIONS, METHODS, is_tehran_city, shipping_available, shipping_cost
 
@@ -10,11 +13,66 @@ class ReviewForm(forms.ModelForm):
         labels = {"rating": "امتیاز شما", "body": "دیدگاه"}
         widgets = {"body": forms.Textarea(attrs={"rows": 4})}
 
-class CheckoutForm(forms.ModelForm):
+class DestinationForm(forms.ModelForm):
+    province = forms.ChoiceField(label="استان", error_messages={"invalid_choice": "استان معتبر را انتخاب کنید."})
+    city = forms.ChoiceField(label="شهر", error_messages={"invalid_choice": "شهر باید متعلق به استان انتخاب‌شده باشد."})
+
+    def __init__(self, *args, legacy_delivery=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        destinations = cities_by_province()
+        self.destination_choices = {
+            province: [(city, city) for city in cities]
+            for province, cities in destinations.items()
+        }
+        provinces = [(name, name) for name in destinations]
+        self.legacy_pair = None
+        self.legacy_delivery = legacy_delivery
+
+        province = canonical_name(self.initial.get("province") or "", destinations, "استان ")
+        city = canonical_name(self.initial.get("city") or "", destinations.get(province, ()), "شهر ")
+        if province and city and city not in destinations.get(province, ()) and legacy_delivery:
+            self.legacy_pair = province, city
+            if province not in self.destination_choices:
+                provinces.append((province, f"{province} (نشانی قبلی)"))
+                self.destination_choices[province] = []
+            self.destination_choices[province].append((city, f"{city} (نشانی قبلی)"))
+        self.initial.update(province=province, city=city)
+        chosen = self.data.get(self.add_prefix("province")) if self.is_bound else province
+        self.fields["province"].choices = [("", "استان را انتخاب کنید"), *provinces]
+        self.fields["city"].choices = [
+            ("", "شهر را انتخاب کنید" if chosen else "ابتدا استان را انتخاب کنید"),
+            *self.destination_choices.get(chosen, ()),
+        ]
+        self.fields["address"].help_text = "برای روستا، شهرِ مسیر پستی را انتخاب و نام روستا را در نشانی وارد کنید."
+
+    def clean(self):
+        data = super().clean()
+        pair = data.get("province"), data.get("city")
+        # A nonstandard legacy destination can only reuse the original delivery details.
+        if pair == self.legacy_pair and (
+            data.get("address") != self.legacy_delivery.address.strip()
+            or data.get("postal_code") != self.legacy_delivery.postal_code.strip()
+        ):
+            self.add_error("city", "برای تغییر نشانی قبلی، یک استان و شهر از فهرست انتخاب کنید.")
+        return data
+
+
+class DeliveryAddressForm(DestinationForm):
+    class Meta:
+        model = DeliveryAddress
+        fields = ("province", "city", "address", "postal_code")
+        widgets = {"address": forms.Textarea(attrs={"rows": 3})}
+
+
+class AccountProfileForm(forms.ModelForm):
+    class Meta:
+        model = get_user_model()
+        fields = ("first_name", "last_name", "email")
+
+
+class CheckoutForm(DestinationForm):
     def __init__(self, *args, subtotal, book_count, **kwargs):
         super().__init__(*args, **kwargs)
-        for field in ("province", "city"):
-            self.fields[field].required = True
         rates = {rate.code: rate for rate in ShippingRate.objects.filter(active=True)}
         labels = dict(Order.SHIPPING)
         self.shipping_options = [

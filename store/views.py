@@ -14,8 +14,8 @@ from django.core.paginator import Paginator
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
-from .forms import CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
-from .models import Book, BookShelf, BookShelfItem, Category, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
+from .forms import AccountProfileForm, DeliveryAddressForm, CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
+from .models import Book, BookShelf, BookShelfItem, Category, DeliveryAddress, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
 from .invoices import invoice_response
 from .public_topics import PUBLIC_TOPICS, TOPIC_GROUPS, topic_category_ids
@@ -462,18 +462,28 @@ def checkout(request):
     if not request.session.get("checkout_key"):
         request.session["checkout_key"] = secrets.token_hex(32)
     latest, delivery = customer_order_details(request.user)
+    saved_id = request.GET.get("address", "")
+    addresses = DeliveryAddress.objects.filter(user=request.user)
+    if saved_id:
+        if not re.fullmatch(r"[0-9]{1,18}", saved_id):
+            raise Http404
+        saved = get_object_or_404(addresses, pk=saved_id)
+    else:
+        saved = addresses.first()
+    destination = saved or delivery or latest
     initial = {
         "phone": "0" + mobile.phone[-10:],
-        "customer_name": latest.customer_name if latest else request.user.get_full_name(),
-        "email": latest.email if latest else request.user.email,
-        "province": latest.province if latest else "",
-        "city": latest.city if latest else "",
-        "address": delivery.address if delivery else "",
-        "postal_code": delivery.postal_code if delivery else "",
+        "customer_name": request.user.get_full_name() or (latest.customer_name if latest else ""),
+        "email": request.user.email or (latest.email if latest else ""),
+        "province": destination.province if destination else "",
+        "city": destination.city if destination else "",
+        "address": destination.address if destination else "",
+        "postal_code": destination.postal_code if destination else "",
     }
     form = CheckoutForm(
         request.POST or None, initial=initial, subtotal=subtotal,
         book_count=sum(line["quantity"] for line in lines),
+        legacy_delivery=delivery if not saved else None,
     )
     form.fields["phone"].disabled = True
     extras_form = CheckoutExtrasForm(request.POST or None)
@@ -484,6 +494,7 @@ def checkout(request):
             "form": form, "extras_form": extras_form, "lines": lines, "subtotal": subtotal,
             "checkout_key": request.session["checkout_key"],
             "wallet_balance": wallet.balance if wallet else 0,
+            "saved_addresses": addresses, "selected_address": saved,
         })
 
     if notice and request.method == "POST":
@@ -730,13 +741,62 @@ def customer_order_details(user):
 @login_required
 def account(request):
     history = Order.objects.filter(user=request.user).order_by("-created_at", "-pk")
-    orders = Paginator(history, 25).get_page(request.GET.get("page"))
-    latest, delivery = customer_order_details(request.user)
+    if request.resolver_match.url_name == "my_orders":
+        orders = Paginator(history, 25).get_page(request.GET.get("page"))
+        return render(request, "store/account.html", {"orders": orders})
     wallet, _ = WalletAccount.objects.get_or_create(user=request.user)
     return render(request, "store/account.html", {
-        "orders": orders, "wallet": wallet, "latest": latest, "delivery": delivery,
+        "order_count": history.count(), "latest": history.first(), "wallet": wallet,
+        "address_count": DeliveryAddress.objects.filter(user=request.user).count(),
         "mobile": VerifiedMobile.objects.filter(user=request.user).first(),
     })
+
+
+@never_cache
+@login_required
+def account_addresses(request):
+    _, delivery = customer_order_details(request.user)
+    return render(request, "store/account_addresses.html", {
+        "addresses": DeliveryAddress.objects.filter(user=request.user),
+        "delivery": delivery,
+    })
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def account_address_edit(request, pk=None):
+    addresses = DeliveryAddress.objects.filter(user=request.user)
+    address = get_object_or_404(addresses, pk=pk) if pk is not None else DeliveryAddress(user=request.user)
+    form = DeliveryAddressForm(request.POST if request.method == "POST" else None, instance=address)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "نشانی ذخیره شد.")
+        return redirect("account_addresses")
+    return render(request, "store/account_edit.html", {
+        "form": form, "heading": "ویرایش نشانی" if pk is not None else "افزودن نشانی",
+        "back_url": reverse("account_addresses"),
+    })
+
+
+@never_cache
+@login_required
+@require_http_methods(["GET", "POST"])
+def account_profile(request):
+    form = AccountProfileForm(request.POST if request.method == "POST" else None, instance=request.user)
+    if request.method == "POST" and form.is_valid():
+        # A concurrent account or permission change must remain intact.
+        for field in form.changed_data:
+            setattr(request.user, field, form.cleaned_data[field])
+        if form.changed_data:
+            request.user.save(update_fields=form.changed_data)
+        messages.success(request, "اطلاعات حساب ذخیره شد.")
+        return redirect("account")
+    return render(request, "store/account_edit.html", {
+        "form": form, "heading": "ویرایش حساب", "back_url": reverse("account"),
+    })
+
+
 def pledge(request):
     return render(request, "store/pledge.html")
 

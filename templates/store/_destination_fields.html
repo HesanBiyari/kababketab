@@ -1,0 +1,3 @@
+{% load static %}
+{{ form.destination_choices|json_script:"destination-choices" }}
+<script defer src="{% static 'store/destination-fields.js' %}"></script>

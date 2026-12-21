@@ -33,11 +33,15 @@ class MaintenanceMiddleware:
             request.work_grouping_enabled = bool(config.work_grouping_enabled)
         else:
             request.work_grouping_enabled = bool(settings.BOOK_WORK_GROUPING_ENABLED)
+        if path.startswith(f"/{settings.ADMIN_URL_PREFIX}") or path == f"/{settings.ADMIN_URL_PREFIX.rstrip('/')}":
+            response = self.get_response(request)
+            response["X-Robots-Tag"] = "noindex, nofollow"
+            return response
+
         if not config or not config.maintenance_enabled:
             return self.get_response(request)
 
-        # Keep the protected admin and payment confirmation endpoint operational.
-        if path.startswith("/admin/") or path.startswith("/payment/sep/callback/"):
+        if path.startswith("/payment/sep/callback/"):
             return self.get_response(request)
         user = request.user
         if user.is_authenticated and user.is_active:

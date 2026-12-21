@@ -1,0 +1,12 @@
+{% extends "store/account_layout.html" %}
+{% load static %}
+{% block title %}{{ heading }} | کباب و کتاب{% endblock %}
+{% block account_content %}
+<h1>{{ heading }}</h1>
+<form method="post" class="formbox">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <div class="account-form-actions"><button class="btn" type="submit">ذخیره</button><a href="{{ back_url }}">بازگشت</a></div>
+</form>
+{% if form.destination_choices %}{% include 'store/_destination_fields.html' %}{% endif %}
+{% endblock %}

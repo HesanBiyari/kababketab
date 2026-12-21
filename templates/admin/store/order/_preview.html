@@ -1,6 +1,7 @@
 {% load fa %}
 <header class="kb-order-preview-heading">
   <h2>سفارش {{ order.tracking_code }}</h2>
+  <time datetime="{{ order.created_at|date:'c' }}">{{ order.created_at|jalali }}</time>
   <span class="kb-order-badge" data-status="{{ order.status }}">{{ order.get_status_display }}</span>
 </header>
 <div class="kb-order-preview-details">

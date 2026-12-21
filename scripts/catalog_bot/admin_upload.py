@@ -15,8 +15,8 @@ import os
 BASE = os.environ.get("KABAB_STORE_URL", "https://kababoketab.com").rstrip("/")
 if not BASE.startswith("https://"):
     raise ValueError("نشانی پنل باید HTTPS باشد.")
-IMPORT = BASE + "/admin/store/books/import-csv/"
-LOGIN = BASE + "/admin/login/"
+IMPORT = BASE + "/ehsan/store/books/import-csv/"
+LOGIN = BASE + "/ehsan/login/"
 
 
 def form(session, url, field):
@@ -93,12 +93,16 @@ def upload(directory, *, only_check=False, mode="full"):
     if ledger.exists():
         completed = {json.loads(line)["digest"] for line in ledger.read_text(encoding="utf-8").splitlines() if line}
     with requests.Session() as session:
-        sign_in = form(session, LOGIN, "username")
-        token = csrf(sign_in)
+        login_page = session.get(LOGIN, timeout=30, allow_redirects=False)
+        login_page.raise_for_status()
+        soup = BeautifulSoup(login_page.content, "html.parser")
+        if soup.select_one("[data-admin-captcha]"):
+            raise ValueError("ورود خودکار با کپچای مدیریت در دسترس نیست. بسته را پس از ورود در مرورگر از بخش ورود CSV بارگذاری کنید.")
+        token = csrf(locate_form(login_page, "username"))
         username = input("نام کاربری ادمین سایت: ").strip()
         password = getpass.getpass("رمز ادمین سایت: ")
         response = session.post(LOGIN, data={"csrfmiddlewaretoken": token,
-                                "username": username, "password": password, "next": "/admin/"},
+                                "username": username, "password": password, "next": "/ehsan/"},
                                 headers={"Referer": LOGIN}, timeout=30, allow_redirects=False)
         del password
         response.raise_for_status()

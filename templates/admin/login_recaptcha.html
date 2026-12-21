@@ -1,0 +1,38 @@
+{# Adapted from Django 6.1.4 admin templates. See docs/licenses/django-admin-templates.txt. #}
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/login.css' %}">
+<link rel="stylesheet" href="{% static 'admin/login-recaptcha.css' %}">
+{% if recaptcha_site_key %}<script src="{{ recaptcha_origin }}/recaptcha/api.js?hl=fa" async defer></script>{% endif %}
+{% endblock %}
+{% block bodyclass %}{{ block.super }} login{% endblock %}
+{% block usertools %}{% endblock %}
+{% block nav-global %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<div id="content-main" data-admin-captcha>
+  {% for error in form.non_field_errors %}<p class="errornote">{{ error }}</p>{% endfor %}
+  {% if not recaptcha_site_key and not form.non_field_errors %}
+    <p class="errornote">تنظیمات کپچای مدیریت کامل نیست. با مسئول سایت تماس بگیرید.</p>
+  {% endif %}
+  <form action="{{ app_path }}" method="post" id="login-form">
+    {% csrf_token %}
+    <div class="form-row">{{ form.username.errors }} {{ form.username.label_tag }} {{ form.username }}</div>
+    <div class="form-row">{{ form.password.errors }} {{ form.password.label_tag }} {{ form.password }}</div>
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if recaptcha_site_key %}
+      <div class="admin-recaptcha">
+        <div class="g-recaptcha" data-sitekey="{{ recaptcha_site_key }}" data-size="compact"></div>
+        <p>اگر کادر کپچا نمایش داده نمی‌شود، دسترسی مرورگر به سرویس را بررسی کنید.</p>
+      </div>
+      <noscript><p class="errornote">برای ورود به مدیریت، جاوااسکریپت مرورگر را فعال کنید.</p></noscript>
+    {% endif %}
+    {% url 'admin_password_reset' as password_reset_url %}
+    {% if password_reset_url %}<div class="password-reset-link"><a href="{{ password_reset_url }}">{% translate 'Forgotten your login credentials?' %}</a></div>{% endif %}
+    <div class="submit-row"><input type="submit" value="{% translate 'Log in' %}"></div>
+  </form>
+</div>
+{% endblock %}

@@ -1,4 +1,6 @@
 Django==6.1.4
+jdatetime==6.1.1
+tzdata==2026.6; sys_platform == "win32"
 openpyxl==3.1.5
 psycopg[binary]==3.3.9
 python-dotenv==1.2.4

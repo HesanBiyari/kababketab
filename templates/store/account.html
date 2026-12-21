@@ -1,18 +1,50 @@
-{% extends "store/base.html" %}{% load fa %}{% block title %}حساب من | کباب و کتاب{% endblock %}{% block content %}<div class="pagehead"><span class="eyebrow">{% if latest %}خوش آمدید، {{ latest.customer_name }}{% elif user.get_full_name %}خوش آمدید، {{ user.get_full_name }}{% else %}خوش آمدید{% endif %}</span><h1>حساب من</h1><p>سفارش‌ها و پشتیبانی شما</p>{% if sms_login_enabled and not mobile and not user.is_staff and not user.is_superuser %}<p><a href="{% url 'mobile_login' %}">تأیید شماره برای ورود پیامکی</a></p>{% endif %}</div>
-<section class="summary" aria-labelledby="account-details">
-  <h2 id="account-details">اطلاعات حساب و تحویل</h2>
-  {% if mobile %}<p>شماره موبایل <bdi dir="ltr">{{ mobile.phone }}</bdi></p>{% endif %}
+{% extends "store/account_layout.html" %}
+{% load fa %}
+{% block title %}حساب من | کباب و کتاب{% endblock %}
+{% block account_content %}
+{% if request.resolver_match.url_name == 'my_orders' %}
+  <div class="sectionhead"><h1>سفارش‌های من</h1><a href="{% url 'order_lookup' %}">رهگیری سفارش مهمان</a></div>
+  {% for order in orders %}
+    <article class="ticket">
+      <b>{{ order.tracking_code }}</b>
+      <small>{{ order.created_at|jalali }} · {{ order.get_status_display }}</small>
+      <p>{{ order.total|fa_num }} تومان · {{ order.get_shipping_method_display }}</p>
+      {% if order.status == 'paid' or order.status == 'preparing' or order.status == 'ready' or order.status == 'shipped' or order.status == 'delivered' %}
+        <a href="{% url 'order_invoice' order.pk %}">فاکتور سفارش</a>
+      {% endif %}
+    </article>
+  {% empty %}
+    <p class="empty">سفارشی به این حساب متصل نیست.</p>
+  {% endfor %}
+  {% numbered_pages orders %}
+{% else %}
+  <div class="pagehead">
+    <h1>خوش آمدید، {% firstof user.get_full_name latest.customer_name user.username %}</h1>
+    {% if mobile %}<p>شماره تأییدشده <bdi dir="ltr">{{ mobile.phone }}</bdi></p>{% endif %}
+    {% if sms_login_enabled and not mobile and not user.is_staff and not user.is_superuser %}
+      <a href="{% url 'mobile_login' %}">تأیید شماره برای ورود پیامکی</a>
+    {% endif %}
+  </div>
+  <div class="account-cards">
+    <a href="{% url 'my_orders' %}">
+      {% include 'store/_icon.html' with icon='bag' only %}
+      <strong>سفارش‌ها</strong><span>{{ order_count|fa_num }} سفارش</span>
+    </a>
+    <a href="{% url 'account_addresses' %}">
+      {% include 'store/_icon.html' with icon='pin' only %}
+      <strong>آدرس‌ها</strong><span>{{ address_count|fa_num }} نشانی ذخیره‌شده</span>
+    </a>
+    <a href="{% url 'wallet' %}">
+      {% include 'store/_icon.html' with icon='wallet' only %}
+      <strong>کیف پول</strong><span>{{ wallet.balance|fa_num }} تومان</span>
+    </a>
+  </div>
   {% if latest %}
-    <p>نام تحویل‌گیرنده <strong>{{ latest.customer_name }}</strong></p>
-    {% if latest.email %}<p>ایمیل <bdi>{{ latest.email }}</bdi></p>{% endif %}
-  {% else %}
-    <p>نام و اطلاعات تحویل هنگام ثبت اولین سفارش اضافه می‌شوند.</p>
+  <section class="summary account-latest">
+    <h2>آخرین سفارش</h2>
+    <p><bdi>{{ latest.tracking_code }}</bdi> <strong>{{ latest.get_status_display }}</strong></p>
+    <small>{{ latest.created_at|jalali }}</small>
+  </section>
   {% endif %}
-  {% if delivery %}
-    <p>آخرین نشانی ارسال <span>{{ delivery.address }}</span></p>
-    {% if delivery.postal_code %}<p>کد پستی <bdi>{{ delivery.postal_code }}</bdi></p>{% endif %}
-  {% endif %}
-</section>
-<section class="wallet-summary"><div><small>موجودی کیف پول</small><strong>{{ wallet.balance|floatformat:0 }} تومان</strong></div><a class="btn" href="{% url 'wallet' %}">مدیریت کیف پول</a></section><section class="section"><div class="sectionhead"><h2>سفارش‌های من</h2><a href="{% url 'order_lookup' %}">رهگیری مهمان</a></div>{% for order in orders %}<article class="ticket"><b>{{ order.tracking_code }}</b><small>{{ order.created_at|date:'Y/m/d H:i' }} · {{ order.get_status_display }}</small><p>{{ order.total|fa_num }} تومان · {{ order.get_shipping_method_display }}</p></article>{% empty %}<p class="empty">سفارشی به این حساب متصل نیست. سفارش مهمان را از صفحه رهگیری دنبال کنید.</p>{% endfor %}{% numbered_pages orders %}</section><section class="section"><div class="sectionhead"><h2>پشتیبانی</h2><a href="{% url 'home' %}?chat=1" data-open-support>گفت‌وگو با پشتیبانی ←</a></div></section>{% endblock %}
-
-
+{% endif %}
+{% endblock %}

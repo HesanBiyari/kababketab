@@ -34,6 +34,7 @@ def noindex(context):
         return bool(set(request.GET) - {"page", "category"} or
                     ("category" in request.GET and not context.get("selected_category_obj")))
     return name in {None, "account", "my_account", "my_orders", "register", "login",
+                    "account_addresses", "account_address_add", "account_address_edit", "account_profile",
                     "verify_existing_account", "mobile_login", "order_lookup", "order_confirmation",
                     "return_request", "wallet", "postal_tracking", "checkout", "cart"}
 
