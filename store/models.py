@@ -93,6 +93,9 @@ class Book(models.Model):
             models.Index(Case(When(stock__gt=0, then=0), default=1), F("created_at").desc(), F("id").desc(), name="book_avail_recent_idx"),
             models.Index(F("publisher"), Case(When(stock__gt=0, then=0), default=1), F("created_at").desc(), F("id").desc(), name="book_pub_avail_recent_idx"),
             models.Index(fields=["-created_at", "-id"], condition=models.Q(stock__gt=0), name="book_instock_recent_idx"),
+            models.Index(fields=["source_work_code", "-stock", "id"], condition=~models.Q(source_work_code=""), name="book_work_stock_idx"),
+            models.Index(fields=["id"], condition=models.Q(description="") & ~models.Q(code=""), name="book_missing_desc_idx"),
+            models.Index(fields=["isbn"], condition=~models.Q(isbn=""), name="book_isbn_idx"),
         ]
         ordering = ["-created_at"]
         verbose_name = "کتاب"
@@ -113,8 +116,9 @@ class Book(models.Model):
             return self.publisher.discount_percent.normalize()
         return round((self.price - self.current_price) * 100 / self.price) if self.price else 0
     def get_absolute_url(self): return reverse("book_detail", args=[self.slug])
-    def get_work_url(self):
-        if settings.BOOK_WORK_GROUPING_ENABLED and self.source_work_code:
+    def get_work_url(self, grouping_enabled=None):
+        enabled = is_work_grouping_enabled() if grouping_enabled is None else bool(grouping_enabled)
+        if enabled and self.source_work_code:
             return reverse("work_detail", args=[self.source_work_code])
         return self.get_absolute_url()
 
@@ -518,6 +522,13 @@ class StoreSetting(models.Model):
     """تنظیمات فروشگاه — فقط یک رکورد (pk=1) نگهداری می‌شود."""
     announcement = models.CharField("اعلان نوار بالا", max_length=300, blank=True, help_text="خالی باشد نمایش داده نمی‌شود")
     catalog_mode = models.BooleanField("حالت کاتالوگ", default=False, help_text="نمایش اطلاعات کتاب‌ها بدون قیمت و امکان خرید.")
+    work_grouping_enabled = models.BooleanField(
+        "گروه‌بندی نسخه‌های یک اثر",
+        null=True,
+        blank=True,
+        default=None,
+        help_text="فعال/غیرفعال‌سازی نمایش همه نسخه‌های یک اثر در یک صفحه مشترک. حالت خالی از تنظیمات محیطی تبعیت می‌کند.",
+    )
     maintenance_enabled = models.BooleanField("فعال‌سازی حالت تعمیر و نگهداری", default=False)
     maintenance_message = models.TextField("متن حالت تعمیر و نگهداری", default="به زودی برمی‌گردیم... شماره تماس: 02166410976", blank=True)
     maintenance_logo = models.CharField("نشانی لوگوی حالت تعمیر", max_length=500, blank=True, help_text="خالی باشد لوگوی اصلی سایت نمایش داده می‌شود. مسیر داخلی یا نشانی HTTPS وارد کنید.")
@@ -648,10 +659,13 @@ class CatalogBotJob(models.Model):
         LIVE_META = "live_meta", "ایران‌کتاب | مشخصات و توضیحات"
         LIVE_COVERS = "live_covers", "ایران‌کتاب | عکس جلد"
         LIVE_IMPORT = "live_import", "زنده | ثبت تمام نسخه‌های اثر"
+        LIVE_DESC = "live_desc", "زنده | تکمیل معرفی کتاب"
+        LIVE_GROUP = "live_group", "زنده | گروه‌بندی تدریجی آثار"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "در صف"
         RUNNING = "running", "در حال اجرا"
+        PAUSED = "paused", "متوقف‌شده"
         DONE = "done", "انجام شد"
         FAILED = "failed", "ناموفق"
 
@@ -662,4 +676,12 @@ class CatalogBotJob(models.Model):
     summary = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
+
+def is_work_grouping_enabled(config=None):
+    """Resolve work grouping flag from StoreSetting without extra queries when cached."""
+    if config is None:
+        config = StoreSetting.objects.filter(pk=1).only("work_grouping_enabled").first()
+    if config is not None and config.work_grouping_enabled is not None:
+        return bool(config.work_grouping_enabled)
+    return bool(settings.BOOK_WORK_GROUPING_ENABLED)
 

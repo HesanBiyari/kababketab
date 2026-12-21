@@ -29,6 +29,10 @@ class MaintenanceMiddleware:
         config = StoreSetting.objects.filter(pk=1).first()
         request.maintenance_settings = config
         request.catalog_mode = bool(config and config.catalog_mode)
+        if config is not None and config.work_grouping_enabled is not None:
+            request.work_grouping_enabled = bool(config.work_grouping_enabled)
+        else:
+            request.work_grouping_enabled = bool(settings.BOOK_WORK_GROUPING_ENABLED)
         if not config or not config.maintenance_enabled:
             return self.get_response(request)
 

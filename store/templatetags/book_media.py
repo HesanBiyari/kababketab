@@ -55,3 +55,13 @@ def local_cover_name(url):
         return None
     name = url[len(prefix):]
     return name if LOCAL_COVERS.fullmatch(name) else None
+
+
+@register.simple_tag(takes_context=True)
+def work_url(context, book):
+    """Resolve work URL using request.work_grouping_enabled with zero extra DB queries."""
+    request = context.get("request")
+    enabled = getattr(request, "work_grouping_enabled", None)
+    if enabled is None:
+        enabled = context.get("work_grouping_enabled")
+    return book.get_work_url(grouping_enabled=enabled)

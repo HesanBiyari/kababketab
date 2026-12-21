@@ -647,20 +647,123 @@ def extract_version(block, genres: str) -> BookRow:
     )
 
 
+_INTRO_HEADING_PREFIXES = ("معرفی کتاب", "معرفی اثر", "درباره کتاب", "خلاصه کتاب", "خلاصه داستان", "معرفی")
+_BIO_HEADING_BLOCKLIST = ("درباره نویسنده", "درباره مترجم", "نظرات", "دیدگاه", "سایر آثار", "مشخصات")
+
+
+def _extract_clean_block_text(node) -> str:
+    if node is None:
+        return ""
+    clone = make_soup(str(node))
+    for unwanted in clone.select("script, style, iframe, button, noscript, img, figure"):
+        unwanted.decompose()
+    pieces = clone.get_text("\n", strip=True).splitlines()
+    return "\n".join(piece for line in pieces if (piece := clean_text(line)))[:20000]
+
+
+def _is_author_bio_section(section) -> bool:
+    if section.select_one('img[src*="/ProfileImages/"]'):
+        return True
+    heading = section.find(re.compile(r"^h[1-6]$"))
+    if heading is not None:
+        label = clean_text(heading.get_text(" "))
+        if any(label.startswith(bad) for bad in _BIO_HEADING_BLOCKLIST):
+            return True
+        if label.startswith("درباره ") and not label.startswith("درباره کتاب"):
+            return True
+    return False
+
+
 def parse_book_intro(soup: BeautifulSoup) -> str:
-    """Only the work introduction; never author bio, reviews, or other sections."""
-    for section in soup.select("#section_about .section"):
+    """Extract only the work introduction with multi-selector fallback; never author bio."""
+    # Strategy 1: Explicit introduction heading inside #section_about
+    about_sections = soup.select("#section_about .section")
+    for section in about_sections:
         heading = section.find(re.compile(r"^h[1-6]$"))
-        if heading is None or not clean_text(heading.get_text(" ")).startswith("معرفی کتاب"):
+        if heading is None:
             continue
-        body = section.select_one(".card")
-        if body is None:
+        label = clean_text(heading.get_text(" "))
+        if not any(label.startswith(prefix) for prefix in _INTRO_HEADING_PREFIXES):
             continue
-        for unwanted in body.select("script, style, iframe, button, noscript"):
-            unwanted.decompose()
-        pieces = body.get_text("\n", strip=True).splitlines()
-        return "\n".join(piece for line in pieces if (piece := clean_text(line)))[:20000]
+        if _is_author_bio_section(section):
+            continue
+        body = section.select_one(".card") or section.select_one(".text-sm, .text-justify, p")
+        text = _extract_clean_block_text(body)
+        if text:
+            return text
+
+    # Strategy 2: Primary grid column inside #section_about (guarded against author bio)
+    primary = soup.select_one("div#section_about > div.grid > div.section.flex:nth-of-type(1)")
+    if primary is not None and not _is_author_bio_section(primary):
+        body = primary.select_one(".card .text-sm, .card .text-justify, .card")
+        text = _extract_clean_block_text(body)
+        if len(text) >= 20:
+            return text
+
+    # Strategy 3: Semantic fallbacks outside #section_about
+    for selector in ('#about-book', '.book-introduction', '[itemprop="description"]'):
+        node = soup.select_one(selector)
+        if node is None or _is_author_bio_section(node):
+            continue
+        text = _extract_clean_block_text(node)
+        if len(text) >= 20:
+            return text
     return ""
+
+
+def parse_publisher_api_items(payload: dict) -> tuple[dict[str, BookRow], list[dict[str, str]], int | None, int | None]:
+    """Parse structured JSON from /brand/filter?Id=<id>&page=<n>&pageSize=100.
+
+    Returns (price_rows_by_code, cards, total_items, page_size).
+    Never infers stock availability from priceOffer/discount/flag.
+    """
+    items = payload.get("items")
+    if not isinstance(items, list):
+        return {}, [], 0, 0
+    total = payload.get("totalItems")
+    page_size = payload.get("pageSize")
+    if type(total) is not int or total < 0:
+        total = None
+    if type(page_size) is not int or page_size <= 0:
+        page_size = None
+    rows: dict[str, BookRow] = {}
+    cards: list[dict[str, str]] = []
+    seen_counts: dict[str, int] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw_id = item.get("id")
+        code = str(raw_id).strip() if raw_id is not None else ""
+        if not re.fullmatch(r"[0-9]{1,40}", code):
+            continue
+        seen_counts[code] = seen_counts.get(code, 0) + 1
+        title = clean_text(str(item.get("name") or ""))
+        if not title:
+            continue
+        link = extract_site_path(str(item.get("link") or ""), "/book/") or f"/book/{code}"
+        author = clean_text(str(item.get("fullName") or ""))
+        latin_title = clean_text(str(item.get("englishName") or ""))
+        image_url = clean_text(str(item.get("image") or ""))
+        cards.append({"code": code, "url": link, "url_id": code, "title": title, "author": author})
+        # Use list price ("price"), never discounted "priceOffer".
+        raw_price = item.get("price")
+        price_int = raw_price if type(raw_price) is int else to_int(str(raw_price or ""))
+        price_str = str(price_int) if price_int is not None and 0 < price_int <= 2_147_483_647 else ""
+        rows[code] = BookRow(
+            code=code,
+            title=title,
+            latin_title=latin_title,
+            author=author,
+            price=price_str,
+            stock_status="",
+            stock_reason="unknown",
+            image_url=image_url,
+        )
+    # Remove inconsistent duplicates within the same response page.
+    for code, count in seen_counts.items():
+        if count > 1:
+            rows.pop(code, None)
+    return rows, cards, total, page_size
 
 
 def parse_book_page(html: str, *, include_description=True) -> list[BookRow]:
@@ -705,8 +808,11 @@ def parse_book_page(html: str, *, include_description=True) -> list[BookRow]:
     if canonical:
         address = urlsplit(canonical.get("href", ""))
         match = re.fullmatch(r"/book/([0-9]{1,40})(?:-[^/]+)?/?", address.path)
-        if address.hostname in {"www.iranketab.ir", "iranketab.ir"} and match and match.group(1) in {row.code for row in rows}:
-            work_code = match.group(1)
+        if address.hostname in {"www.iranketab.ir", "iranketab.ir"} and match:
+            candidate = match.group(1)
+            row_codes = {row.code for row in rows}
+            if candidate in row_codes or (rows and soup.find("div", id=re.compile(r"^p-\d+$")) is not None):
+                work_code = candidate
     for row in rows:
         row.description = description
         row.source_work_code = work_code

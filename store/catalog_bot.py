@@ -26,7 +26,9 @@ def lock_catalog_queue():
 class CatalogBotForm(forms.ModelForm):
     AVAILABLE_MODES = {
         CatalogBotJob.Mode.FAST, CatalogBotJob.Mode.LIVE_PRICE, CatalogBotJob.Mode.LIVE_STOCK,
-        CatalogBotJob.Mode.LIVE_IMPORT, CatalogBotJob.Mode.LIVE_BOTH, CatalogBotJob.Mode.LIVE_META, CatalogBotJob.Mode.LIVE_COVERS, CatalogBotJob.Mode.REBUILD,
+        CatalogBotJob.Mode.LIVE_IMPORT, CatalogBotJob.Mode.LIVE_BOTH, CatalogBotJob.Mode.LIVE_DESC,
+        CatalogBotJob.Mode.LIVE_GROUP, CatalogBotJob.Mode.LIVE_META, CatalogBotJob.Mode.LIVE_COVERS,
+        CatalogBotJob.Mode.REBUILD,
     }
 
     def __init__(self, *args, **kwargs):
@@ -42,6 +44,21 @@ class CatalogBotForm(forms.ModelForm):
                                help_text="خالی برای همه. برای آزمایش ابتدا ۱۰ کتاب انتخاب کنید.")
 
     confirm_full = forms.BooleanField(required=False, label="تأیید آگاهانه بازسازی سراسری (حذف منابع قدیمی)")
+    workers = forms.IntegerField(
+        required=False, min_value=1, max_value=6, initial=3,
+        label="درخواست هم‌زمان",
+        help_text="بین ۱ تا ۶ (پیش‌فرض امن برای سرور مشترک: ۳).",
+    )
+    request_delay = forms.FloatField(
+        required=False, min_value=0.25, max_value=5.0, initial=1.0,
+        label="فاصله درخواست‌ها (ثانیه)",
+        help_text="بین ۰٫۲۵ تا ۵ ثانیه (پیش‌فرض امن: ۱).",
+    )
+    batch_size = forms.IntegerField(
+        required=False, min_value=16, max_value=200, initial=48,
+        label="اندازه بسته پردازش",
+        help_text="تعداد کتاب در هر بسته تراکنش کوتاه (۱۶ تا ۲۰۰).",
+    )
 
     def clean_codes(self):
         value = self.cleaned_data["codes"]
@@ -75,8 +92,8 @@ class CatalogBotForm(forms.ModelForm):
 
     def save(self, commit=True):
         self.instance.summary = {"edition_policy": "iranketab_only"}
-        for field in ("limit", "codes"):
-            if self.cleaned_data[field]:
+        for field in ("limit", "codes", "workers", "request_delay", "batch_size"):
+            if self.cleaned_data.get(field) not in (None, "", []):
                 self.instance.summary[field] = self.cleaned_data[field]
         return super().save(commit=commit)
 

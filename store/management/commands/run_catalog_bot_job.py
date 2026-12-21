@@ -58,16 +58,16 @@ class Command(BaseCommand):
         parser.add_argument("--log-file", type=Path, default=None, help="مسیر فایل لاگ اجرای سرور")
 
     def handle(self, *args, **opts):
-        if not 1 <= opts["workers"] <= 4 or opts["delay"] not in {0.5, 1.0, 2.0}:
+        if not 1 <= opts["workers"] <= 6 or not (0.25 <= opts["delay"] <= 5.0):
             raise CommandError(
-                "تعداد پردازشگر ۱ تا ۴ و فاصله درخواست ۰٫۵، ۱ یا ۲ ثانیه مجاز است."
+                "تعداد پردازشگر ۱ تا ۶ و فاصله درخواست بین ۰٫۲۵ تا ۵ ثانیه مجاز است."
             )
         if opts.get("backup_dir") and connection.vendor != "postgresql":
             raise CommandError("--backup-dir requires PostgreSQL")
         if opts.get("log_file"):
             handler = WatchedFileHandler(opts["log_file"], encoding="utf-8")
             handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
-            for name in ("store.iran_live", "store.catalog_bot", "store.management.commands.run_catalog_bot_job"):
+            for name in ("store.iran_live", "store.iran_fast", "store.iran_engine", "store.catalog_bot", "store.management.commands.run_catalog_bot_job"):
                 channel = logging.getLogger(name)
                 channel.setLevel(logging.INFO)
                 channel.addHandler(handler)
@@ -101,7 +101,7 @@ class Command(BaseCommand):
             jobs = Job.objects.select_for_update()
             if opts["resume"]:
                 job = jobs.filter(
-                    pk=opts["resume"], mode__in=NETWORK_MODES, status__in=["failed", "running"]
+                    pk=opts["resume"], mode__in=NETWORK_MODES, status__in=["failed", "paused", "running"]
                 ).first()
                 if not job:
                     raise CommandError("اجرای زنده متوقف‌شده پیدا نشد.")
@@ -141,8 +141,10 @@ class Command(BaseCommand):
                 delay = opts["delay"]
                 if backoff and backoff.summary.get("rate_trial", "") == os.getenv("KABAB_IRANKETAB_RATE_TRIAL", ""):
                     delay = max(delay, backoff.summary["next_delay"])
-                job.summary["request_delay"] = delay
-                if job.mode in REBUILD_MODES and (
+                job.summary["request_delay"] = max(delay, float(job.summary.get("request_delay") or delay))
+                if job.mode == Job.Mode.FAST and not job.summary.get("phase"):
+                    summary, done = run_fast(job, delay, publisher_budget=1 if opts["loop"] else None)
+                elif job.mode in REBUILD_MODES and (
                     job.summary.get("edition_policy") == "iranketab_only"
                     or job.mode in {Job.Mode.REBUILD, Job.Mode.LIVE_META, Job.Mode.LIVE_COVERS}
                 ):
@@ -188,11 +190,16 @@ class Command(BaseCommand):
                 else "خطای اجرا، گزارش سرور را بررسی کنید.",
             }
             status = "failed"
-        Job.objects.filter(pk=job.pk, status="running").update(
-            summary=summary,
-            status=status,
-            finished_at=None if status == "queued" else timezone.now(),
-        )
+        current_status = Job.objects.filter(pk=job.pk).values_list("status", flat=True).first()
+        if current_status == "paused":
+            Job.objects.filter(pk=job.pk, status="paused").update(summary=summary)
+            status = "paused"
+        else:
+            Job.objects.filter(pk=job.pk, status="running").update(
+                summary=summary,
+                status=status,
+                finished_at=None if status == "queued" else timezone.now(),
+            )
         if status != "queued":
             self.stdout.write(
                 f"job={job.pk} status={status} updated={summary.get('updated', 0)}"

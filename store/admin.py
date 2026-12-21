@@ -560,6 +560,7 @@ class StoreSettingAdmin(admin.ModelAdmin):
             "description": "کتاب‌های بنر را به ترتیب انتخاب کنید. جای خالی بنر خودکار پر می‌شود. بدون انتخاب پرفروش‌ها، رتبه‌بندی واقعی فروش نمایش داده می‌شود. حداکثر هشت کتاب در ویترین پرفروش‌ها دیده می‌شود.",
         }),
         ("اعلان سایت", {"fields": ("announcement",), "description": "خالی باشد نمایش داده نمی‌شود"}),
+        ("گروه‌بندی آثار", {"fields": ("work_grouping_enabled",), "description": "فعال یا غیرفعال‌سازی نمایش همه نسخه‌های یک اثر در یک صفحه مشترک بدون نیاز به راه‌اندازی مجدد سرور."}),
     )
     def has_add_permission(self, request): return False
     def has_delete_permission(self, request, obj=None): return False
@@ -840,6 +841,7 @@ class KababBookAdminSite(admin.AdminSite):
             path("store/customers/detail/", self.admin_view(self.customer_detail_view), name="store-customer-detail"),
             path("store/suppliers/sync/", self.admin_view(self.supplier_sync_view), name="store-supplier-sync"),
             path("store/catalog-bot/", self.admin_view(self.catalog_bot_view), name="store-catalog-bot"),
+            path("store/catalog-bot/status.json", self.admin_view(never_cache(self.catalog_bot_status_json)), name="store-catalog-bot-status"),
             path("store/books/import-csv/", self.admin_view(self.book_csv_import_view), name="store-book-csv-import"),
             path("store/books/import-csv/template/", self.admin_view(self.book_csv_template_view), name="store-book-csv-template"),
         ]
@@ -878,31 +880,53 @@ class KababBookAdminSite(admin.AdminSite):
 
         if not request.user.is_superuser:
             return self._permission_denied(request)
+        if request.method == "POST" and "toggle_grouping" in request.POST:
+            config = StoreSetting.load()
+            target = request.POST.get("toggle_grouping")
+            if target == "on":
+                config.work_grouping_enabled = True
+            elif target == "off":
+                config.work_grouping_enabled = False
+            else:
+                config.work_grouping_enabled = None
+            config.save(update_fields=["work_grouping_enabled", "updated_at"])
+            label = "فعال" if config.work_grouping_enabled is True else ("غیرفعال" if config.work_grouping_enabled is False else "پیش‌فرض سرور")
+            messages.success(request, f"گروه‌بندی نسخه‌های یک اثر روی حالت «{label}» ذخیره شد.")
+            return redirect("admin:store-catalog-bot")
         if request.method == "POST":
-            for action in ("resume", "stop"):
+            for action in ("resume", "stop", "pause"):
                 if action in request.POST:
                     value = request.POST[action]
                     if not value.isdecimal() or len(value) > 18:
                         messages.error(request, "شناسهٔ اجرا معتبر نیست.")
                         return redirect("admin:store-catalog-bot")
+        if request.method == "POST" and "pause" in request.POST:
+            from .iran_live import NETWORK_MODES
+
+            updated = CatalogBotJob.objects.filter(
+                pk=int(request.POST["pause"]), status__in=["running", "queued"], mode__in=NETWORK_MODES
+            ).update(status="paused", finished_at=timezone.now())
+            if updated:
+                messages.info(request, "اجرا پس از تکمیل بسته جاری با حفظ موقعیت متوقف می‌شود.")
+            return redirect("admin:store-catalog-bot")
         if request.method == "POST" and "resume" in request.POST:
             from .iran_live import NETWORK_MODES
 
             with transaction.atomic():
                 job = CatalogBotJob.objects.select_for_update().filter(
-                    pk=int(request.POST["resume"]), mode__in=NETWORK_MODES, status="failed").first()
-                if job and ("total" not in job.summary or job.summary.get("checked", 0) < job.summary["total"]):
+                    pk=int(request.POST["resume"]), mode__in=NETWORK_MODES, status__in=["failed", "paused"]).first()
+                if job and (job.status == CatalogBotJob.Status.PAUSED or "total" not in job.summary or job.summary.get("checked", 0) < job.summary["total"]):
                     job.summary.pop("error", None)
                     job.status = "queued"
                     job.finished_at = None
                     job.save(update_fields=["summary", "status", "finished_at"])
-                    messages.success(request, "درخواست ادامه در صف ثبت شد.")
+                    messages.success(request, "درخواست ادامه از آخرین نقطه ذخیره در صف ثبت شد.")
             return redirect("admin:store-catalog-bot")
         if request.method == "POST" and "stop" in request.POST:
             from .iran_live import NETWORK_MODES
 
             CatalogBotJob.objects.filter(
-                pk=int(request.POST["stop"]), status__in=["running", "queued"], mode__in=NETWORK_MODES
+                pk=int(request.POST["stop"]), status__in=["running", "queued", "paused"], mode__in=NETWORK_MODES
             ).update(status="failed", finished_at=timezone.now())
             messages.info(request, "اجرای زنده پس از پایان بسته جاری متوقف می‌شود.")
             return redirect("admin:store-catalog-bot")
@@ -929,13 +953,55 @@ class KababBookAdminSite(admin.AdminSite):
                 request_job.save()
                 messages.success(request, "درخواست در صف بات ثبت شد.")
             return redirect("admin:store-catalog-bot")
+        from .models import is_work_grouping_enabled
+        config = StoreSetting.objects.filter(pk=1).only("work_grouping_enabled").first()
         return TemplateResponse(request, "admin/store/catalog_bot.html", {
             **self.each_context(request),
             "title": "بات کاتالوگ ایران‌کتاب",
             "form": form,
             "jobs": CatalogBotJob.objects.order_by("-pk")[:30],
             "active_jobs": CatalogBotJob.objects.filter(status__in=["queued", "running"]).count(),
+            "paused_jobs": CatalogBotJob.objects.filter(status="paused").count(),
+            "grouping_enabled": is_work_grouping_enabled(config),
+            "grouping_override": config.work_grouping_enabled if config else None,
             "publishers": Publisher.objects.order_by("name").values_list("name", flat=True),
+        })
+
+    def catalog_bot_status_json(self, request):
+        from django.http import JsonResponse
+        from .models import CatalogBotJob
+
+        if not request.user.is_superuser:
+            return JsonResponse({"error": "forbidden"}, status=403)
+        rows = []
+        for job in CatalogBotJob.objects.order_by("-pk")[:30]:
+            s = job.summary or {}
+            checked = int(s.get("checked") or 0)
+            total = int(s.get("total") or 0)
+            rows.append({
+                "id": job.pk,
+                "status": job.status,
+                "status_label": job.get_status_display(),
+                "mode": job.mode,
+                "mode_label": job.get_mode_display(),
+                "checked": checked,
+                "total": total,
+                "percent": round((checked * 100 / total), 1) if total > 0 else 0,
+                "changed": int(s.get("changed") or 0),
+                "updated": int(s.get("updated") or 0),
+                "created": int(s.get("created") or 0),
+                "unchanged": int(s.get("unchanged") or 0),
+                "errors": int(s.get("errors") or 0),
+                "warnings": int(s.get("warnings") or 0),
+                "requests": int(s.get("requests") or 0),
+                "seconds": s.get("seconds") or 0,
+                "circuit_state": s.get("circuit_state") or "closed",
+                "error": s.get("error") or "",
+            })
+        return JsonResponse({
+            "active_jobs": CatalogBotJob.objects.filter(status__in=["queued", "running"]).count(),
+            "paused_jobs": CatalogBotJob.objects.filter(status="paused").count(),
+            "jobs": rows,
         })
 
     def book_csv_import_view(self, request):

@@ -1,3 +1,4 @@
+import re
 from django.http import Http404
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -262,11 +263,25 @@ def book_list(request):
     })
 
 
+EDITION_PAGE_SIZE = 24
+
+
+def _request_grouping_enabled(request):
+    cached = getattr(request, "work_grouping_enabled", None)
+    if cached is not None:
+        return bool(cached)
+    from .models import is_work_grouping_enabled
+    return is_work_grouping_enabled(getattr(request, "maintenance_settings", None))
+
+
 def work_detail(request, code):
-    book = Book.objects.filter(source_work_code=code).order_by("-stock", "pk").first()
+    if not re.fullmatch(r"[0-9]{1,40}", code):
+        raise Http404
+    book = Book.objects.filter(source_work_code=code).exclude(source_work_code="").only("slug")
+    book = book.order_by("-stock", "pk").first()
     if book is None:
         raise Http404
-    if not settings.BOOK_WORK_GROUPING_ENABLED:
+    if not _request_grouping_enabled(request):
         return redirect(book.get_absolute_url())
     return book_detail(request, book.slug, work_page=True)
 
@@ -281,9 +296,23 @@ def book_detail(request, slug, work_page=False):
         if form.is_valid():
             Review.objects.update_or_create(book=book, user=request.user, defaults=form.cleaned_data)
             messages.success(request, "دیدگاه شما ثبت شد."); return redirect(book.get_absolute_url())
+    grouping_enabled = _request_grouping_enabled(request)
     editions = Book.objects.none()
-    if settings.BOOK_WORK_GROUPING_ENABLED and book.source_work_code:
-        editions = Book.objects.filter(source_work_code=book.source_work_code).select_related("publisher", "author").order_by("-stock", "publisher__name", "pk")
+    edition_page = None
+    if grouping_enabled and book.source_work_code:
+        editions = (
+            Book.objects.filter(source_work_code=book.source_work_code).exclude(source_work_code="")
+            .select_related("publisher", "author")
+            .only(
+                "pk", "title", "title_latin", "slug", "code", "source_work_code",
+                "translator", "price", "sale_price", "stock", "cover_url",
+                "publisher__id", "publisher__name", "publisher__discount_percent",
+                "author__id", "author__name",
+            )
+            .order_by("-stock", "pk")
+        )
+        edition_page = Paginator(editions, EDITION_PAGE_SIZE).get_page(request.GET.get("editions"))
+        editions = edition_page.object_list
     # Do not DISTINCT/sort entire book, author and publisher rows (including
     # long descriptions) across potentially hundreds of thousands of matches.
     category_ids = [category.pk for category in book.categories.all()]
@@ -297,7 +326,7 @@ def book_detail(request, slug, work_page=False):
     ratings = [review.rating for review in book.reviews.all()]
     rating_count = len(ratings)
     rating_value = sum(ratings) / rating_count if rating_count else 0
-    return render(request, "store/book_detail.html", {"book": book, "form": form, "related": related, "editions": editions, "work_page": work_page, "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count, "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "", "canonical_url": request.build_absolute_uri(book.get_work_url() if work_page else book.get_absolute_url())})
+    return render(request, "store/book_detail.html", {"book": book, "form": form, "related": related, "editions": editions, "edition_page": edition_page, "work_page": work_page, "work_grouping_enabled": grouping_enabled, "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count, "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "", "canonical_url": request.build_absolute_uri(book.get_work_url(grouping_enabled=grouping_enabled) if work_page else book.get_absolute_url())})
 
 def _cart_lines(request):
     cart = request.session.get("cart", {})

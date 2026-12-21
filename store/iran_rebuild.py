@@ -18,13 +18,14 @@ from PIL import Image
 
 from scripts.catalog_bot.edition_filter import is_signed_edition
 from scripts.catalog_bot.scraper import (
-    BASE_URL, fa_to_en_digits, make_soup, parse_book_page, parse_publisher_cards, parse_last_page, to_int,
+    BASE_URL, fa_to_en_digits, make_soup, parse_book_page, parse_publisher_api_items, parse_publisher_cards, parse_last_page, to_int,
 )
 from .book_cover_import import MAX_IMAGE_BYTES
 from .book_csv_import import _named_object, _unique_slug
 from .catalog_bot import publisher_key
 from .iran_fast import PUBLISHERS, parse_cards
 from .iran_live import Fetcher, Mode, clean_cover, job_cache, selection
+from .iran_engine import ResourceProfile
 from .models import Author, Book, CatalogBotJob, Category, Publisher
 from .templatetags.book_media import generate_thumbnail
 
@@ -66,14 +67,29 @@ def source_text(client, url, *, ajax=False):
 
 
 def listing_page(client, publisher, page):
-    query = urlencode({"Id": publisher["number"], "page": page})
+    query = urlencode({"Id": publisher["number"], "page": page, "pageSize": 100})
     try:
         payload = json.loads(source_text(client, f"{BASE_URL}/brand/filter?{query}", ajax=True))
-        if not isinstance(payload, dict) or payload.get("isSuccess") is not True:
+        if not isinstance(payload, dict) or payload.get("isSuccess") is False:
             raise ValueError("پاسخ فهرست ایران‌کتاب ناموفق بود.")
         size, total = payload.get("pageSize"), payload.get("totalItems")
+        if payload.get("pageIndex") not in (None, page):
+            raise ValueError("صفحه‌بندی فهرست ایران‌کتاب قابل تأیید نبود.")
+        # Priority 1: Structured JSON items (pageSize=100, zero HTML parsing overhead).
+        if isinstance(payload.get("items"), list) and (payload.get("items") or total == 0):
+            api_rows, api_cards, api_total, api_size = parse_publisher_api_items(payload)
+            if not api_cards and api_total:
+                raise ValueError("فهرست ایران‌کتاب برای ناشر کارت قابل خواندن نداشت.")
+            if api_total is not None and api_size is not None:
+                last = max(1, (api_total + api_size - 1) // api_size)
+            elif api_cards:
+                last = page + 1
+            else:
+                raise ValueError("پایان فهرست ایران‌کتاب قابل تأیید نبود.")
+            return api_cards, api_rows, last
+        # Priority 2: Legacy HTML fragment inside payload["html"].
         fragment = payload.get("html")
-        if (payload.get("pageIndex") != page or type(size) is not int or size <= 0
+        if (payload.get("isSuccess") is not True or type(size) is not int or size <= 0
                 or type(total) is not int or total < 0 or (total and not isinstance(fragment, str))):
             raise ValueError("صفحه‌بندی فهرست ایران‌کتاب قابل تأیید نبود.")
         soup = make_soup(fragment or "")
@@ -161,7 +177,7 @@ def store_cover(image):
     return default_storage.url(name)
 
 
-def save_edition(code, row, image, job, *, allow_create):
+def save_edition(code, row, image, job, *, allow_create, before=None, observed_at=None):
     matches = list(Book.objects.select_for_update().filter(code=code).order_by("pk")[:2])
     if len(matches) > 1 or (matches and not same_edition(matches[0], row)):
         return None, (), "کد تکراری یا اختلاف شابک/عنوان"
@@ -174,6 +190,13 @@ def save_edition(code, row, image, job, *, allow_create):
     sync_stock = mode in {Mode.REBUILD, Mode.FAST, Mode.LIVE_STOCK}
     sync_price = mode in {Mode.REBUILD, Mode.FAST, Mode.LIVE_PRICE}
     book = matches[0] if matches else Book(code=code, price=0, stock=0)
+
+    if not new and (sync_stock or sync_price):
+        current = (book.price, book.sale_price, book.stock)
+        if ((before is not None and current != before)
+                or (observed_at and book.last_iranketab_check_at
+                    and book.last_iranketab_check_at > observed_at)):
+            return None, (), "تغییر هم‌زمان کتاب"
 
     values = {}
     for model_field, (source_field, maximum) in (TEXT_FIELDS.items() if metadata else ()):
@@ -259,7 +282,7 @@ def maybe_log_issue(summary, code, message):
         summary["issues"].append(f"{code} · {message}")
 
 
-def process_editions(results, summary, job, *, allow_create=False, publisher_name=""):
+def process_editions(results, summary, job, *, allow_create=False, publisher_name="", snapshots=None, observed_at=None):
     summary.setdefault("failed_codes", [])
     summary.setdefault("error_counts", {})
     def failure(code, reason):
@@ -273,7 +296,10 @@ def process_editions(results, summary, job, *, allow_create=False, publisher_nam
         if not row or (publisher_name and publisher_key(row.publisher) != publisher_key(publisher_name)):
             failure(code, warning or "اختلاف ناشر نسخه")
             continue
-        new, diffs, notice = save_edition(code, row, image, job, allow_create=allow_create)
+        new, diffs, notice = save_edition(
+            code, row, image, job, allow_create=allow_create,
+            before=(snapshots or {}).get(code), observed_at=observed_at,
+        )
         if new is None:
             failure(code, notice)
             continue
@@ -336,19 +362,24 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
         summary["discovery_first"] = bool(job.mode == Mode.REBUILD and job.publisher and not limit and not summary.get("codes"))
         summary["phase"] = "discovery" if via_cards or summary["discovery_first"] else "existing"
     phase = summary["phase"]
-    client = Fetcher(delay)
+    profile = ResourceProfile.from_summary(summary, workers=workers, delay=delay)
+    workers = min(profile.workers, 4)
+    client = Fetcher(profile.request_delay)
     client.cache = job_cache(job)
     try:
         results = []
+        snapshots = {}
+        observed_at = timezone.now()
         publisher_name = ""
         done = False
         if phase == "existing":
-            scope = selection(job, summary).only("pk", "code")
+            scope = selection(job, summary).only("pk", "code", "price", "sale_price", "stock")
             if "upper_pk" not in summary:
                 summary["upper_pk"] = scope.order_by("-pk").values_list("pk", flat=True).first() or 0
             remaining = BATCH_SIZE if not limit else min(BATCH_SIZE, limit - summary["checked"])
             batch = list(scope.filter(pk__lte=summary["upper_pk"])[:remaining])
             if batch:
+                snapshots = {b.code: (b.price, b.sale_price, b.stock) for b in batch}
                 targets = [(b.code, "/book/" + b.code) for b in batch]
                 results = fetch_editions(client, workers, targets, job.mode)
                 summary["cursor"] = batch[-1].pk
@@ -384,8 +415,9 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
                     raise ValueError("ایران‌کتاب صفحهٔ تکراری برگرداند.")
                 existing = {
                     b.code: b for b in Book.objects.filter(code__in=[card["code"] for card in cards])
-                    .only("code", "title", "isbn")
+                    .only("code", "title", "isbn", "price", "sale_price", "stock")
                 }
+                snapshots = {code: (b.price, b.sale_price, b.stock) for code, b in existing.items()}
                 targets = []
                 for card in cards:
                     if limit and summary["checked"] + len(targets) + len(results) >= limit:
@@ -430,6 +462,7 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
             process_editions(
                 results, summary, job, allow_create=phase == "discovery" and not quick,
                 publisher_name=publisher_name if not quick else "",
+                snapshots=snapshots, observed_at=observed_at,
             )
             if phase == "cleanup" and unfiltered and not job.preview:
                 if not backup_verified and connection.vendor == "postgresql":

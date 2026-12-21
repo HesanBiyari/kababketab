@@ -26,11 +26,28 @@ from .book_cover_import import MAX_IMAGE_BYTES
 from .catalog_bot import publisher_key
 from .models import Book, CatalogBotJob, OrderItem, Publisher
 from .iran_bulk import JobReadCache, MIN_PUBLISHER_BOOKS, fetch_publisher_prices, publisher_sources
+from .iran_engine import (
+    AdaptiveConcurrencyController,
+    AdaptiveRateLimiter,
+    CircuitBreaker,
+    validate_allowed_url,
+    ResourceProfile,
+    compute_backoff_delay,
+    log_event,
+)
 from .templatetags.book_media import generate_thumbnail
 
 log = logging.getLogger(__name__)
 Mode = CatalogBotJob.Mode
-LIVE = {Mode.REPAIR, Mode.LIVE_PRICE, Mode.LIVE_STOCK, Mode.LIVE_BOTH, Mode.LIVE_IMPORT}
+LIVE = {
+    Mode.REPAIR,
+    Mode.LIVE_PRICE,
+    Mode.LIVE_STOCK,
+    Mode.LIVE_BOTH,
+    Mode.LIVE_IMPORT,
+    Mode.LIVE_DESC,
+    Mode.LIVE_GROUP,
+}
 NETWORK_MODES = LIVE | {Mode.FAST, Mode.REBUILD, Mode.LIVE_META, Mode.LIVE_COVERS}
 STOCK_WINDOW = 128
 UNKNOWN_LIMIT = STOCK_WINDOW // 4
@@ -51,7 +68,7 @@ class Fetcher:
     rate_lock = threading.Lock()
     next_request = 0
 
-    def __init__(self, delay):
+    def __init__(self, delay, *, failure_threshold=6, cooldown_seconds=60.0):
         self.delay = delay
         self.request_count = 0
         self.local = threading.local()
@@ -62,6 +79,9 @@ class Fetcher:
         self.card_hits = 0
         self.detail_hits = 0
         self.counter_lock = threading.Lock()
+        self.rate_limiter = AdaptiveRateLimiter(base_delay=delay)
+        self.breaker = CircuitBreaker(failure_threshold=failure_threshold, cooldown_seconds=cooldown_seconds)
+        self.concurrency = AdaptiveConcurrencyController(initial=3, min_workers=1, max_workers=4)
 
     def close(self):
         for session in self.sessions:
@@ -72,44 +92,102 @@ class Fetcher:
             self.local.session = requests.Session()
             self.local.session.headers["User-Agent"] = catalog_user_agent()
             self.sessions.append(self.local.session)
+        if ajax and not headers:
+            headers = {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json, text/html"}
         original_path = urlsplit(url).path
-        allowed_hosts = {"www.iranketab.ir", "iranketab.ir"}
-        if image:
-            allowed_hosts.add("img.iranketab.ir")
         for _ in range(5):
-            parts = urlsplit(url)
-            if parts.scheme != "https" or parts.netloc not in allowed_hosts:
-                raise ValueError("نشانی خارج از ایران‌کتاب")
+            validate_allowed_url(url, image=image)
             with Fetcher.rate_lock:
                 time.sleep(max(0, Fetcher.next_request - time.monotonic()))
-                if self.blocked.is_set():
+                if self.blocked.is_set() or not self.breaker.allow_request():
                     raise ValueError("توقف منبع")
-                Fetcher.next_request = time.monotonic() + self.delay
-            self.request_count += 1
-            if ajax and not headers:
-                headers = {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json, text/html"}
-            options = {"headers": headers} if headers else {}
-            with self.local.session.get(
-                url, timeout=(6, 18), stream=True, allow_redirects=False, **options
-            ) as r:
-                if r.is_redirect:
-                    url = urljoin(url, r.headers["Location"])
-                    continue
-                if r.status_code in {403, 429, 503}:
-                    self.stop_statuses.append(r.status_code)
-                    self.blocked.set()
-                if r.status_code == 404 and re.fullmatch(r"/book/[0-9]+", original_path):
-                    if not re.fullmatch(re.escape(original_path) + r"(?:-[^/]+)?/?", parts.path):
-                        raise ValueError("تغییر مسیر به صفحه‌ای دیگر با پاسخ 404")
-                if r.status_code != 200:
-                    raise ValueError(f"HTTP {r.status_code}")
-                data = bytearray()
-                for chunk in r.iter_content(65536):
-                    data.extend(chunk)
-                    if len(data) > limit:
-                        raise ValueError("حجم بیش از حد")
-                return bytes(data)
+                Fetcher.next_request = time.monotonic() + self.rate_limiter.current_delay
+                self.request_count += 1
+            try:
+                with self.local.session.get(
+                    url, timeout=(6, 18), stream=True, allow_redirects=False, headers=headers,
+                ) as response:
+                    status = response.status_code
+                    if status in {403, 429, 503}:
+                        self.stop_statuses.append(status)
+                        self.blocked.set()
+                        self.breaker.record_failure(f"HTTP {status}", force_open=True)
+                        retry_after = response.headers.get("Retry-After", "")
+                        self.rate_limiter.record_throttle(float(retry_after) if retry_after.isdigit() else None)
+                        self.concurrency.on_throttle()
+                        raise ValueError(f"HTTP {status}")
+                    if status >= 500 or status == 408:
+                        self.breaker.record_failure(f"HTTP {status}")
+                        self.concurrency.on_error()
+                        raise ValueError(f"HTTP {status}")
+                    if response.is_redirect:
+                        self.breaker.record_success()
+                        url = urljoin(url, response.headers["Location"])
+                        continue
+                    if status != 200:
+                        self.breaker.record_success()
+                        if status == 404 and re.fullmatch(r"/book/[0-9]+", original_path):
+                            if not re.fullmatch(re.escape(original_path) + r"(?:-[^/]+)?/?", urlsplit(url).path):
+                                raise ValueError("تغییر مسیر به صفحه‌ای دیگر با پاسخ 404")
+                        raise ValueError(f"HTTP {status}")
+                    data = bytearray()
+                    for chunk in response.iter_content(65536):
+                        data.extend(chunk)
+                        if len(data) > limit:
+                            self.breaker.record_failure("response too large")
+                            raise ValueError("حجم بیش از حد")
+                    if b"Checking your browser before accessing" in data:
+                        self.blocked.set()
+                        self.breaker.record_failure("browser verification", force_open=True)
+                        raise ValueError("ایران‌کتاب صفحهٔ بررسی مرورگر برگرداند.")
+                    self.breaker.record_success()
+                    self.rate_limiter.record_success()
+                    self.concurrency.on_success()
+                    return bytes(data)
+            except requests.RequestException as exc:
+                self.breaker.record_failure(type(exc).__name__)
+                self.concurrency.on_error()
+                raise
         raise ValueError("تغییر مسیر بیش از حد")
+
+    def read_work(self, book, mode):
+        work_code = book.source_work_code
+        if not re.fullmatch(r"[0-9]{1,40}", work_code or ""):
+            work_code = book.code
+        with self.cache.work_lock(work_code):
+            row = self.cache.detail(book.code) if mode != Mode.REPAIR else None
+            if row is not None:
+                with self.counter_lock:
+                    self.detail_hits += 1
+                return row
+            # A known work is shared by its editions. An unverified mapping
+            # falls back to the edition's own URL, where its identity is checked.
+            if work_code != book.code and not self.cache.work_checked(work_code):
+                try:
+                    page = self.get(BASE_URL + "/book/" + work_code, 4_000_000).decode("utf-8")
+                    self.cache.remember_details(parse_book_page(page))
+                except ValueError as exc:
+                    if str(exc) != "HTTP 404":
+                        raise
+                self.cache.mark_work_checked(work_code)
+                row = self.cache.detail(book.code)
+                if row is not None:
+                    return row
+            for attempt in range(2):
+                try:
+                    page = self.get(BASE_URL + "/book/" + book.code, 4_000_000).decode("utf-8")
+                    break
+                except (requests.Timeout, requests.ConnectionError):
+                    if attempt or self.blocked.is_set():
+                        raise
+                    time.sleep(compute_backoff_delay(attempt, base_seconds=0.35, max_seconds=2.0))
+            versions = parse_book_page(page)
+            rows = [row for row in versions if row.code == book.code]
+            if len(rows) != 1:
+                raise ValueError("نسخه یکتا پیدا نشد")
+            if mode != Mode.REPAIR:
+                self.cache.remember_details(versions)
+            return rows[0]
 
     def read(self, book, mode):
         try:
@@ -119,25 +197,7 @@ class Fetcher:
                     with self.counter_lock:
                         self.card_hits += 1
                     return card, None, ""
-            row = self.cache.detail(book.code) if mode != Mode.REPAIR else None
-            if row is not None:
-                with self.counter_lock:
-                    self.detail_hits += 1
-            else:
-                for attempt in range(2):
-                    try:
-                        page = self.get(BASE_URL + "/book/" + book.code, 4_000_000).decode("utf-8")
-                        break
-                    except (requests.Timeout, requests.ConnectionError):
-                        if attempt or self.blocked.is_set():
-                            raise
-                versions = parse_book_page(page)
-                rows = [r for r in versions if r.code == book.code]
-                if len(rows) != 1:
-                    raise ValueError("نسخه یکتا پیدا نشد")
-                row = rows[0]
-                if mode != Mode.REPAIR:
-                    self.cache.remember_details(versions)
+            row = self.read_work(book, mode)
             if not row.title or is_signed_edition(row.title):
                 raise ValueError("نسخه یکتا پیدا نشد")
 
@@ -225,10 +285,17 @@ def changes(book, row, image, mode):
     if mode == Mode.REPAIR:
         name = "book-covers/" + hashlib.sha256(image).hexdigest() + ".jpg"
         return {"cover_url": default_storage.url(name)}, warnings
-    if mode == Mode.LIVE_BOTH and row.source_work_code and book.source_work_code != row.source_work_code:
-        values["source_work_code"] = row.source_work_code
-    if mode == Mode.LIVE_BOTH and not book.description.strip() and row.description.strip():
+    if mode in {Mode.LIVE_BOTH, Mode.LIVE_DESC, Mode.LIVE_GROUP} and row.source_work_code and book.source_work_code != row.source_work_code:
+        if mode != Mode.LIVE_GROUP or not book.source_work_code:
+            values["source_work_code"] = row.source_work_code
+    if mode in {Mode.LIVE_BOTH, Mode.LIVE_DESC} and not book.description.strip() and row.description.strip():
         values["description"] = row.description
+    if mode == Mode.LIVE_DESC and not book.description.strip() and not row.description.strip():
+        warnings.append("معرفی کتاب در صفحه اثر یافت نشد")
+    if mode == Mode.LIVE_GROUP and not row.source_work_code:
+        warnings.append("شناسه اثر معتبر در صفحه پیدا نشد")
+    if mode in {Mode.LIVE_DESC, Mode.LIVE_GROUP}:
+        return values, warnings
     if mode in {Mode.LIVE_PRICE, Mode.LIVE_BOTH}:
         price = int(row.price) if re.fullmatch(r"[0-9]{1,10}", row.price) else 0
         if not 0 < price <= 2147483647:
@@ -267,6 +334,8 @@ def save_change(book, values, image):
             name = default_storage.save(name, ContentFile(image))
         values["cover_url"] = default_storage.url(name)
         generate_thumbnail(name)
+    if {"price", "stock"} & values.keys():
+        values = {**values, "last_iranketab_check_at": timezone.now()}
     return current.update(**values) == 1
 
 
@@ -287,7 +356,14 @@ def selection(job, summary):
         qs = qs.filter(publisher_id__in=ids)
     if job.mode == Mode.REPAIR:
         qs = qs.filter(cover_url="")
-    return qs.only(*FIELDS, "description").order_by("pk")
+    elif job.mode == Mode.LIVE_DESC:
+        qs = qs.filter(description="")
+    elif job.mode == Mode.LIVE_GROUP:
+        qs = qs.filter(source_work_code="")
+    fields = (*FIELDS, "consecutive_missed_runs", "last_iranketab_404_on", "cover_download_attempts")
+    if job.mode in {Mode.LIVE_BOTH, Mode.LIVE_DESC}:
+        fields += ("description",)
+    return qs.only(*fields).order_by("pk")
 
 
 def _record_seen(book):
@@ -362,6 +438,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
         "work_links",
         "card_price_hits",
         "detail_cache_hits",
+        "requests",
     ):
         s.setdefault(key, 0)
     s.setdefault("examples", [])
@@ -381,11 +458,12 @@ def run_live(job, workers=3, delay=1, one_batch=False):
             )
     qs = qs.filter(pk__lte=s["last_pk"])
     window = s.get("stock_window", [])
-    client = Fetcher(delay)
+    profile = ResourceProfile.from_summary(s, workers=workers, delay=delay)
+    client = Fetcher(profile.request_delay, failure_threshold=profile.circuit_failure_threshold, cooldown_seconds=profile.circuit_cooldown_seconds)
     client.cache = job_cache(job)
     bulk_price = job.mode == Mode.LIVE_PRICE and not started and not s.get("codes") and not s.get("limit")
     try:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
+        with ThreadPoolExecutor(max_workers=profile.workers) as pool:
             while s["checked"] < s["total"]:
                 if started and timezone.now() >= started + timedelta(hours=20):
                     s["budget_exhausted"] = True
@@ -393,10 +471,11 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                 if not CatalogBotJob.objects.filter(
                     pk=job.pk, status="running"
                 ).exists():
-                    break
+                    return s, False
+                profile_batch = min(profile.batch_size, 16 if job.mode == Mode.REPAIR or "batch_size" not in s else 64)
                 books = list(
                     (qs if started else qs.filter(pk__gt=s.get("cursor", 0)))[
-                        : min(16, s["total"] - s["checked"])
+                        : min(profile_batch, s["total"] - s["checked"])
                     ]
                 )
                 if not books:
@@ -430,17 +509,18 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                         if not source:
                             continue
                         try:
-                            cards = fetch_publisher_prices(client, source, count)
+                            cards = fetch_publisher_prices(client, source, count, prefer_api=True)
                             client.cache.remember_cards(publisher_id, cards)
                         except (ValueError, OSError, requests.RequestException) as exc:
                             log.warning("Publisher price crawl failed; using details: %s", exc)
                         break
-                futures = {
-                    b.pk: pool.submit(client.read, b, job.mode)
-                    for b in books
-                    if b.code not in duplicates
-                }
-                results = {pk: future.result() for pk, future in futures.items()}
+                candidates = [book for book in books if book.code not in duplicates]
+                results = {}
+                while candidates:
+                    width = min(profile.workers, client.concurrency.current)
+                    group, candidates = candidates[:width], candidates[width:]
+                    futures = {book.pk: pool.submit(client.read, book, job.mode) for book in group}
+                    results.update((pk, future.result()) for pk, future in futures.items())
                 s["card_price_hits"] += client.card_hits
                 s["detail_cache_hits"] += client.detail_hits
                 client.card_hits = client.detail_hits = 0
@@ -554,16 +634,26 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                         )
                         if len(s["issues"]) < 30:
                             s["issues"].append(f"{book.code} · {reason}")
+                s["requests"] += client.request_count
+                client.request_count = 0
+                s["circuit_state"] = client.breaker.state
+                s["active_workers"] = client.concurrency.current
                 if started and not job.preview:
                     Book.objects.filter(pk__in=[book.pk for book in books]).update(
                         last_iranketab_check_at=timezone.now()
                     )
                 CatalogBotJob.objects.filter(
-                    pk=job.pk, status__in=["running", "failed"]
+                    pk=job.pk, status__in=["running", "failed", "paused"]
                 ).update(summary=s)
-                log.info(
-                    "IranKetab job=%s checked=%s changed=%s failed=%s",
-                    job.pk, len(books), s["changed"] - before_changed, s["errors"] - before_errors,
+                log_event(
+                    "live_batch_done",
+                    job_id=job.pk,
+                    mode=job.mode,
+                    checked=len(books),
+                    changed=s["changed"] - before_changed,
+                    failed=s["errors"] - before_errors,
+                    cache_hits=s["detail_cache_hits"],
+                    circuit=client.breaker.state,
                 )
                 if one_batch and s["checked"] < s["total"]:
                     return s, False
