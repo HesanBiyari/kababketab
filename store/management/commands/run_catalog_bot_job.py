@@ -11,7 +11,9 @@ from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
 
 from store.catalog_bot import run_job
-from store.iran_live import LIVE, run_live
+from store.iran_fast import run_fast
+from store.iran_rebuild import REBUILD_MODES, run_rebuild
+from store.iran_live import NETWORK_MODES, run_live
 from store.models import CatalogBotJob as Job
 
 logger = logging.getLogger(__name__)
@@ -99,7 +101,7 @@ class Command(BaseCommand):
             jobs = Job.objects.select_for_update()
             if opts["resume"]:
                 job = jobs.filter(
-                    pk=opts["resume"], mode__in=LIVE, status__in=["failed", "running"]
+                    pk=opts["resume"], mode__in=NETWORK_MODES, status__in=["failed", "running"]
                 ).first()
                 if not job:
                     raise CommandError("اجرای زنده متوقف‌شده پیدا نشد.")
@@ -107,7 +109,7 @@ class Command(BaseCommand):
                 job.summary["failed_batches"] = 0
             else:
                 job = jobs.filter(status="running").first()
-                if job and (not postgres or job.mode not in LIVE):
+                if job and (not postgres or job.mode not in NETWORK_MODES):
                     return False
                 if not job:
                     queue = jobs.filter(status="queued")
@@ -132,7 +134,7 @@ class Command(BaseCommand):
                 job.summary["backup_path"] = str(backup)
                 job.save(update_fields=["summary"])
                 logger.info("Verified database backup for job %s: %s", job.pk, backup)
-            if job.mode in LIVE:
+            if job.mode in NETWORK_MODES:
                 backoff = Job.objects.filter(summary__has_key="backoff_on").order_by("-finished_at").first()
                 if backoff and backoff.summary["backoff_on"] == timezone.localdate().isoformat():
                     raise ValueError("درخواست‌های ایران‌کتاب پس از محدودیت تا فردا متوقف هستند.")
@@ -140,9 +142,19 @@ class Command(BaseCommand):
                 if backoff and backoff.summary.get("rate_trial", "") == os.getenv("KABAB_IRANKETAB_RATE_TRIAL", ""):
                     delay = max(delay, backoff.summary["next_delay"])
                 job.summary["request_delay"] = delay
-                summary, done = run_live(
-                    job, opts["workers"], delay, one_batch=opts["loop"]
-                )
+                if job.mode in REBUILD_MODES and (
+                    job.summary.get("edition_policy") == "iranketab_only"
+                    or job.mode in {Job.Mode.REBUILD, Job.Mode.LIVE_META, Job.Mode.LIVE_COVERS}
+                ):
+                    summary, done = run_rebuild(
+                        job, opts["workers"], delay, backup_verified=bool(job.summary.get("backup_path"))
+                    )
+                elif job.mode == Job.Mode.FAST:
+                    summary, done = run_fast(job, delay, publisher_budget=1 if opts["loop"] else None)
+                else:
+                    summary, done = run_live(
+                        job, opts["workers"], delay, one_batch=opts["loop"]
+                    )
                 if not done:
                     summary["turn"] = time.time_ns()
             else:
@@ -159,8 +171,8 @@ class Command(BaseCommand):
             )
             if (
                 done
-                and summary.get("errors")
-                and summary["errors"] == summary.get("checked")
+                and summary.get("checked")
+                and (summary.get("work_errors") if job.mode == Job.Mode.LIVE_IMPORT else summary.get("errors")) == summary.get("checked")
             ):
                 status = "failed"
                 summary["error"] = (
@@ -186,3 +198,4 @@ class Command(BaseCommand):
                 f"job={job.pk} status={status} updated={summary.get('updated', 0)}"
             )
         return True
+

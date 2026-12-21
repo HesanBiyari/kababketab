@@ -569,7 +569,7 @@ class CatalogModeForm(forms.ModelForm):
     class Meta:
         model = StoreSetting
         fields = ("catalog_mode",)
-        help_texts = {"catalog_mode": "قیمت و خرید فقط برای مدیران واردشده در دسترس است."}
+        help_texts = {"catalog_mode": "با فعال شدن، خرید و پرداخت برای همه کاربران حتی مدیران غیرفعال می‌شود؛ مدیریت فروشگاه همچنان فعال است."}
 
 
 class MaintenanceSettingsForm(forms.ModelForm):
@@ -871,18 +871,26 @@ class KababBookAdminSite(admin.AdminSite):
             **self.each_context(request), "title": "حالت تعمیر و نگهداری", "form": form,
         })
 
+    @transaction.atomic
     def catalog_bot_view(self, request):
         from .catalog_bot import CatalogBotForm
         from .models import CatalogBotJob
 
         if not request.user.is_superuser:
             return self._permission_denied(request)
-        if request.method == "POST" and request.POST.get("resume", "").isdigit():
-            from .iran_live import LIVE
+        if request.method == "POST":
+            for action in ("resume", "stop"):
+                if action in request.POST:
+                    value = request.POST[action]
+                    if not value.isdecimal() or len(value) > 18:
+                        messages.error(request, "شناسهٔ اجرا معتبر نیست.")
+                        return redirect("admin:store-catalog-bot")
+        if request.method == "POST" and "resume" in request.POST:
+            from .iran_live import NETWORK_MODES
 
             with transaction.atomic():
                 job = CatalogBotJob.objects.select_for_update().filter(
-                    pk=int(request.POST["resume"]), mode__in=LIVE, status="failed").first()
+                    pk=int(request.POST["resume"]), mode__in=NETWORK_MODES, status="failed").first()
                 if job and ("total" not in job.summary or job.summary.get("checked", 0) < job.summary["total"]):
                     job.summary.pop("error", None)
                     job.status = "queued"
@@ -890,24 +898,25 @@ class KababBookAdminSite(admin.AdminSite):
                     job.save(update_fields=["summary", "status", "finished_at"])
                     messages.success(request, "درخواست ادامه در صف ثبت شد.")
             return redirect("admin:store-catalog-bot")
-        if request.method == "POST" and request.POST.get("stop", "").isdigit():
-            from .iran_live import LIVE
+        if request.method == "POST" and "stop" in request.POST:
+            from .iran_live import NETWORK_MODES
 
             CatalogBotJob.objects.filter(
-                pk=int(request.POST["stop"]), status__in=["running", "queued"], mode__in=LIVE
+                pk=int(request.POST["stop"]), status__in=["running", "queued"], mode__in=NETWORK_MODES
             ).update(status="failed", finished_at=timezone.now())
             messages.info(request, "اجرای زنده پس از پایان بسته جاری متوقف می‌شود.")
             return redirect("admin:store-catalog-bot")
-        initial_mode = request.GET.get("mode", "live_both")
-        if initial_mode not in CatalogBotJob.Mode.values:
-            initial_mode = "live_both"
+        initial_mode = request.GET.get("mode", CatalogBotJob.Mode.LIVE_IMPORT)
+        if initial_mode not in CatalogBotForm.AVAILABLE_MODES:
+            initial_mode = CatalogBotJob.Mode.LIVE_IMPORT
         form = CatalogBotForm(
             request.POST if request.method == "POST" else None,
             initial={"mode": initial_mode, "preview": True},
         )
         if request.method == "POST" and form.is_valid():
-            from .catalog_bot import publisher_key
+            from .catalog_bot import lock_catalog_queue, publisher_key
 
+            lock_catalog_queue()
             request_job = form.save(commit=False)
             pending = CatalogBotJob.objects.filter(
                 status__in=(CatalogBotJob.Status.QUEUED, CatalogBotJob.Status.RUNNING),

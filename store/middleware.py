@@ -8,7 +8,6 @@ from django.db.models import F
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import redirect
 from django.template.loader import get_template
-from django.utils.cache import add_never_cache_headers
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.http import escape_leading_slashes
 
@@ -30,11 +29,6 @@ class MaintenanceMiddleware:
         config = StoreSetting.objects.filter(pk=1).first()
         request.maintenance_settings = config
         request.catalog_mode = bool(config and config.catalog_mode)
-        if request.catalog_mode and request.user.is_active and request.user.is_staff:
-            request.catalog_mode = False
-            response = self.get_response(request)
-            add_never_cache_headers(response)
-            return response
         if not config or not config.maintenance_enabled:
             return self.get_response(request)
 
@@ -117,8 +111,8 @@ class RateLimitMiddleware:
 
     def process_view(self, request, view, args, kwargs):
         name = request.resolver_match.view_name
-        scope = {"my_tickets": "tickets", "shop": "book_list", "register": "login", "mobile_login": "login", "verify_existing_account": "login"}.get(name, name)
-        rule = settings.RATELIMIT_RULES.get(scope, {}).get(request.method)
+        scope = {"support_messages": "tickets", "shop": "book_list", "register": "login", "mobile_login": "login", "verify_existing_account": "login"}.get(name, name)
+        rule = settings.RATELIMIT_RULES.get(scope, {}).get("GET" if request.method == "HEAD" else request.method)
         if not rule:
             return None
         limit, window = rule

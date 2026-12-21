@@ -14,6 +14,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
 
 from .middleware import client_ip, reserve_quota
@@ -44,6 +45,7 @@ def _digest(nonce, code):
     return salted_hmac("store.mobile-login", nonce + code, algorithm="sha256").hexdigest()
 
 
+@sensitive_variables("phone", "code", "nonce")
 def _issue(request, phone, owner, binding):
     now = timezone.now()
     nonce = secrets.token_hex(24)
@@ -84,6 +86,7 @@ def _issue(request, phone, owner, binding):
     request.session[SESSION_KEY] = {"phone": phone, "nonce": nonce, "owner": owner, "binding": binding}
 
 
+@sensitive_variables("state", "code")
 def _consume_code(request, binding):
     state = request.session.get(SESSION_KEY)
     code = normalize_phone(request.POST.get("code", ""))
@@ -134,6 +137,7 @@ def _verify(request, binding):
     return user
 
 
+@sensitive_post_parameters("phone", "code")
 @never_cache
 @require_http_methods(["GET", "POST"])
 def mobile_login(request):

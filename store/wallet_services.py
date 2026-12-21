@@ -27,7 +27,8 @@ def process_wallet_transaction(transaction_id, actor, approve=True):
 
 @transaction.atomic
 def refund_order_wallet(order, actor=None):
-    locked_order = Order.objects.select_for_update().select_related("user").get(pk=order.pk)
+    # PostgreSQL cannot lock the nullable side of the optional user join.
+    locked_order = Order.objects.select_for_update(of=("self",)).select_related("user").get(pk=order.pk)
     if not locked_order.user_id or not locked_order.wallet_amount:
         return False
     if WalletTransaction.objects.filter(order=locked_order, kind="refund").exists():
@@ -61,13 +62,20 @@ def revoke_kebab_for_order(order, actor=None):
     entry = KebabLedger.objects.filter(order=locked, kind="purchase").first()
     if not entry:
         return False
+    # The order lock serializes retries. Preserve unrelated manual adjustments.
+    reason = f"لغو/استرداد سفارش {locked.tracking_code}"
+    if KebabLedger.objects.filter(
+        order=locked, user_id=locked.user_id, kind="adjustment",
+        points_change=-entry.points_change, reason=reason,
+    ).exists():
+        return False
     account = KebabAccount.objects.select_for_update().filter(user_id=locked.user_id).first()
     if account:
         account.points = max(0, account.points - entry.points_change)
         account.save(update_fields=["points"])
     KebabLedger.objects.create(
         user_id=locked.user_id, order=locked, kind="adjustment", points_change=-entry.points_change,
-        reason=f"لغو/استرداد سفارش {locked.tracking_code}",
+        reason=reason,
     )
     return True
 

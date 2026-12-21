@@ -63,3 +63,17 @@ class CatalogPaginationTests(TestCase):
         sql = " ".join(entry["sql"] for entry in queries)
         self.assertNotIn('"store_orderitem"', sql)
         self.assertNotIn('"store_storesetting_homepage_bestsellers"', sql)
+
+    def test_related_cards_are_unique_and_narrow(self):
+        newest = Book.objects.create(title="Newest", slug="perf-newest", price=100, stock=1)
+        newest.categories.add(self.parent, self.child)
+        other = Book.objects.create(title="Other", slug="perf-other", price=100, stock=1)
+        other.categories.add(self.child)
+        self.unavailable.categories.add(self.child)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(self.available.get_absolute_url())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([book.pk for book in response.context["related"]], [other.pk, newest.pk])
+        narrow = [entry["sql"] for entry in queries if "EXISTS" in entry["sql"].upper() and "store_book_categories" in entry["sql"]]
+        self.assertTrue(narrow)
+        self.assertTrue(all("DISTINCT" not in sql.upper() and '"store_book"."description"' not in sql for sql in narrow))

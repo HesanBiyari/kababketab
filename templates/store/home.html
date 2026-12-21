@@ -16,7 +16,7 @@
     <div class="showcase-stage">
       {% for book in showcase %}
       <a class="showcase-cover" data-slot="{{ forloop.counter0 }}" data-book-link
-         data-title="{{ book.title }}" {% if not request.catalog_mode %}data-price="{{ book.current_price|fa_num }} تومان"{% endif %}
+         data-title="{{ book.title }}" {% if not request.catalog_mode %}data-price="{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}"{% endif %}
          href="{{ book.get_absolute_url }}">
         <img src="{{ book.cover_url }}" alt="جلد {{ book.title }}" decoding="async">
       </a>
@@ -25,7 +25,7 @@
     {% with book=showcase.0 %}
     <div class="showcase-caption">
       <a data-showcase-title href="{{ book.get_absolute_url }}">{{ book.title }}</a>
-      {% if request.catalog_mode %}<a data-showcase-more href="{{ book.get_absolute_url }}">اطلاعات بیشتر</a>{% else %}<span data-showcase-price>{{ book.current_price|fa_num }} تومان</span>{% endif %}
+      {% if request.catalog_mode %}<a data-showcase-more href="{{ book.get_absolute_url }}">اطلاعات بیشتر</a>{% else %}<span data-showcase-price>{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}</span>{% endif %}
       {% if showcase|length > 1 %}
       <span class="showcase-position" data-showcase-position>۱ / {{ showcase|length|fa_num }}</span>
       {% endif %}
@@ -120,3 +120,4 @@
 </section>
 <script defer src="{% static 'store/shelf-controls.js' %}"></script>
 {% endblock %}
+

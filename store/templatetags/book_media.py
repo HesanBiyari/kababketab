@@ -10,7 +10,7 @@ from PIL import Image, ImageOps
 
 register = template.Library()
 logger = logging.getLogger(__name__)
-LOCAL_COVERS = re.compile(r"book-covers/[a-f0-9]{64}\.(?:webp|jpg)")
+LOCAL_COVERS = re.compile(r"book-covers/[a-f0-9]{64}(?:_[A-Za-z0-9]{7})?\.(?:webp|jpg)")
 
 
 def thumbnail_name(name):

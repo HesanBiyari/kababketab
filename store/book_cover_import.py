@@ -29,16 +29,15 @@ def normalize_cover_image(data):
     Raises ValueError for anything that is not a usable cover image.
     """
     try:
-        image_obj = Image.open(io.BytesIO(data))
+        image_obj = Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"])
+        if image_obj.width * image_obj.height > 16_000_000 or min(image_obj.size) < 40:
+            image_obj.close()
+            raise ValueError("ابعاد نامعتبر عکس")
         image_obj.load()
     except Exception as exc:
         raise ValueError("عکس قابل خواندن نیست") from exc
     with image_obj as im:
         fmt = (im.format or "").upper()
-        if fmt not in {"JPEG", "PNG", "WEBP"}:
-            raise ValueError(f"قالب نامعتبر عکس: {fmt or '?'}")
-        if im.width * im.height > 16_000_000 or min(im.size) < 40:
-            raise ValueError("ابعاد نامعتبر عکس")
         if fmt == "JPEG" and len(data) <= MAX_IMAGE_BYTES:
             return data, "jpg"
         if fmt == "WEBP" and len(data) <= MAX_IMAGE_BYTES:
@@ -87,6 +86,8 @@ def import_book_covers(upload):
             if len(entries) > 5000:
                 raise BookCSVImportError(["هر بسته حداکثر ۵۰۰۰ جلد می‌پذیرد."])
 
+            if sum(entry.file_size for entry in entries.values()) > 512 * 1024 * 1024:
+                raise BookCSVImportError(["حجم بازشدهٔ جلدها بیش از ۵۱۲ مگابایت است. بسته را تقسیم کنید."])
             books = {}
             duplicate_codes = set()
             codes = list(entries)
@@ -109,15 +110,14 @@ def import_book_covers(upload):
                     skipped.append(code)
                     continue
                 digest = hashlib.sha256(data).hexdigest()
-                prepared.append((book, data, f"book-covers/{digest}.{extension}"))
-
-            for book, data, name in prepared:
+                name = f"book-covers/{digest}.{extension}"
                 if not default_storage.exists(name):
                     name = default_storage.save(name, ContentFile(data))
                 book.cover_url = default_storage.url(name)
                 generate_thumbnail(name)
+                prepared.append(book)
             if prepared:
-                Book.objects.bulk_update([book for book, _, _ in prepared], ["cover_url"])
+                Book.objects.bulk_update(prepared, ["cover_url"], batch_size=250)
     except (BadZipFile, RuntimeError, NotImplementedError) as exc:
         raise BookCSVImportError(["فایل ZIP خراب است یا با رمز یا فشرده‌سازی پشتیبانی‌نشده ساخته شده است."]) from exc
 

@@ -1,0 +1,68 @@
+# آزمون و بازگشت امن
+
+در پوشه‌ای تازه، با Python 3.12 و بدون فایل .env یا دسترسی به شبکه عملیاتی کار کنید. دستورها برای Bash هستند. در صورت استفاده از ZIP کامل، اعمال Patch لازم نیست. برای استفاده از Patch آن را در ریشه نسخه دست‌نخورده پیوست، کنار manage.py، با git apply --check و سپس git apply اعمال کنید. در محیط تست، خروجی شبکه به جز loopback را پس از نصب بسته‌ها ببندید.
+
+## SQLite و تست‌های رفتاری
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+export DJANGO_SETTINGS_MODULE=config.settings.development
+export DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(40))')"
+export DJANGO_DATABASE=sqlite DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,testserver
+export IPPANEL_ENABLED=false SEP_TERMINAL_ID="" IPPANEL_API_KEY=""
+python manage.py migrate --noinput
+python manage.py migrate --check
+python manage.py makemigrations --check --dry-run
+python manage.py check
+python manage.py test store.test_audit store.test_cancellation --noinput
+python manage.py test --noinput
+python manage.py audit_catalog
+python manage.py runserver 127.0.0.1:8000
+```
+
+پس از آزمون مرورگر سرور محلی را با Ctrl+C متوقف کنید. برای بررسی آسیب‌پذیری، ابزار pip-audit را در محیط ابزارها نصب کنید و از pip-audit -r requirements.txt استفاده کنید. برای بررسی آفلاین رفتار وب، از داده ساختگی و mock استفاده کنید. هیچ worker یا زمان‌بندی فعال نباشد.
+
+## PostgreSQL و تنظیمات تولید
+
+یک کلاستر موقت PostgreSQL 16 فقط روی localhost و پورت اختصاصی ۵۵۳۴۹ با دیتابیس خالی kk_audit و کاربر محلی kk_test دارای CREATEDB آماده کنید. مقادیر زیر فقط برای این محیط هستند. پیش از اجرا، هویت و نام پایگاه را بررسی کنید. دستورات migrate روی همین پایگاه محلی می‌نویسند.
+
+```bash
+export DJANGO_DATABASE=postgresql DB_NAME=kk_audit DB_USER=kk_test
+export DB_HOST=127.0.0.1 DB_PORT=55349
+read -rs -p "Local database password " DB_PASSWORD
+export DB_PASSWORD
+python manage.py migrate --noinput
+python manage.py check --deploy --settings=config.settings.production
+python manage.py collectstatic --noinput --settings=config.settings.production
+DJANGO_SETTINGS_MODULE=config.settings.production python -m gunicorn --check-config config.wsgi:application
+python manage.py test store.tests.CheckoutTests.test_legacy_coupon_is_ignored_at_checkout store.test_sep --noinput
+python manage.py test --noinput
+```
+
+در نسخه اصلاح مالی، نتیجه مورد انتظار ۱۲۴ تست موفق روی هر موتور است. workflow فقط آزمون است و مسیر انتشار ندارد. اخطارهای HSTS را تنها پس از تأیید HTTPS تمام زیردامنه‌ها و بررسی تصمیم preload رفع کنید.
+
+## بازبینی در مرورگر
+
+- با داده آزمایشی، خانه، کتاب‌ها، ناشر، صفحه سفارشی، حالت ناموجود، محصول با و بدون نظر، صفحه بعد، ورود، سبد، پشتیبانی و صفحه ناموجود را در عرض ۳۶۰، ۷۶۸ و ۱۳۶۶ باز کنید. کنسول و عرض سند را بررسی کنید.
+- یک بار «كتاب» و یک بار «کتاب» را امتحان کنید. در پیشنهادها کلید پایین و Escape را بزنید. سبد را فقط تا افزودن محصول بررسی کنید. با دو کاربر ساختگی مالکیت فاکتور و پیام را بسنجید.
+- در حالت کاتالوگ برای مهمان، offers نباید در JSON-LD باشد. برای محصول دارای نظر، اسکریپت باید یک شیء JSON معتبر باشد. نقشه صفحات نباید صفحه منتشرنشده را برگرداند.
+
+## محیط مرحله‌ای، پایش و بازگشت
+
+- برای staging از حساب سیستم‌عامل، DB، مسیر فایل، socket، پورت، دامنه و کلیدهای مستقل و داده ساختگی استفاده کنید. تنظیم Nginx صرفاً نمونه است. zone را فقط یک بار در http تعریف کنید. دسترسی مستقیم به Gunicorn را ببندید. فقط اگر پراکسی روی socket اختصاصی، هدر IP را بازنویسی می‌کند DJANGO_TRUSTED_PROXY_IPS=unix بگذارید. تنظیمات سراسری سرور مشترک را جایگزین نکنید.
+- برای سنجش دسترسی، robots.txt و برای بررسی مسیر کاتالوگ یک GET کم‌تعداد به /books/ با نام میزبان و HTTPS معتبر بفرستید. ۵۰۳ تعمیرات را از خطای عادی تفکیک کنید. نرخ ۴۲۹، خطاهای ۵xx، زمان پاسخ، رشد RequestQuota، آخرین اجرای موفق صف و سن پشتیبان را پایش کنید. پارامترهای URL، کلید تعمیرات، گوشی، داده فرم و شناسه پرداخت در لاگ عمومی ثبت نشوند.
+- پیش از هر انتشار مجاز، فایل‌های release، نسخه وابستگی‌ها، رسانه و dump سفارشی PostgreSQL را با دسترسی محدود جداگانه نگه دارید. برای تمرین محلی پس از تعیین متغیرهای بالا و ایجاد یک بانک خالی مستقل، از نمونه زیر استفاده کنید. بانک مقصد نباید موجود یا مشترک باشد.
+
+```bash
+export PGHOST="$DB_HOST" PGPORT="$DB_PORT" PGUSER="$DB_USER"
+umask 077
+pg_dump -Fc -f kk-local.dump "$DB_NAME" &&
+pg_restore -l kk-local.dump >/dev/null &&
+createdb kk_restore_check &&
+pg_restore --exit-on-error --no-owner --no-acl -d kk_restore_check kk-local.dump &&
+psql -d kk_restore_check -c 'select count(*) from store_book'
+```
+
+- شمارش و نمونه رکوردها و سازگاری رسانه را در مقصد بررسی کنید. این نسخه migration جدید ندارد. برای بازگشت کد در staging، نسخه قبلی را با venv و staticfiles متناظر آن برگردانید و فقط سرویس اختصاصی پروژه را بازآزمایی کنید. برای بازگشت فایل‌های Patch روی نسخه بدون تغییر بعدی، ابتدا git apply -R --check و سپس git apply -R را با مسیر Patch اجرا کنید. بازگردانی دیتابیس عملیاتی به تصمیم مستقل و برنامه حفظ نوشته‌های جدید نیاز دارد.

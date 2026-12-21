@@ -23,3 +23,8 @@ STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
+
+if not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS:  # noqa: F405
+    raise ImproperlyConfigured("نام میزبان تولید را به‌صورت صریح تعیین کنید.")
+if SECRET_KEY.lower().startswith(("replace-", "change-", "django-insecure-")):  # noqa: F405
+    raise ImproperlyConfigured("کلید نمونه یا توسعه برای تولید معتبر نیست.")

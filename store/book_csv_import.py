@@ -18,6 +18,7 @@ ALIASES = {
     "title_latin": ("title_latin", "عنوان لاتین", "اسم لاتین", "نام لاتین", "عنوان انگلیسی", "نام انگلیسی"),
     "slug": ("slug", "شناسه url"),
     "code": ("code", "کد کتاب", "شناسه کتاب"),
+    "source_work_code": ("source_work_code", "کد اثر ایران‌کتاب"),
     "isbn": ("isbn", "شابک"),
     "author": ("author", "نویسنده"),
     "translator": ("translator", "مترجم"),
@@ -45,7 +46,7 @@ INTEGER_FIELDS = {
     "price", "sale_price", "stock", "weight_grams", "pages", "volume_count", "publication_year",
     "publication_year_gregorian", "edition_number",
 }
-TEXT_FIELDS = {"title", "title_latin", "slug", "code", "isbn", "translator", "description", "format_size", "cover_type", "cover_url"}
+TEXT_FIELDS = {"title", "title_latin", "slug", "code", "source_work_code", "isbn", "translator", "description", "format_size", "cover_type", "cover_url"}
 CLEAR = {"پاک شود", "حذف", "clear"}
 PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
@@ -154,7 +155,7 @@ def _find_book(row):
     return matches[0] if matches else None
 
 
-def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False, create_only=False, unknown_as_unavailable=False):
+def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False, create_only=False, unknown_as_unavailable=False, preserve_existing_description=False):
     """Upsert books by ISBN/code/slug. Any invalid row rolls back the full file."""
     rows = _read_csv(uploaded_file)
     created = updated = skipped = 0
@@ -196,6 +197,8 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
                     book = Book(title=title, slug=row.get("slug", "").strip() or _unique_slug(Book, title))
 
                 for field in (() if price_stock_only else TEXT_FIELDS):
+                    if field == "description" and preserve_existing_description and not is_new and book.description.strip():
+                        continue
                     value = row.get(field, "").strip()
                     if not value:
                         continue
@@ -291,3 +294,4 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
             raise BookCSVImportError(errors[:30])
 
     return {"created": created, "updated": updated, "skipped": skipped, "total": created + updated}
+

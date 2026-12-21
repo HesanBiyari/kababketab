@@ -2,7 +2,7 @@ from django.contrib.sitemaps import Sitemap
 from django.http import HttpResponse
 from django.urls import reverse
 
-from .models import Book, Publisher
+from .models import Book, Publisher, StorePage
 
 
 class BookSitemap(Sitemap):
@@ -20,6 +20,16 @@ class PublisherSitemap(Sitemap):
         return reverse("publisher_detail", args=[publisher.slug])
 
 
+class PageSitemap(Sitemap):
+    limit = 5000
+
+    def items(self):
+        return StorePage.objects.filter(is_published=True).order_by("pk").only("slug")
+
+    def location(self, page):
+        return reverse("store_page_detail", args=[page.slug])
+
+
 class CatalogSitemap(Sitemap):
     def items(self):
         return ["home", "book_list", "publisher_list", "about", "contact", "shipping_info", "return_policy"]
@@ -28,7 +38,7 @@ class CatalogSitemap(Sitemap):
         return reverse(name)
 
 
-sitemaps = {"catalog": CatalogSitemap, "books": BookSitemap, "publishers": PublisherSitemap}
+sitemaps = {"catalog": CatalogSitemap, "books": BookSitemap, "publishers": PublisherSitemap, "pages": PageSitemap}
 
 
 def robots(request):

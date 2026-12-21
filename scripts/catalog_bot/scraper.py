@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urljoin, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -69,12 +69,14 @@ USER_AGENT = catalog_user_agent()
 # ستون‌های خروجی CSV (نام‌ها فارسی هستند تا در اکسل خوانا باشند)
 CSV_COLUMNS = [
     "کد کتاب",
+    "کد اثر ایران‌کتاب",
     "نام کتاب",
     "نام لاتین",
     "نویسنده",
     "مترجم",
     "ناشر",
     "ژانر / دسته‌بندی",
+    "معرفی کتاب",
     "قطع",
     "نوع جلد",
     "شابک",
@@ -242,6 +244,39 @@ class HttpClient:
             time.sleep(remaining + random.uniform(0, min(0.5, self.delay * 0.1)))
         self._last_request_at = time.monotonic()
 
+    def _fetch(self, url, params, headers):
+        # Only the operator's configured origin and its IranKetab alias are trusted.
+        base = urlsplit(self.base_url)
+        hosts = {base.netloc}
+        if base.netloc in {"www.iranketab.ir", "iranketab.ir"}:
+            hosts.update({"www.iranketab.ir", "iranketab.ir"})
+        for _ in range(5):
+            try:
+                target = urlsplit(url)
+            except ValueError as exc:
+                raise requests.exceptions.InvalidURL("Malformed supplier URL") from exc
+            if target.scheme != "https" or target.netloc not in hosts or target.username is not None:
+                raise requests.exceptions.InvalidURL("Untrusted supplier URL")
+            with self.session.get(url, params=params, timeout=self.timeout, headers=headers,
+                                  stream=True, allow_redirects=False) as response:
+                self.request_count += 1
+                if response.is_redirect:
+                    url = urljoin(url, response.headers["Location"])
+                    params = None
+                    continue
+                if response.status_code >= 400:
+                    return response
+                body = bytearray()
+                for chunk in response.iter_content(65536):
+                    if len(body) + len(chunk) > 25 * 1024 * 1024:
+                        raise requests.exceptions.ContentDecodingError("Supplier response too large")
+                    body.extend(chunk)
+                # Preserve requests' public text, content and json interfaces after closing.
+                response._content = bytes(body)
+                response._content_consumed = True
+                return response
+        raise requests.TooManyRedirects("Supplier redirect limit exceeded")
+
     # ----------------------------------------------------------------- عمومی
     def get(
         self,
@@ -261,10 +296,7 @@ class HttpClient:
         for attempt in range(1, self.retries + 1):
             self._polite_wait()
             try:
-                response = self.session.get(
-                    url, params=params, timeout=self.timeout, headers=extra
-                )
-                self.request_count += 1
+                response = self._fetch(url, params, extra)
                 if response.status_code in (429, 500, 502, 503, 504) and attempt < self.retries:
                     wait = min(60, 5 * (2 ** (attempt - 1)))
                     self.log.warning(
@@ -276,6 +308,8 @@ class HttpClient:
                 response.raise_for_status()
                 return response
             except requests.RequestException as exc:  # خطای شبکه، تایم‌اوت و ...
+                if isinstance(exc, (requests.exceptions.InvalidURL, requests.TooManyRedirects, requests.exceptions.ContentDecodingError)):
+                    raise
                 last_error = exc
                 status = getattr(getattr(exc, "response", None), "status_code", None)
                 if status is not None and 400 <= status < 500 and status != 429:
@@ -310,8 +344,6 @@ class HttpClient:
             kind = "WEBP"
         else:
             return None
-        if kind in {"JPEG", "WEBP"} and len(data) <= 5 * 1024 * 1024:
-            return data
         try:
             from io import BytesIO
 
@@ -324,6 +356,9 @@ class HttpClient:
                     return None
                 if im.width * im.height > 16_000_000 or min(im.size) < 40:
                     return None
+                im.load()
+                if kind in {"JPEG", "WEBP"} and len(data) <= 5 * 1024 * 1024:
+                    return data
                 image = ImageOps.exif_transpose(im).convert("RGB")
         except Exception:
             return None
@@ -387,6 +422,8 @@ class BookRow:
     translator: str = ""
     publisher: str = ""
     genres: str = ""
+    description: str = ""
+    source_work_code: str = ""
     cut: str = ""
     cover_type: str = ""
     isbn: str = ""
@@ -399,16 +436,20 @@ class BookRow:
     discount: str = ""
     image_path: str = ""
     image_url: str = field(default="", repr=False)
+    publish_year_gregorian: str = ""
+    volumes: str = ""
 
     def to_csv_row(self) -> dict[str, str]:
         return {
             "کد کتاب": self.code,
+            "کد اثر ایران‌کتاب": self.source_work_code,
             "نام کتاب": self.title,
             "نام لاتین": self.latin_title,
             "نویسنده": self.author,
             "مترجم": self.translator,
             "ناشر": self.publisher,
             "ژانر / دسته‌بندی": self.genres,
+            "معرفی کتاب": self.description,
             "قطع": self.cut,
             "نوع جلد": self.cover_type,
             "شابک": self.isbn,
@@ -596,6 +637,8 @@ def extract_version(block, genres: str) -> BookRow:
         isbn=label_value(block, "شابک:"),
         pages=label_value(block, "تعداد صفحه:"),
         publish_year=label_value(block, "سال انتشار شمسی:"),
+        publish_year_gregorian=label_value(block, "سال انتشار میلادی:"),
+        volumes=label_value(block, "تعداد جلد:"),
         print_series=label_value(block, "سری چاپ:"),
         stock_status=status,
         stock_reason=stock_reason,
@@ -604,7 +647,23 @@ def extract_version(block, genres: str) -> BookRow:
     )
 
 
-def parse_book_page(html: str) -> list[BookRow]:
+def parse_book_intro(soup: BeautifulSoup) -> str:
+    """Only the work introduction; never author bio, reviews, or other sections."""
+    for section in soup.select("#section_about .section"):
+        heading = section.find(re.compile(r"^h[1-6]$"))
+        if heading is None or not clean_text(heading.get_text(" ")).startswith("معرفی کتاب"):
+            continue
+        body = section.select_one(".card")
+        if body is None:
+            continue
+        for unwanted in body.select("script, style, iframe, button, noscript"):
+            unwanted.decompose()
+        pieces = body.get_text("\n", strip=True).splitlines()
+        return "\n".join(piece for line in pieces if (piece := clean_text(line)))[:20000]
+    return ""
+
+
+def parse_book_page(html: str, *, include_description=True) -> list[BookRow]:
     """
     پارس صفحه کتاب.
     هر صفحه می‌تواند چند نسخه/چاپ داشته باشد؛ هر نسخه در یک div با id="p-{code}"
@@ -640,6 +699,17 @@ def parse_book_page(html: str) -> list[BookRow]:
         if row.code:
             rows.append(row)
 
+    description = parse_book_intro(soup) if include_description else ""
+    canonical = soup.select_one('link[rel="canonical"][href]')
+    work_code = ""
+    if canonical:
+        address = urlsplit(canonical.get("href", ""))
+        match = re.fullmatch(r"/book/([0-9]{1,40})(?:-[^/]+)?/?", address.path)
+        if address.hostname in {"www.iranketab.ir", "iranketab.ir"} and match and match.group(1) in {row.code for row in rows}:
+            work_code = match.group(1)
+    for row in rows:
+        row.description = description
+        row.source_work_code = work_code
     return rows
 
 
@@ -1298,3 +1368,4 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

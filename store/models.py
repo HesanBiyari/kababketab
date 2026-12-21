@@ -59,6 +59,7 @@ class Book(models.Model):
     title_latin = models.CharField("عنوان لاتین", max_length=240, blank=True)
     slug = models.SlugField(unique=True, allow_unicode=True)
     code = models.CharField("کد کتاب", max_length=40, blank=True, db_index=True)
+    source_work_code = models.CharField("کد اثر ایران‌کتاب", max_length=40, blank=True, db_index=True, validators=[RegexValidator(r"^[0-9]{1,40}$")])
     isbn = models.CharField("شابک", max_length=32, blank=True)
     author = models.ForeignKey(Author, null=True, blank=True, on_delete=models.SET_NULL, related_name="books")
     translator = models.CharField("مترجم", max_length=160, blank=True)
@@ -88,6 +89,11 @@ class Book(models.Model):
     diamonds_reward = models.PositiveSmallIntegerField("الماس خرید", default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
+        indexes = [
+            models.Index(Case(When(stock__gt=0, then=0), default=1), F("created_at").desc(), F("id").desc(), name="book_avail_recent_idx"),
+            models.Index(F("publisher"), Case(When(stock__gt=0, then=0), default=1), F("created_at").desc(), F("id").desc(), name="book_pub_avail_recent_idx"),
+            models.Index(fields=["-created_at", "-id"], condition=models.Q(stock__gt=0), name="book_instock_recent_idx"),
+        ]
         ordering = ["-created_at"]
         verbose_name = "کتاب"
         verbose_name_plural = "کتاب‌ها"
@@ -107,6 +113,10 @@ class Book(models.Model):
             return self.publisher.discount_percent.normalize()
         return round((self.price - self.current_price) * 100 / self.price) if self.price else 0
     def get_absolute_url(self): return reverse("book_detail", args=[self.slug])
+    def get_work_url(self):
+        if settings.BOOK_WORK_GROUPING_ENABLED and self.source_work_code:
+            return reverse("work_detail", args=[self.source_work_code])
+        return self.get_absolute_url()
 
 
 def current_book_price_expression():
@@ -536,11 +546,7 @@ class StoreSetting(models.Model):
         super().save(*args, **kwargs)
     @classmethod
     def load(cls):
-        obj = cls.objects.filter(pk=1).first()
-        if obj is None:
-            obj = cls(pk=1)
-            obj.save()
-        return obj
+        return cls.objects.get_or_create(pk=1)[0]
     def __str__(self): return "تنظیمات فروشگاه"
 
 
@@ -637,6 +643,11 @@ class CatalogBotJob(models.Model):
         LIVE_STOCK = "live_stock", "زنده | فقط موجودی"
         LIVE_PRICE = "live_price", "زنده | فقط قیمت پشت جلد"
         LIVE_BOTH = "live_both", "زنده | قیمت و موجودی"
+        FAST = "live_fast", "زنده | قیمت و موجودی سریع"
+        REBUILD = "live_rebuild", "ایران‌کتاب | بازسازی کامل کاتالوگ"
+        LIVE_META = "live_meta", "ایران‌کتاب | مشخصات و توضیحات"
+        LIVE_COVERS = "live_covers", "ایران‌کتاب | عکس جلد"
+        LIVE_IMPORT = "live_import", "زنده | ثبت تمام نسخه‌های اثر"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "در صف"
@@ -651,3 +662,4 @@ class CatalogBotJob(models.Model):
     summary = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
+

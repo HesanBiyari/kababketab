@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction, connection
+from django.db import transaction
+from store.catalog_bot import lock_catalog_queue
 from django.utils import timezone
 from store.models import CatalogBotJob as Job
 
@@ -31,9 +32,7 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         if opts["sources"] != "iranketab":
             raise CommandError("تنها منبع فعال ایران‌کتاب است.")
-        if connection.vendor == "postgresql":
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT pg_advisory_xact_lock(2815539302)")
+        lock_catalog_queue()
         params = dict(
             mode=opts["mode"],
             publisher=opts["publisher"].strip(),
@@ -47,7 +46,22 @@ class Command(BaseCommand):
             if Job.objects.filter(summary__nightly_day=day).exists():
                 self.stdout.write("اجرای شبانه امروز از قبل ثبت شده است.")
                 return
-            job = Job.objects.create(**params, summary={"nightly_day": day, "nightly_started": now.isoformat()})
+            active = Job.objects.filter(publisher="", preview=False, status__in=["queued", "running"])
+            rebuilds = active.filter(mode=Job.Mode.REBUILD)
+            discoveries = rebuilds.filter(summary__discovery_only=True)
+            if rebuilds.exclude(pk__in=discoveries.values("pk")).exists():
+                self.stdout.write("بازسازی کامل در حال اجراست؛ بررسی شبانهٔ تکراری ثبت نشد.")
+                return
+            if not discoveries.exists():
+                discovery = Job.objects.create(
+                    mode=Job.Mode.REBUILD, preview=False,
+                    summary={"phase": "discovery", "discovery_only": True, "edition_policy": "iranketab_only"},
+                )
+                self.stdout.write(f"discovery_job={discovery.pk}")
+            if active.filter(mode=Job.Mode.FAST, summary__edition_policy="iranketab_only").exists():
+                return
+            params["mode"] = Job.Mode.FAST
+            job = Job.objects.create(**params, summary={"nightly_day": day, "edition_policy": "iranketab_only"})
             self.stdout.write(f"job={job.pk} preview=False")
             return
         if Job.objects.filter(**params, status__in=["queued", "running"]).exists():

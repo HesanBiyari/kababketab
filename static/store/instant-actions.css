@@ -3,3 +3,8 @@
 .book-suggestions a { display: block; padding: .5rem; border-radius: 4px; }
 .book-suggestions a:hover, .book-suggestions a:focus-visible { background: #edf5f5; }
 #cart-action-notice { position: fixed; z-index: 1000; inset: auto 1rem 1rem auto; max-width: min(27rem, 90vw); padding: .75rem 1rem; border-radius: 6px; background: #173a40; color: white; box-shadow: 0 6px 20px #0003; }
+
+.skip-main { position:fixed; inset-block-start:0; inset-inline-start:1rem; z-index:9999; background:#fff; color:#222; padding:.75rem; transform:translateY(-120%); }
+.skip-main:focus { transform:none; }
+:where(a,button,input,textarea,select,summary):focus-visible { outline:3px solid #185696; outline-offset:3px; }
+.review p,.productbody h1,.pagehead h1 { overflow-wrap:anywhere; }

@@ -5,6 +5,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from django.conf import settings
 from django.db import transaction
+from django.views.decorators.debug import sensitive_variables
 
 from .utils import normalize_phone
 
@@ -35,6 +36,7 @@ def configured(pattern):
     return bool(settings.IPPANEL_ENABLED and settings.IPPANEL_API_KEY and settings.IPPANEL_SENDER and pattern)
 
 
+@sensitive_variables()
 def send_pattern(pattern, phone, params):
     if not configured(pattern) or not phone:
         raise SMSDeliveryError("IPPanel sending is unavailable.")
@@ -51,7 +53,10 @@ def send_pattern(pattern, phone, params):
     })
     try:
         with build_opener(NoRedirect()).open(request, timeout=4) as response:
-            result = json.load(response)
+            raw = response.read(65537)
+            if len(raw) > 65536:
+                raise SMSDeliveryError("IPPanel response is too large.")
+            result = json.loads(raw)
         if result["meta"]["status"] is True and result["data"]["message_outbox_ids"]:
             return
     except (OSError, ValueError, KeyError, TypeError):

@@ -12,7 +12,10 @@ if (supportChat && typeof supportChat.showModal === "function") {
     const steps = [...notice.querySelectorAll("[data-support-notice-step]")];
     const message = notice.querySelector("[data-support-notice-message]");
     const sessionKey = "support-notice-next";
-    let nextStep = Number(sessionStorage.getItem(sessionKey)) || 0;
+    let nextStep = 0;
+    try {
+      nextStep = Number(sessionStorage.getItem(sessionKey)) || 0;
+    } catch { /* Storage is optional in private browsing. */ }
     let noticeTimer;
 
     dismissNotice = () => {
@@ -24,7 +27,9 @@ if (supportChat && typeof supportChat.showModal === "function") {
       notice.hidden = false;
       message.textContent = steps[nextStep].content.textContent.trim();
       nextStep += 1;
-      sessionStorage.setItem(sessionKey, String(nextStep));
+      try {
+        sessionStorage.setItem(sessionKey, String(nextStep));
+      } catch { /* Keep the current page usable without storage. */ }
       noticeTimer = setTimeout(advanceNotice, 10000);
     };
     const advanceNotice = () => {
@@ -54,7 +59,7 @@ if (supportChat && typeof supportChat.showModal === "function") {
     return bubble;
   };
   const refreshHistory = async () => {
-    if (!history || readingHistory) return;
+    if (!history || readingHistory || document.hidden || !supportChat.open) return;
     readingHistory = true;
     try {
       const response = await fetch(supportChat.dataset.endpoint, {headers: {Accept: "application/json"}});

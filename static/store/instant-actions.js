@@ -57,12 +57,19 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
   list.setAttribute("aria-label", "پیشنهادهای جست‌وجو");
   list.hidden = true;
   form.append(list);
+  list.id = "book-suggestions-" + Array.from(document.forms).indexOf(form);
+  input.setAttribute("aria-controls", list.id);
+  input.setAttribute("aria-expanded", "false");
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-haspopup", "listbox");
+  list.setAttribute("role", "listbox");
   let timer;
   let controller;
   const hide = () => {
     clearTimeout(timer);
     controller?.abort();
     list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
   };
   input.addEventListener("input", () => {
     hide();
@@ -82,10 +89,12 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
           const link = document.createElement("a");
           link.href = book.url;
           link.textContent = book.title;
+          item.setAttribute("role", "option");
           item.append(link);
           return item;
         }));
         list.hidden = !books.length;
+        input.setAttribute("aria-expanded", String(!list.hidden));
       } catch {
         // The regular search form remains available.
       }
@@ -98,6 +107,12 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
     if (event.key === "Escape" && !list.hidden) {
       hide();
       input.focus();
+    }
+    if (list.contains(event.target) && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      const links = Array.from(list.querySelectorAll("a"));
+      const offset = event.key === "ArrowDown" ? 1 : -1;
+      (links[links.indexOf(event.target) + offset] || input).focus();
     }
     if (event.key === "ArrowDown" && event.target === input && !list.hidden) {
       event.preventDefault();

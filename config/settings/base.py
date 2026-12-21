@@ -21,6 +21,8 @@ if not SECRET_KEY:
     raise ImproperlyConfigured("DJANGO_SECRET_KEY را در محیط یا فایل محلی .env تنظیم کنید.")
 SECRET_KEY_FALLBACKS = [value.strip() for value in os.environ.get("DJANGO_SECRET_KEY_FALLBACKS", "").split(",") if value.strip()]
 DEBUG = False
+# Individual product pages remain authoritative unless explicitly enabled.
+BOOK_WORK_GROUPING_ENABLED = env_bool("BOOK_WORK_GROUPING_ENABLED", False)
 SEP_TERMINAL_ID = os.environ.get("SEP_TERMINAL_ID", "").strip()
 IPPANEL_ENABLED = env_bool("IPPANEL_ENABLED", False)
 IPPANEL_API_KEY = os.environ.get("IPPANEL_API_KEY", "").strip()
@@ -111,6 +113,7 @@ RATELIMIT_RULES = {
     "mobile_login": {"POST": (20, 300)},
     "register": {"POST": (10, 3600)},
     "order_lookup": {"POST": (40, 300)},
+    "postal_dispatch_image": {"GET": (90, 300)},
     "postal_tracking": {"GET": (40, 300)},
     "return_request": {"POST": (10, 3600)},
     "checkout": {"POST": (12, 600)},
@@ -120,7 +123,8 @@ RATELIMIT_RULES = {
     "cart": {"GET": (120, 300)},
     "wallet": {"POST": (6, 3600)},
     "tickets": {"POST": (10, 3600)},
-    "my_tickets": {"POST": (10, 3600)},
+    "book_suggestions": {"GET": (180, 300)},
+    "publisher_list": {"GET": (120, 300)},
     "book_detail": {"POST": (15, 3600)},
     "book_list": {"GET": (120, 300)},
     "shop": {"GET": (120, 300)},

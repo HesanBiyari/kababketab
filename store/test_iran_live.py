@@ -82,9 +82,9 @@ class IranTests(TestCase):
         self.perform("live_price")
         self.assertEqual((self.book.price, self.book.stock), (123000, 5))
         self.perform("live_stock", html("?", price="100"))
-        self.assertEqual(self.book.stock, 5)
+        self.assertEqual(self.book.stock, 0)
         self.perform("live_stock", html("yes"))
-        self.assertEqual(self.book.stock, 5)
+        self.assertEqual(self.book.stock, 1)
         self.perform("live_stock")
         self.perform("live_stock", html("yes", price="200000"))
         self.assertEqual((self.book.price, self.book.stock), (123000, 1))
@@ -115,17 +115,19 @@ class IranTests(TestCase):
         )
         url = reverse("admin:store-catalog-bot")
         self.assertContains(
-            self.client.get(url + "?mode=repair"), 'value="repair" selected'
+            self.client.get(url + "?mode=live_import"), 'value="live_import" selected'
         )
         self.client.post(
             url,
             {"mode": "live_stock", "codes": "۲۸۰۷، ۲", "preview": "on", "limit": "4"},
         )
         job = Job.objects.get()
-        self.assertEqual(job.summary, {"codes": ["2807", "2"], "limit": 4})
+        self.assertEqual(job.summary, {"codes": ["2807", "2"], "limit": 4, "edition_policy": "iranketab_only"})
         with patch.object(Fetcher, "get", return_value=html()):
             call_command("run_catalog_bot_job")
-        self.assertContains(self.client.get(url), "خاطرات")
+        self.assertContains(self.client.get(url), "گزارش اجراها")
+        job.refresh_from_db()
+        self.assertEqual(job.summary["checked"], 1)
         self.assertFalse(CatalogBotForm({"mode": "new", "codes": "3"}).is_valid())
 
     def test_queue(self):
@@ -193,3 +195,4 @@ class IranTests(TestCase):
         self.assertEqual(job.summary["errors"], 2)
         self.book.refresh_from_db()
         self.assertEqual(self.book.stock, 4)
+

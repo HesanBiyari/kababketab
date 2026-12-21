@@ -1,30 +1,39 @@
-{% extends "admin/base_site.html" %}
+{% extends "admin/base_site.html" %}{% load static %}
 {% block content %}
 <div class="kb-field-guide">
   <details class="kb-field-guide-toggle">
     <summary aria-describedby="catalog-bot-guide">توضیحات</summary>
   </details>
   <div class="kb-field-guide-card" id="catalog-bot-guide">
-    <p>حالت‌های فایلی از آخرین خروجی ذخیره‌شدهٔ ایران‌کتاب روی سرور استفاده می‌کنند. حالت‌های «زنده» نسخهٔ هر کتاب را مستقیم از ایران‌کتاب می‌خوانند و فقط فیلدهای انتخاب‌شده را تغییر می‌دهند؛ شابک یا عنوان باید منطبق باشد. نام ناشر را وارد کن یا برای همهٔ ناشران خالی بگذار.</p>
+    <p>منبع همهٔ اجراهای تازه ایران‌کتاب است. نام ناشر را وارد کن یا برای همهٔ ناشران خالی بگذار. در حالت پیش‌نمایش، گزارش بدون ثبت تغییر ساخته می‌شود.</p>
     <dl>
-      <dt>فقط ثبت کتاب‌های تازه</dt><dd>کتاب‌های تازهٔ واجد شرایط را ثبت می‌کند.</dd>
-      <dt>فقط قیمت و موجودی</dt><dd>قیمت پشت جلد و وضعیت فروش کتاب‌های موجود در سایت را به‌روز می‌کند.</dd>
-      <dt>فقط مشخصات</dt><dd>اطلاعاتی مثل نویسنده، مترجم و توضیحات را به‌روز می‌کند.</dd>
-      <dt>فقط جلدهای خالی</dt><dd>جلدهای آماده را برای کتاب‌هایی که نشانی جلد ندارند ثبت می‌کند.</dd>
-      <dt>به‌روزرسانی کامل</dt><dd>کتاب‌های تازه، اطلاعات کتاب‌های منطبق و جلدهای خالی را پردازش می‌کند.</dd>
-      <dt>زنده | ترمیم جلدهای خالی</dt><dd>فقط کتاب‌های بدون جلد را از ایران‌کتاب بررسی و جلد را روی سرور خودمان ذخیره می‌کند.</dd>
-      <dt>زنده | فقط موجودی / فقط قیمت / قیمت و موجودی</dt><dd>بدون فایل CSV؛ موجودی نامشخص ناموجود حساب می‌شود، مگر بیشتر از ۱۰٪ یک دسته نامشخص باشد که ترمز ایمنی موجودی را نگه می‌دارد.</dd>
+      <dt>فقط قیمت / فقط موجودی / قیمت و موجودی سریع</dt><dd>از کارت کتاب برای قیمت و موجودی استفاده می‌شود. بدون وضعیت صریح روی کارت، نسخهٔ کتاب بررسی می‌شود. قیمت فقط برای کتاب موجود خوانده و ثبت می‌شود.</dd>
+      <dt>مشخصات و توضیحات</dt><dd>معرفی، شابک، نویسنده، مترجم، ناشر، دسته‌بندی و مشخصات چاپ را از صفحهٔ کتاب می‌گیرد.</dd>
+      <dt>عکس جلد</dt><dd>جلد نسخهٔ منطبق را از ایران‌کتاب می‌گیرد.</dd>
+      <dt>بازسازی کامل کاتالوگ</dt><dd>مشخصات، معرفی، جلد، قیمت کتاب‌های موجود و وضعیت فروش را از ایران‌کتاب می‌گیرد. اجرای واقعی بدون فیلتر کتاب‌های قطعیِ منابع قدیمی را از فروش خارج می‌کند و پس از پیمایش کاتالوگ حذف می‌کند.</dd>
+      <dt>ثبت تمام نسخه‌های یک اثر</dt><dd>لینک اثر را بده تا نسخه‌های ناشران مختلف با شناسه مشترک ثبت شوند.</dd>
     </dl>
     <p>اول با تیک «فقط پیش‌نمایش» گزارش بگیر. برای اعمال، تیک را بردار و یک‌بار ثبت کن. وضعیت را در جدول گزارش ببین. پردازشگر سرور باید روشن باشد.</p>
   </div>
 </div>
-<p>نوع اجرا را انتخاب کن. برای بررسی نتیجه پیش از ثبت، «فقط پیش‌نمایش» را روشن بگذار.</p>
-<form method="post" class="kb-catalog-form">
-  {% csrf_token %}
-  {{ form.as_p }}
-  <datalist id="catalog-publishers">{% for publisher in publishers %}<option value="{{ publisher }}">{% endfor %}</datalist>
-  <input type="submit" value="ثبت در صف">
-</form>
+<div class="catalog-start">
+  <h2>اجرای بات ایران‌کتاب</h2>
+  <p>۱. عملیات را انتخاب کن. ۲. ابتدا پیش‌نمایش بگیر. ۳. گزارش را بررسی کن و فقط بعد از تأیید، اجرای واقعی ثبت کن.</p>
+  <div class="catalog-shortcuts"><a href="?mode=live_import">ثبت همه نسخه‌های یک اثر</a><a href="?mode=live_fast">به‌روزرسانی سریع قیمت و موجودی</a><a href="?mode=live_meta">تکمیل مشخصات و معرفی</a></div>
+  <form method="post" class="kb-catalog-form catalog-form-ready" id="catalog-form-ready">
+    {% csrf_token %}{{ form.non_field_errors }}
+    <div>{{ form.mode.label_tag }}{{ form.mode }}{{ form.mode.errors }}</div>
+    <p id="catalog-mode-help" role="status">لینک صفحه یک اثر از ایران‌کتاب را وارد کن.</p>
+    <div id="catalog-codes">{{ form.codes.label_tag }}{{ form.codes }}{{ form.codes.errors }}<small>{{ form.codes.help_text }}</small></div>
+    <div id="catalog-publisher">{{ form.publisher.label_tag }}{{ form.publisher }}{{ form.publisher.errors }}</div>
+    <div id="catalog-limit">{{ form.limit.label_tag }}{{ form.limit }}{{ form.limit.errors }}<small>برای آزمایش ابتدا ۱۰ کتاب انتخاب کن.</small></div>
+    <div id="catalog-confirm">{{ form.confirm_full }}{{ form.confirm_full.label_tag }}{{ form.confirm_full.errors }}</div>
+    <div class="catalog-preview">{{ form.preview }}{{ form.preview.label_tag }}{{ form.preview.errors }} <small>تا وقتی تیک روشن باشد هیچ محصولی تغییر نمی‌کند.</small></div>
+    <datalist id="catalog-publishers">{% for publisher in publishers %}<option value="{{ publisher }}">{% endfor %}</datalist>
+    <input type="submit" id="catalog-submit" value="ثبت پیش‌نمایش در صف">
+  </form>
+</div>
+<script src="{% static 'admin/catalog-bot-ui.js' %}" defer></script>
 <h2>گزارش اجراها</h2>
 <p>{{ active_jobs }} درخواست در صف یا در حال اجرا · <a href="{% url 'admin:store-catalog-bot' %}">تازه‌کردن گزارش</a></p>
 <div class="kb-catalog-report"><table>
@@ -44,15 +53,23 @@
         <form method="post">{% csrf_token %}<button type="submit" name="resume" value="{{ job.pk }}">ادامه</button></form>
         {% endif %}{% endif %}{% endif %}</td>
       <td>{% with s=job.summary %}
-        {% if 'checked' in s %}
+        {% if 'phase' in s and 'checked' in s %}
+        {% if s.limit %}سقف {{ s.limit }}<br>{% endif %}
+        بررسی {{ s.checked }} · کامل {{ s.verified }} · کاندید تازه {{ s.new_candidates }} · ثبت تازه {{ s.created }} · تفاوت {{ s.changed }} · به‌روزشده {{ s.updated }} · بدون تغییر {{ s.unchanged }}<br>
+        قیمت {{ s.prices }} · موجودی {{ s.stocks }} · جلد {{ s.covers }} · معرفی {{ s.descriptions|default:0 }} · شناسه اثر {{ s.work_links|default:0 }}<br>خطا {{ s.errors }} · هشدار {{ s.warnings }} · موجودی نامشخص {{ s.unknown_stock }} · درخواست {{ s.requests }} · زمان {{ s.seconds }} ثانیه<br>{% if s.failed_codes %}<details><summary>کدهای نیازمند بررسی</summary>{{ s.failed_codes|join:"، " }}</details>{% endif %}
+        منابع قدیمی {{ s.legacy_candidates }} · از فروش خارج‌شده {{ s.legacy_disabled }} · حذف دائمی {{ s.legacy_deleted }}
+        {% if s.issues %}<details><summary>نمونهٔ موارد نیازمند بررسی</summary>{% for item in s.issues %}<p>{{ item }}</p>{% endfor %}</details>{% endif %}
+        {% elif 'checked' in s %}
         {% if s.codes %}کدها {{ s.codes|join:"، " }}<br>{% endif %}
         {% if s.limit %}سقف {{ s.limit }}<br>{% endif %}
         <progress value="{{ s.checked }}" max="{{ s.total|default:1 }}"></progress> {{ s.checked }} از {{ s.total }}<br>
-        تفاوت {{ s.changed }} · ثبت‌شده {{ s.updated }} · بدون تغییر {{ s.unchanged }}<br>
-        قیمت {{ s.prices }} · موجودی {{ s.stocks }} · جلد {{ s.covers }} · نامشخص {{ s.unknown_stock|default_if_none:"—" }} · ترمز موجودی {{ s.brakes|default_if_none:"—" }}<br>
+        تفاوت {{ s.changed }} · ثبت‌شده {{ s.updated }} · بدون تغییر {{ s.unchanged }}{% if job.mode == "live_import" %} · نسخه جدید {{ s.created|default:0 }} · قابل ثبت {{ s.new_candidates|default:0 }}{% endif %}<br>
+        قیمت {{ s.prices }} · موجودی {{ s.stocks }} · جلد {{ s.covers }} · معرفی {{ s.descriptions|default:0 }} · شناسه اثر {{ s.work_links|default:0 }} · قیمت از کارت {{ s.card_price_hits|default:0 }} · استفاده مجدد از اطلاعات اثر {{ s.detail_cache_hits|default:0 }} · نامشخص {{ s.unknown_stock|default_if_none:"—" }} · ترمز موجودی {{ s.brakes|default_if_none:"—" }}<br>
+        {% if job.mode == "live_fast" %}درخواست {{ s.requests }} · زمان {{ s.seconds }} ثانیه · کتاب مبهم {{ s.ambiguous }}{% if s.stock_job_id %} · بررسی موجودی در اجرای #{{ s.stock_job_id }}{% endif %}<br>{% endif %}
         خطا {{ s.errors }} · هشدار {{ s.warnings }} · ردشده {{ s.skipped }}
         {% if s.missing_codes %}<p>خارج از انتخاب یا پیدا نشد {{ s.missing_codes|join:"، " }}</p>{% endif %}
         {% if s.examples %}<details><summary>نمونه تغییرات، حداکثر ۳۰ مورد</summary>{% for item in s.examples %}<p>{{ item }}</p>{% endfor %}</details>{% endif %}
+        {% if s.failed_codes %}<details><summary>کدهای نیازمند بررسی مجدد</summary><p>{{ s.failed_codes|join:"، " }}</p></details>{% endif %}
         {% if s.issues %}<details open><summary>خطا و هشدار، حداکثر ۳۰ مورد</summary>{% for item in s.issues %}<p>{{ item }}</p>{% endfor %}</details>{% endif %}
         {% elif 'matched' in s %}
         منطبق {{ s.matched }} · کد تازه {{ s.new_candidates }} · آمادهٔ بررسی برای ثبت {{ s.ready_new|default_if_none:"—" }} · قیمت نامعتبر {{ s.missing_price|default_if_none:"—" }} · شابک نیازمند بررسی {{ s.isbn_review|default_if_none:"—" }} · جدید {{ s.created }} · به‌روزشده {{ s.updated }} · جلد آماده {{ s.cover_candidates }} · جلد ثبت‌شده {{ s.covers }} · ردشده {{ s.skipped }} · بسته ناموفق {{ s.failed_batches }} · نامشخص {{ s.unknown_stock|default_if_none:"—" }}{% if s.stock_brake %} · <strong>ترمز ایمنی موجودی فعال بود</strong>{% endif %}{% if s.seen_books is not None %} · دیده‌شده {{ s.seen_books }} · شمارش غایب {{ s.missed_counted|default_if_none:"—" }} · صفرشده پس از ۳ غیبت {{ s.missed_zeroed|default_if_none:"—" }}{% endif %}
@@ -64,3 +81,4 @@
   </tbody>
 </table></div>
 {% endblock %}
+

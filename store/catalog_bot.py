@@ -7,36 +7,77 @@ from zipfile import ZipFile
 
 from django import forms
 from django.core.files.base import ContentFile
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from .book_cover_import import MAX_IMAGE_BYTES, import_book_covers
 from .book_csv_import import BookCSVImportError, HEADER_MAP, _number, import_books_csv
 from .models import Book, CatalogBotJob, Publisher
+from scripts.catalog_bot.scraper import fa_to_en_digits
+
+
+def lock_catalog_queue():
+    """Serialize duplicate checks across admin and scheduled inserts in atomic blocks."""
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(2815539302)")
 
 
 class CatalogBotForm(forms.ModelForm):
-    codes = forms.CharField(required=False, max_length=4000, label="کدهای ایران‌کتاب برای اجرای زنده",
-                            help_text="اختیاری، حداکثر ۱۰۰ کد با فاصله یا ویرگول")
+    AVAILABLE_MODES = {
+        CatalogBotJob.Mode.FAST, CatalogBotJob.Mode.LIVE_PRICE, CatalogBotJob.Mode.LIVE_STOCK,
+        CatalogBotJob.Mode.LIVE_IMPORT, CatalogBotJob.Mode.LIVE_BOTH, CatalogBotJob.Mode.LIVE_META, CatalogBotJob.Mode.LIVE_COVERS, CatalogBotJob.Mode.REBUILD,
+    }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["mode"].choices = [
+            (value, label) for value, label in CatalogBotJob.Mode.choices
+            if value in self.AVAILABLE_MODES
+        ]
+
+    codes = forms.CharField(required=False, max_length=4000, label="لینک یا کد کتاب در ایران‌کتاب",
+                            help_text="تا ۱۰۰ لینک یا کد با فاصله یا ویرگول." , widget=forms.Textarea(attrs={"rows": 3, "placeholder": "https://www.iranketab.ir/book/1036"}))
     limit = forms.IntegerField(required=False, min_value=1, label="حداکثر کتاب در اجرای زنده",
                                help_text="خالی برای همه. برای آزمایش ابتدا ۱۰ کتاب انتخاب کنید.")
 
+    confirm_full = forms.BooleanField(required=False, label="تأیید آگاهانه بازسازی سراسری (حذف منابع قدیمی)")
+
     def clean_codes(self):
         value = self.cleaned_data["codes"]
-        codes = list(dict.fromkeys(c for c in re.split(r"[,،\s]+", value) if c))
+        codes = []
+        for token in re.split(r"[,،\s]+", value):
+            if not token:
+                continue
+            if token.startswith(("https://", "http://")):
+                address = urlsplit(token)
+                match = re.fullmatch(r"/book/([0-9]{1,40})(?:-[^/]+)?/?", address.path)
+                if address.hostname not in {"iranketab.ir", "www.iranketab.ir"} or not match:
+                    raise forms.ValidationError("نشانی باید صفحهٔ کتاب در ایران‌کتاب باشد.")
+                token = match.group(1)
+            codes.append(token)
+        codes = list(dict.fromkeys(codes))
         if len(codes) > 100 or any(not re.fullmatch(r"\d{1,40}", c) for c in codes):
             raise forms.ValidationError("حداکثر ۱۰۰ کد عددی مجاز است.")
         return ["".join(str(int(ch)) for ch in c) for c in codes]
 
     def clean(self):
         data = super().clean()
-        from .iran_live import LIVE
-        if data.get("mode") not in LIVE and (data.get("codes") or data.get("limit")):
+        from .iran_live import NETWORK_MODES
+        if data.get("mode") == CatalogBotJob.Mode.LIVE_IMPORT:
+            if not data.get("codes") or data.get("limit") or data.get("publisher"):
+                raise forms.ValidationError("برای ثبت تمام نسخه‌های اثر، لینک یا کد کتاب را وارد کنید؛ سقف تعداد لازم نیست.")
+        if data.get("mode") not in NETWORK_MODES and (data.get("codes") or data.get("limit")):
             raise forms.ValidationError("محدودیت تعداد و کدها فقط برای حالت زنده است.")
+        if data.get("mode") == CatalogBotJob.Mode.REBUILD and not data.get("preview") and not (data.get("codes") or data.get("limit") or data.get("publisher") or data.get("confirm_full")):
+            raise forms.ValidationError("بازسازی سراسری ممکن است منابع قدیمی را حذف کند؛ ابتدا پیش‌نمایش بگیرید و برای اجرای واقعی تأیید صریح لازم است.")
         return data
 
     def save(self, commit=True):
-        self.instance.summary = {k: self.cleaned_data[k] for k in ("codes", "limit") if self.cleaned_data[k]}
+        self.instance.summary = {"edition_policy": "iranketab_only"}
+        for field in ("limit", "codes"):
+            if self.cleaned_data[field]:
+                self.instance.summary[field] = self.cleaned_data[field]
         return super().save(commit=commit)
 
     class Meta:
@@ -170,7 +211,7 @@ def run_job(job, source):
         codes = [row["code"] for row in batch]
         with transaction.atomic():
             matches = {}
-            books = Book.objects.filter(code__in=codes).only("code", "title", "cover_url")
+            books = Book.objects.filter(code__in=codes).only("code", "title", "cover_url", "cover_download_attempts")
             if not job.preview:
                 books = books.select_for_update()
             for book in books:
@@ -218,7 +259,7 @@ def run_job(job, source):
                                                   price_stock_only=job.mode == job.Mode.PRICE,
                                                   existing_only=job.mode in {job.Mode.PRICE, job.Mode.DETAILS},
                                                   create_only=job.mode == job.Mode.NEW,
-                                                  unknown_as_unavailable=False)
+                                                  unknown_as_unavailable=False, preserve_existing_description=True)
                     except BookCSVImportError:
                         summary["failed_batches"] += 1
                         summary["skipped"] += len(records)
@@ -230,7 +271,7 @@ def run_job(job, source):
                 if job.mode == job.Mode.NEW:
                     batch = [row for row in batch if row["code"] not in matches]
                 if job.mode in {job.Mode.FULL, job.Mode.NEW} and not job.preview:
-                    for book in Book.objects.select_for_update().filter(code__in=codes).only("code", "title", "cover_url"):
+                    for book in Book.objects.select_for_update().filter(code__in=codes).only("code", "title", "cover_url", "cover_download_attempts"):
                         if book.code not in matches:
                             matches.setdefault(book.code, []).append(book)
                 try:
@@ -244,3 +285,4 @@ def run_job(job, source):
     if stock_brake:
         raise ValueError("ترمز ایمنی: بیش از ۲۵٪ از ردیف‌های فایل موجودی نامشخص دارند.")
     return summary
+

@@ -8,18 +8,20 @@ from .sms import configured
 
 
 def cart_summary(request):
+    if getattr(request, "catalog_mode", False):
+        return {"cart_count": 0, "cart_total": 0}
     cart=request.session.get("cart",{}); ids=[int(k) for k in cart if str(k).isdigit()]
-    books={b.id:b for b in Book.objects.filter(id__in=ids)} if ids else {}; count=total=0
+    books={b.id:b for b in Book.objects.select_related("publisher").filter(id__in=ids)} if ids else {}; count=total=0
     for key,amount in cart.items():
         book=books.get(int(key)) if str(key).isdigit() else None
-        if book:
-            quantity=max(1,min(int(amount),book.stock or 1)); count+=quantity; total+=quantity*book.current_price
+        if book and book.stock:
+            quantity=max(1,min(int(amount),book.stock)); count+=quantity; total+=quantity*book.current_price
     return {"cart_count":count,"cart_total":total}
 
 
 def site_context(request):
     """داده‌های مشترک هدر/فوتر و تنظیمات فروشگاه."""
-    settings_obj = StoreSetting.load()
+    settings_obj = getattr(request, "maintenance_settings", None) or StoreSetting.load()
     retired_paths = ("/blog/", "/book-summary/", "/b/", "/kebab/", "/diamond/", "/diamond-membership/", "/my-account/diamond/", "/support/tickets/", "/my-account/tickets/")
     nav_links = [
         link for link in StoreNavLink.objects.filter(is_active=True)
@@ -33,3 +35,4 @@ def site_context(request):
         "store_settings": settings_obj,
         "sms_login_enabled": configured(settings.IPPANEL_LOGIN_PATTERN),
     }
+

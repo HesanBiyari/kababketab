@@ -1,0 +1,47 @@
+name: Django quality checks
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgresql]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: audit
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DJANGO_DATABASE: ${{ matrix.database }}
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+      DB_NAME: audit
+      DB_USER: postgres
+      DB_PASSWORD: local-ci-only
+      DB_HOST: 127.0.0.1
+      IPPANEL_ENABLED: "false"
+      SEP_TERMINAL_ID: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - run: echo "DJANGO_SECRET_KEY=$(python -c 'import secrets; print(secrets.token_hex(40))')" >> "$GITHUB_ENV"
+      - run: python manage.py check
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py migrate --noinput
+      - run: python manage.py check --deploy --settings=config.settings.production
+      - run: python manage.py collectstatic --noinput --settings=config.settings.production
+      - run: python manage.py test --noinput

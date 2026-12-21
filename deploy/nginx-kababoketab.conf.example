@@ -1,4 +1,4 @@
-limit_req_zone $binary_remote_addr zone=store_requests:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=kababoketab_requests:10m rate=10r/s;
 
 upstream kababoketab_app {
     server unix:/run/kababoketab/gunicorn.sock;
@@ -31,11 +31,13 @@ server {
     location /media/ {
         alias /srv/kababoketab/media/;
         add_header X-Content-Type-Options nosniff always;
+        add_header Content-Security-Policy "default-src 'none'; sandbox" always;
+        add_header X-Frame-Options DENY always;
     }
 
     location = /admin/store/books/import-csv/ {
         client_max_body_size 125m;
-        limit_req zone=store_requests burst=30 nodelay;
+        limit_req zone=kababoketab_requests burst=30 nodelay;
         limit_req_status 429;
         proxy_pass http://kababoketab_app;
         proxy_set_header Host $host;
@@ -45,7 +47,7 @@ server {
     }
 
     location / {
-        limit_req zone=store_requests burst=30 nodelay;
+        limit_req zone=kababoketab_requests burst=30 nodelay;
         limit_req_status 429;
         proxy_pass http://kababoketab_app;
         proxy_set_header Host $host;

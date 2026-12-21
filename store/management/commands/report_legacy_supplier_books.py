@@ -25,13 +25,9 @@ class Command(BaseCommand):
         )
         rows = []
         summary = {}
-        for book in books:
-            isbn_on_iranketab = bool(
-                book.isbn
-                and Book.objects.filter(
-                    isbn=book.isbn, code__regex=r"^[0-9]{1,40}$"
-                ).exclude(pk=book.pk).exists()
-            )
+        reference = Book.objects.filter(code__regex=r"^[0-9]{1,40}$").exclude(isbn="").order_by()
+        for book in books.annotate(on_source=Q(isbn__in=reference.values("isbn"))).iterator(chunk_size=500):
+            isbn_on_iranketab = book.on_source
             cover = book.cover_url or ""
             external_cover = cover.startswith(("http://", "https://")) and not (
                 media_url and cover.startswith(media_url)
@@ -73,7 +69,12 @@ class Command(BaseCommand):
                     "isbn_on_iranketab", "external_cover",
                 ])
                 writer.writeheader()
-                writer.writerows(rows)
+                # This report is opened in spreadsheet programs. Keep raw values in JSON.
+                for row in rows:
+                    writer.writerow({
+                        key: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value
+                        for key, value in row.items()
+                    })
         for prefix in ("QQ-", "CH-", "total"):
             s = summary[prefix]
             self.stdout.write(

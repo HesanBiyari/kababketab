@@ -1,6 +1,7 @@
+from django.http import Http404
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, Case, F, Prefetch, Q, Sum, Value, When
+from django.db.models import Avg, Case, TextField, Exists, OuterRef, F, Prefetch, Q, Sum, Value, When
 from django.db.models.functions import Replace
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -30,17 +31,50 @@ MAX_LINE_QUANTITY = 100
 SORT_OPTIONS = {
     "newest": ("-created_at", "-pk"),
     "cheap": ("_current_price", "pk"),
-    "expensive": ("-_current_price", "-pk"),    "popular": ("-sold_count", "-created_at", "-pk"),
-    "rating": ("-avg_rating", "-created_at", "-pk"),
+    "expensive": ("-_current_price", "-pk"),    "popular": (F("sold_count").desc(nulls_last=True), "-created_at", "-pk"),
+    "rating": (F("avg_rating").desc(nulls_last=True), "-created_at", "-pk"),
 }
 
 def available_first(books):
     return books.order_by(Case(When(stock__gt=0, then=0), default=1), "-created_at", "-pk")
 
 
+def limited_book_cards(queryset, limit):
+    """Sort/select narrow IDs first; hydrate only the displayed records."""
+    ids = list(queryset.values_list("pk", flat=True)[:limit])
+    if not ids:
+        return []
+    cards = Book.objects.select_related("publisher", "author").in_bulk(ids)
+    return [cards[pk] for pk in ids if pk in cards]
+
+
+def _persian_field(field):
+    return Replace(Replace(F(field), Value("ي"), Value("ی"), output_field=TextField()), Value("ك"), Value("ک"), output_field=TextField())
+
+
+def _search_text(value):
+    return " ".join(value.replace("\x00", "").split())[:100].translate(str.maketrans("يك", "یک"))
+
+
+def _catalog_search(books, query, fields):
+    if not any(letter in query for letter in "یک"):
+        return books, fields
+    aliases = {f"_fa_{key}": _persian_field(field) for key, field in fields.items()}
+    return books.alias(**aliases), {key: f"_fa_{key}" for key in fields}
+
+
+def _title_words(field, query):
+    words = Q()
+    for word in dict.fromkeys(query.split()):
+        words &= Q(**{field + "__icontains": word})
+    return words
+
+
 def publisher_list(request):
-    query = request.GET.get("q", "").strip()[:100]
-    publishers = Publisher.objects.filter(name__icontains=query)
+    query = _search_text(request.GET.get("q", ""))
+    publishers = Publisher.objects.all()
+    if query:
+        publishers = publishers.alias(_name=_persian_field("name")).filter(_name__icontains=query)
     page = Paginator(publishers, 48).get_page(request.GET.get("page"))
     return render(request, "store/publisher_list.html", {"page_obj": page, "query": query})
 
@@ -53,22 +87,25 @@ def publisher_detail(request, slug):
 
 
 def home(request):
-    store_settings = StoreSetting.load()
+    store_settings = getattr(request, "maintenance_settings", None) or StoreSetting.load()
+    request.maintenance_settings = store_settings
     showcase = []
     for book in (store_settings.hero_book_1, store_settings.hero_book_2, store_settings.hero_book_3):
         if book and book.cover_url and book.stock > 0 and book not in showcase:
             showcase.append(book)
     if len(showcase) < 3:
-        showcase.extend(Book.objects.filter(stock__gt=0).exclude(cover_url="")
+        showcase.extend(Book.objects.select_related("publisher").filter(stock__gt=0).exclude(cover_url="")
                         .exclude(pk__in=[book.pk for book in showcase])
                         .order_by("-is_featured", "-pk")[:3 - len(showcase)])
 
-    publishers = Publisher.objects.filter(show_on_homepage=True, books__isnull=False).distinct().prefetch_related(
-        Prefetch("books", queryset=available_first(Book.objects.select_related("author", "publisher"))[:12],
-                 to_attr="homepage_books")
-    )
+    publishers = Publisher.objects.filter(show_on_homepage=True).filter(Exists(Book.objects.filter(publisher_id=OuterRef("pk"))))
     publishers = publishers.order_by(F("homepage_position").asc(nulls_last=True), "name", "pk")
     publisher_rows = Paginator(publishers, 6).get_page(request.GET.get("publishers_page"))
+    # A bounded index lookup for each visible publisher avoids a wide window
+    # sort across every book owned by those publishers.
+    publisher_rows.object_list = list(publisher_rows.object_list)
+    for publisher in publisher_rows.object_list:
+        publisher.homepage_books = limited_book_cards(available_first(publisher.books.all()), 12)
     custom_shelves = BookShelf.objects.filter(is_active=True).prefetch_related(
         Prefetch("items", queryset=BookShelfItem.objects.select_related("book", "book__author", "book__publisher").order_by(Case(When(book__stock__gt=0, then=0), default=1), "position", "pk"))
     )
@@ -81,8 +118,12 @@ def home(request):
     })
 
 def store_page_detail(request, slug):
-    page = get_object_or_404(StorePage.objects.prefetch_related("books__author", "books__publisher"), slug=slug, is_published=True)
-    return render(request, "store/custom_page.html", {"store_page": page, "page_books": page.books.filter(stock__gt=0)})
+    page = get_object_or_404(StorePage, slug=slug, is_published=True)
+    books = page.books.select_related("author", "publisher").filter(stock__gt=0).order_by("-created_at", "-pk")
+    results = Paginator(books, 24).get_page(request.GET.get("page"))
+    return render(request, "store/custom_page.html", {
+        "store_page": page, "page_books": results.object_list, "page_obj": results,
+    })
 
 def _filter_number(value, max_digits=18):
     if len(value) <= max_digits and value.isdecimal():
@@ -91,14 +132,13 @@ def _filter_number(value, max_digits=18):
 
 
 def book_suggestions(request):
-    query = request.GET.get("q", "").strip()[:100]
+    query = _search_text(request.GET.get("q", ""))
     if len(query) < 2:
         return JsonResponse({"books": []})
-    words = Q()
-    for word in query.split():
-        words &= Q(title__icontains=word)
-    books = Book.objects.filter(words | Q(title_latin__icontains=query)).annotate(
-        rank=Case(When(title__istartswith=query, then=Value(0)), default=Value(1))
+    books, fields = _catalog_search(Book.objects.only("title", "slug"), query, {"title": "title"})
+    words = _title_words(fields["title"], query)
+    books = books.filter(words | Q(title_latin__icontains=query)).annotate(
+        rank=Case(When(Q(**{fields["title"] + "__istartswith": query}), then=Value(0)), default=Value(1))
     ).order_by("rank", "title", "pk")[:8]
     return JsonResponse({"books": [
         {"title": book.title, "url": book.get_absolute_url()} for book in books
@@ -107,9 +147,18 @@ def book_suggestions(request):
 
 def book_list(request):
     books = Book.objects.select_related("author", "publisher").all()
-    query = request.GET.get("q", "").strip()[:100]; category = request.GET.get("category", ""); publisher = request.GET.get("publisher", "")
+    query = _search_text(request.GET.get("q", ""))
+    category = request.GET.get("category", "").replace("\x00", "")
+    publisher = request.GET.get("publisher", "").replace("\x00", "")
     if query:
-        matching = Q(title__icontains=query) | Q(author__name__icontains=query) | Q(translator__icontains=query) | Q(publisher__name__icontains=query) | Q(isbn__icontains=query)
+        books, fields = _catalog_search(books, query, {
+            "title": "title", "author": "author__name", "publisher": "publisher__name",
+            "translator": "translator", "description": "description",
+        })
+        title = fields["title"]
+        matching = Q(isbn__icontains=query)
+        for key in ("title", "author", "publisher", "translator"):
+            matching |= Q(**{fields[key] + "__icontains": query})
         normalized = query.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
         for separator in ("-", " ", "‐", "–", "‌"):
             normalized = normalized.replace(separator, "")
@@ -119,14 +168,12 @@ def book_list(request):
                 normalized_isbn = Replace(normalized_isbn, Value(separator), Value(""))
             books = books.alias(_isbn_normalized=normalized_isbn)
             matching |= Q(_isbn_normalized__iexact=normalized)
-        title_words = Q()
-        for word in query.split():
-            title_words &= Q(title__icontains=word)
-        books = books.filter(matching | title_words | Q(title_latin__icontains=query) | Q(description__icontains=query))
+        title_words = _title_words(title, query)
+        books = books.filter(matching | title_words | Q(title_latin__icontains=query) | Q(**{fields["description"] + "__icontains": query}))
         books = books.annotate(search_rank=Case(
-            When(Q(title__iexact=query) | Q(isbn__iexact=query), then=Value(0)),
-            When(title__istartswith=query, then=Value(1)),
-            When(title__icontains=query, then=Value(2)),
+            When(Q(**{title + "__iexact": query}) | Q(isbn__iexact=query), then=Value(0)),
+            When(Q(**{title + "__istartswith": query}), then=Value(1)),
+            When(Q(**{title + "__icontains": query}), then=Value(2)),
             When(title_words, then=Value(3)),
             When(matching | Q(title_latin__icontains=query), then=Value(4)),
             default=Value(5),
@@ -141,18 +188,18 @@ def book_list(request):
             return redirect(reverse("book_list") + ("?" + parameters.urlencode() if parameters else ""))
     if category in PUBLIC_TOPICS:
         selected_obj = PUBLIC_TOPICS[category]
-        books = books.filter(categories__id__in=topic_category_ids(selected_obj))
+        books = books.filter(pk__in=Book.categories.through.objects.filter(category_id__in=topic_category_ids(selected_obj)).values("book_id"))
     elif category:
         category_id = _filter_number(category)
         selected_obj = Category.objects.filter(pk=category_id).first() if category_id is not None else Category.objects.filter(slug=category).first()
         if selected_obj:
             category_ids = [selected_obj.pk] + list(selected_obj.children.values_list("pk", flat=True))
-            books = books.filter(categories__id__in=category_ids)
+            books = books.filter(pk__in=Book.categories.through.objects.filter(category_id__in=category_ids).values("book_id"))
     if publisher and not request.GET.get("publisher_name", "").strip():
         publisher_id = _filter_number(publisher)
         books = books.filter(publisher_id=publisher_id) if publisher_id is not None else books.filter(publisher__slug=publisher)
     people_filters = {
-        parameter: " ".join(request.GET.get(parameter, "")[:160].split())
+        parameter: " ".join(request.GET.get(parameter, "")[:160].replace("\x00", "").split())
         for parameter in ("publisher_name", "author_name", "translator_name")
     }
     for parameter, field in (
@@ -164,7 +211,7 @@ def book_list(request):
         if parameter == "publisher_name":
             value = value.removeprefix("انتشارات ").removeprefix("نشر ")
         if value:
-            normalized_field = Replace(Replace(F(field), Value("ي"), Value("ی")), Value("ك"), Value("ک"))
+            normalized_field = _persian_field(field)
             books = books.alias(_filter_name=normalized_field)
             for word in value.split():
                 books = books.filter(_filter_name__icontains=word)
@@ -197,10 +244,6 @@ def book_list(request):
         books = books.order_by("search_rank", "-created_at", "-pk")
     else:
         books = books.order_by(*order_by) if order_by else available_first(books)
-    # Only category joins can repeat a book. Deduplicating every column of the
-    # entire catalog makes both the count and the first page unnecessarily slow.
-    if category:
-        books = books.distinct()
     page_obj = Paginator(books, 24).get_page(request.GET.get("page"))
     query_params = request.GET.copy()
     query_params.pop("page", None)
@@ -219,8 +262,17 @@ def book_list(request):
     })
 
 
-def book_detail(request, slug):
-    book = get_object_or_404(Book.objects.prefetch_related("categories", "reviews__user"), slug=slug)
+def work_detail(request, code):
+    book = Book.objects.filter(source_work_code=code).order_by("-stock", "pk").first()
+    if book is None:
+        raise Http404
+    if not settings.BOOK_WORK_GROUPING_ENABLED:
+        return redirect(book.get_absolute_url())
+    return book_detail(request, book.slug, work_page=True)
+
+
+def book_detail(request, slug, work_page=False):
+    book = get_object_or_404(Book.objects.select_related("publisher", "author").prefetch_related("categories", "reviews"), slug=slug)
     form = ReviewForm()
     if request.method == "POST":
         if not request.user.is_authenticated:
@@ -229,13 +281,23 @@ def book_detail(request, slug):
         if form.is_valid():
             Review.objects.update_or_create(book=book, user=request.user, defaults=form.cleaned_data)
             messages.success(request, "دیدگاه شما ثبت شد."); return redirect(book.get_absolute_url())
-    related = Book.objects.filter(categories__in=book.categories.all(), stock__gt=0).exclude(pk=book.pk).distinct()[:4]
+    editions = Book.objects.none()
+    if settings.BOOK_WORK_GROUPING_ENABLED and book.source_work_code:
+        editions = Book.objects.filter(source_work_code=book.source_work_code).select_related("publisher", "author").order_by("-stock", "publisher__name", "pk")
+    # Do not DISTINCT/sort entire book, author and publisher rows (including
+    # long descriptions) across potentially hundreds of thousands of matches.
+    category_ids = [category.pk for category in book.categories.all()]
+    candidates = Book.objects.filter(stock__gt=0).exclude(pk=book.pk).order_by("-created_at", "-pk")
+    related = []
+    if category_ids:
+        membership = Book.categories.through.objects.filter(book_id=OuterRef("pk"), category_id__in=category_ids)
+        related = limited_book_cards(candidates.filter(Exists(membership)), 4)
     if not related and book.publisher_id:
-        related = Book.objects.filter(publisher=book.publisher, stock__gt=0).exclude(pk=book.pk)[:4]
-    rating_avg = book.reviews.aggregate(v=Sum("rating"), n=Sum("rating", filter=Q(rating__gt=0)))
-    rating_count = Review.objects.filter(book=book).count()
-    rating_value = (rating_avg["v"] / rating_count) if rating_count and rating_avg["v"] else 0
-    return render(request, "store/book_detail.html", {"book": book, "form": form, "related": related, "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count, "canonical_url": request.build_absolute_uri(book.get_absolute_url())})
+        related = limited_book_cards(candidates.filter(publisher_id=book.publisher_id), 4)
+    ratings = [review.rating for review in book.reviews.all()]
+    rating_count = len(ratings)
+    rating_value = sum(ratings) / rating_count if rating_count else 0
+    return render(request, "store/book_detail.html", {"book": book, "form": form, "related": related, "editions": editions, "work_page": work_page, "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count, "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "", "canonical_url": request.build_absolute_uri(book.get_work_url() if work_page else book.get_absolute_url())})
 
 def _cart_lines(request):
     cart = request.session.get("cart", {})
@@ -548,10 +610,12 @@ def recent_dispatch_pages():
     return PostalDispatchPage.objects.filter(dispatch_date__range=(today - timedelta(days=6), today))
 
 
+@require_http_methods(["GET", "HEAD"])
 def postal_dispatch_image(request, pk):
     page = get_object_or_404(recent_dispatch_pages(), pk=pk)
     response = HttpResponse(page.image, content_type="image/jpeg")
     response["Cache-Control"] = "private, no-store"
+    response["X-Robots-Tag"] = "noindex, noarchive"
     return response
 
 
@@ -594,6 +658,8 @@ def support_messages(request):
 
 
 def return_policy(request): return render(request,"store/return_policy.html")
+@never_cache
+@require_http_methods(["GET", "POST", "HEAD"])
 @transaction.atomic
 def return_request(request):
     form=ReturnRequestForm(request.POST or None)
@@ -602,7 +668,7 @@ def return_request(request):
         if not order:
             form.add_error(None,"سفارشی با این کد و شماره موبایل پیدا نشد.")
         elif order.received_at and (timezone.now()-order.received_at).days>10:
-            form.add_error(None,"مهلت ثبت درخواست مرجوعی (۱۰ روز پس از ثبت) گذشته است.")
+            form.add_error(None,"مهلت ثبت درخواست مرجوعی (۱۰ روز پس از دریافت) گذشته است.")
         elif ReturnRequest.objects.filter(order=order, approved=False).exists():
             form.add_error(None, "درخواست مرجوعی این سفارش در حال بررسی است.")
         else:
@@ -631,9 +697,11 @@ def customer_order_details(user):
     return history.first(), history.exclude(address="").first()
 
 
+@never_cache
 @login_required
 def account(request):
-    orders = Order.objects.filter(user=request.user).prefetch_related("items")
+    history = Order.objects.filter(user=request.user).order_by("-created_at", "-pk")
+    orders = Paginator(history, 25).get_page(request.GET.get("page"))
     latest, delivery = customer_order_details(request.user)
     wallet, _ = WalletAccount.objects.get_or_create(user=request.user)
     return render(request, "store/account.html", {
@@ -646,6 +714,7 @@ def pledge(request):
 
 def bank_accounts(request):
     return render(request, "store/bank_accounts.html")
+
 
 
 

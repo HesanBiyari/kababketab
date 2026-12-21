@@ -1,0 +1,9 @@
+{% extends "store/base.html" %}
+{% block title %}صفحه پیدا نشد | کباب و کتاب{% endblock %}
+{% block content %}
+<section class="empty-state">
+  <h1>صفحه پیدا نشد</h1>
+  <p>نشانی را بررسی کنید یا نام کتاب را در جست‌وجوی بالای صفحه بنویسید.</p>
+  <a class="btn" href="{% url 'book_list' %}">مشاهدهٔ کتاب‌ها</a>
+</section>
+{% endblock %}
