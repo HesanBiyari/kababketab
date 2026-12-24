@@ -304,7 +304,7 @@ def bulk_apply_book_changes(model_cls, pending, *, chunk_size=200):
     return len(apply_current_book_changes(model_cls, pending, chunk_size=chunk_size))
 
 
-def apply_current_book_changes(model_cls, pending, *, chunk_size=200):
+def apply_current_book_changes(model_cls, pending, *, chunk_size=200, touch_checked_at=True):
     pending = iter(pending)
     applied = set()
     while chunk := list(islice(pending, max(1, chunk_size))):
@@ -323,7 +323,7 @@ def apply_current_book_changes(model_cls, pending, *, chunk_size=200):
                 for field, value in item.fields.items():
                     setattr(book, field, value)
                 fields = set(item.fields)
-                if fields & {"price", "stock"}:
+                if touch_checked_at and fields & {"price", "stock"}:
                     fields.add("last_iranketab_check_at")
                     book.last_iranketab_check_at = timezone.now()
                 grouped[tuple(sorted(fields))].append(book)

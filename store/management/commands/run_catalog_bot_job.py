@@ -10,7 +10,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
 
-from store.catalog_bot import run_job
+from store.catalog_bot import catalog_worker_lock, run_job
+from store.catalog_source_state import source_blocked_today
 from store.iran_fast import run_fast
 from store.iran_rebuild import REBUILD_MODES, run_rebuild
 from store.iran_live import NETWORK_MODES, run_live
@@ -75,23 +76,13 @@ class Command(BaseCommand):
             if not connection.in_atomic_block:
                 close_old_connections()
             postgres = connection.vendor == "postgresql"
-            if postgres:
-                with connection.cursor() as cur:
-                    cur.execute("SELECT pg_try_advisory_lock(2815539301)")
-                    locked = cur.fetchone()[0]
-            else:
-                locked = True
             worked = False
-            if locked:
-                try:
+            with catalog_worker_lock() as locked:
+                if locked:
                     worked = self.process(opts, postgres)
                     opts["resume"] = None
-                finally:
-                    if postgres:
-                        with connection.cursor() as cur:
-                            cur.execute("SELECT pg_advisory_unlock(2815539301)")
-            elif opts["resume"]:
-                raise CommandError("پردازشگر دیگری فعال است.")
+                elif opts["resume"]:
+                    raise CommandError("پردازشگر دیگری فعال است.")
             if not opts["loop"]:
                 return
             time.sleep(0.1 if worked else 5)
@@ -136,7 +127,9 @@ class Command(BaseCommand):
                 logger.info("Verified database backup for job %s: %s", job.pk, backup)
             if job.mode in NETWORK_MODES:
                 backoff = Job.objects.filter(summary__has_key="backoff_on").order_by("-finished_at").first()
-                if backoff and backoff.summary["backoff_on"] == timezone.localdate().isoformat():
+                if source_blocked_today() or (
+                    backoff and backoff.summary["backoff_on"] == timezone.localdate().isoformat()
+                ):
                     raise ValueError("درخواست‌های ایران‌کتاب پس از محدودیت تا فردا متوقف هستند.")
                 delay = opts["delay"]
                 if backoff and backoff.summary.get("rate_trial", "") == os.getenv("KABAB_IRANKETAB_RATE_TRIAL", ""):

@@ -1,6 +1,7 @@
 import csv
 import io
 import re
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 from zipfile import ZipFile
@@ -14,6 +15,23 @@ from .book_cover_import import MAX_IMAGE_BYTES, import_book_covers
 from .book_csv_import import BookCSVImportError, HEADER_MAP, _number, import_books_csv
 from .models import Book, CatalogBotJob, Publisher
 from scripts.catalog_bot.scraper import fa_to_en_digits
+
+
+@contextmanager
+def catalog_worker_lock():
+    """Share the production worker's session lock across catalog entry points."""
+    if connection.vendor != "postgresql":
+        yield True
+        return
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_try_advisory_lock(2815539301)")
+        acquired = cursor.fetchone()[0]
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_unlock(2815539301)")
 
 
 def lock_catalog_queue():

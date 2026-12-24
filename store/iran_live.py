@@ -64,6 +64,21 @@ def job_cache(job):
     return cache
 
 
+def validate_edition(book, row):
+    if not row.title or is_signed_edition(row.title):
+        raise ValueError("نسخه یکتا پیدا نشد")
+
+    def isbn(value):
+        return re.sub(r"[^0-9X]", "", fa_to_en_digits(value).upper())
+
+    book_isbn, row_isbn = isbn(book.isbn), isbn(row.isbn)
+    if book_isbn and row_isbn:
+        if book_isbn != row_isbn:
+            raise ValueError("اختلاف شابک")
+    elif publisher_key(book.title) != publisher_key(row.title):
+        raise ValueError("اختلاف عنوان")
+
+
 class Fetcher:
     rate_lock = threading.Lock()
     next_request = 0
@@ -198,17 +213,7 @@ class Fetcher:
                         self.card_hits += 1
                     return card, None, ""
             row = self.read_work(book, mode)
-            if not row.title or is_signed_edition(row.title):
-                raise ValueError("نسخه یکتا پیدا نشد")
-
-            def isbn(s):
-                return re.sub(r"[^0-9X]", "", fa_to_en_digits(s).upper())
-
-            if isbn(book.isbn) and isbn(row.isbn):
-                if isbn(book.isbn) != isbn(row.isbn):
-                    raise ValueError("اختلاف شابک")
-            elif publisher_key(book.title) != publisher_key(row.title):
-                raise ValueError("اختلاف عنوان")
+            validate_edition(book, row)
             if mode != Mode.REPAIR:
                 return row, None, ""
             if not row.image_url:
@@ -372,7 +377,7 @@ def _record_seen(book):
     )
 
 
-def _record_missed(book):
+def _record_missed(book, *, mark_checked=False):
     """Count at most one confirmed book-page 404 per local calendar date."""
     day = timezone.localdate()
     previous_day = book.last_iranketab_404_on
@@ -380,6 +385,8 @@ def _record_missed(book):
         return False
     missed = min(32767, book.consecutive_missed_runs + 1) if previous_day else 1
     values = {"consecutive_missed_runs": missed, "last_iranketab_404_on": day}
+    if mark_checked:
+        values["last_iranketab_check_at"] = timezone.now()
     if missed >= 3:
         values.update(stock=0, last_stock_status_reason="not_seen_3_days")
     updated = Book.objects.filter(
