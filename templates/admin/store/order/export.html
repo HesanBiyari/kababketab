@@ -1,9 +1,24 @@
 {% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/jalali-picker.css' %}">{% endblock %}
+{% block extrahead %}{{ block.super }}<script defer src="{% static 'admin/jalali-picker.js' %}"></script>{% endblock %}
 {% block content %}
 <form method="post">
   {% csrf_token %}
   <p>خروجی سفارش‌های «در حال انجام» بر اساس تاریخ ثبت سفارش.</p>
-  {{ form.as_p }}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+    {{ field.errors }}
+    <div class="jalali-picker-row">
+      {{ field.label_tag }}
+      <div class="jalali-picker" data-jalali-picker>
+        {{ field }}
+        <button type="button" class="button jalali-picker-toggle" aria-expanded="false" aria-controls="calendar-{{ field.auto_id }}" hidden>انتخاب تاریخ</button>
+        <div id="calendar-{{ field.auto_id }}" class="jalali-picker-panel" role="group" aria-label="{{ field.label }}" hidden></div>
+      </div>
+    </div>
+  {% endfor %}
+  {{ calendar|json_script:"jalali-picker-data" }}
   <div class="submit-row"><button type="submit" class="button">دریافت فایل اکسل</button></div>
 </form>
 {% endblock %}

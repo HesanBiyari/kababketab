@@ -6,6 +6,8 @@ from .models import DeliveryAddress, Order, ReturnRequest, Review, SupportTicket
 from .sms import iranian_mobile
 from .shipping import DESCRIPTIONS, METHODS, is_tehran_city, shipping_available, shipping_cost
 
+EDITABLE_ORDER_STATUSES = {"pending", "in_review", "paid", "preparing"}
+
 class ReviewForm(forms.ModelForm):
     class Meta:
         model = Review
@@ -66,9 +68,16 @@ class DeliveryAddressForm(DestinationForm):
         widgets = {"address": forms.Textarea(attrs={"rows": 3})}
 
 class AdminOrderForm(DestinationForm):
+    shipping_cost = forms.IntegerField(label="هزینهٔ ارسال (تومان)", min_value=0, max_value=2_147_483_647)
+
     def __init__(self, *args, **kwargs):
         order = kwargs.get("instance")
         super().__init__(*args, legacy_delivery=order, **kwargs)
+        if "shipping_cost" in self.fields:
+            name = self.add_prefix("shipping_cost")
+            if self.is_bound and name not in self.data:
+                self.data = self.data.copy()
+                self.data[name] = self.instance.shipping_cost
         if "province" in self.fields and "city" in self.fields:
             self.fields["province"].required = self.fields["city"].required = False
         current = Order.LEGACY_STATUS.get(order.status) if order else None
@@ -79,6 +88,8 @@ class AdminOrderForm(DestinationForm):
 
     def clean(self):
         data = super().clean()
+        if "shipping_cost" in data and "shipping_cost" in self.changed_data and data.get("status") not in EDITABLE_ORDER_STATUSES:
+            self.add_error("shipping_cost", "هزینهٔ ارسال را پیش از نهایی کردن سفارش ذخیره کنید.")
         if data.get("province") and not data.get("city") and "city" not in self.errors and (
             not self.instance.pk or self.instance.city or data["province"] != self.instance.province
         ):
@@ -88,7 +99,7 @@ class AdminOrderForm(DestinationForm):
     class Meta:
         model = Order
         fields = ("user", "status", "customer_name", "phone", "email", "shipping_method",
-                  "province", "city", "address", "postal_code", "postal_tracking_code", "customer_note")
+                  "province", "city", "address", "postal_code", "postal_tracking_code", "shipping_cost", "customer_note")
 
 
 class AccountProfileForm(forms.ModelForm):

@@ -89,6 +89,26 @@
   overflow: auto;
 }
 .order-items-panel .inline-group td.original p { display: none; }
+.order-items-panel [hidden] { display: none !important; }
+.order-items-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.order-items-pencil {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  background: #f3f8f5;
+  color: #155e58;
+  border: 1px solid #b5d3c8;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.order-items-pencil:hover, .order-items-pencil:focus-visible { background: #e4f0e9; }
+.order-items-panel .inline-heading { display: none; }
+.order-items-readout { overflow: auto; }
+.order-items-readout table { width: 100%; }
+.order-shipping-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; padding: 12px; }
+.order-shipping-fields label { display: block; margin-block-end: 4px; }
+.order-shipping-fields input { box-sizing: border-box; width: 10rem; }
 .order-items-panel .inline-group table { width: 100%; }
 .order-items-panel .order-product { display: flex; align-items: center; gap: 8px; }
 .order-editor .destination-search, #order_form .destination-search { display: block; margin-block-end: 6px; }

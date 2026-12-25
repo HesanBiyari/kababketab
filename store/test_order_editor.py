@@ -1,8 +1,13 @@
+from datetime import datetime
+from io import BytesIO
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
+from openpyxl import load_workbook
 
-from .models import Book, Order, OrderItem, SepPayment
+from .models import Book, Order, OrderItem, SepPayment, ShippingRate
 
 
 class OrderEditorTests(TestCase):
@@ -58,13 +63,38 @@ class OrderEditorTests(TestCase):
         self.assertEqual((self.book.stock, replacement.stock), (6, 1))
 
     def test_insufficient_stock_leaves_order_unchanged(self):
-        response = self.client.post(self.url, {**self.payload, "items-0-quantity": 7})
+        response = self.client.post(self.url, {**self.payload, "items-0-quantity": 7, "shipping_cost": 55000})
         self.assertContains(response, "کافی نیست")
         self.item.refresh_from_db()
         self.order.refresh_from_db()
         self.book.refresh_from_db()
         self.assertEqual((self.item.quantity, self.order.subtotal, self.book.stock), (1, 10000, 5))
-        self.assertEqual(self.order.shipping_method, "pickup")
+        self.assertEqual((self.order.shipping_method, self.order.shipping_cost), ("pickup", 5000))
+
+    def test_processing_order_can_override_shipping_without_changing_rate(self):
+        self.order.status = "paid"
+        self.order.shipping_cost = 50000
+        self.order.save(update_fields=["status", "shipping_cost"])
+        rate, _ = ShippingRate.objects.update_or_create(code="freight", defaults={"price": 50000})
+        page = self.client.get(self.url)
+        self.assertContains(page, 'aria-label="ویرایش اقلام و مبالغ سفارش"')
+        self.assertContains(page, 'name="shipping_cost" value="50000"')
+
+        payload = {**self.payload, "status": "paid", "shipping_cost": 55000}
+        self.assertRedirects(self.client.post(self.url, payload), self.url)
+        self.order.refresh_from_db()
+        self.book.refresh_from_db()
+        rate.refresh_from_db()
+        self.assertEqual((self.order.status, self.order.shipping_method), ("paid", "freight"))
+        self.assertEqual((self.order.subtotal, self.order.shipping_cost, self.order.total), (36000, 55000, 91000))
+        self.assertEqual((self.book.stock, rate.price), (3, 50000))
+
+    def test_negative_shipping_cost_rejects_all_changes(self):
+        response = self.client.post(self.url, {**self.payload, "shipping_cost": -1})
+        self.assertTrue(response.context["adminform"].form.has_error("shipping_cost", "min_value"))
+        self.order.refresh_from_db()
+        self.item.refresh_from_db()
+        self.assertEqual((self.order.shipping_cost, self.item.quantity), (5000, 1))
 
     def test_create_manual_order_with_item_and_destination(self):
         url = reverse("admin:store_order_add")
@@ -101,7 +131,36 @@ class OrderEditorTests(TestCase):
         SepPayment.objects.create(order=self.order, reservation="1" * 32, terminal=123, amount=150000, state="issued")
         response = self.client.get(self.url)
         self.assertNotContains(response, 'name="items-0-unit_price"')
-        self.assertRedirects(self.client.post(self.url, self.payload), self.url)
+        self.assertNotContains(response, 'name="shipping_cost"')
+        self.assertRedirects(self.client.post(self.url, {**self.payload, "shipping_cost": 55000}), self.url)
         self.order.refresh_from_db()
         self.item.refresh_from_db()
         self.assertEqual((self.item.quantity, self.item.unit_price, self.order.remaining_payment), (1, 10000, 15000))
+
+    def test_captured_payment_keeps_processing_order_amount_locked(self):
+        self.order.status = "paid"
+        self.order.save(update_fields=["status"])
+        SepPayment.objects.create(order=self.order, reservation="2" * 32, terminal=123, amount=150000, state="paid")
+        self.assertNotContains(self.client.get(self.url), "data-order-pencil")
+        payload = {**self.payload, "status": "paid", "shipping_cost": 55000}
+        self.assertRedirects(self.client.post(self.url, payload), self.url)
+        self.order.refresh_from_db()
+        self.item.refresh_from_db()
+        self.assertEqual((self.order.shipping_cost, self.item.quantity), (5000, 1))
+
+    def test_calendar_export_accepts_selected_shamsi_range(self):
+        url = reverse("admin:store-order-export")
+        Order.objects.filter(pk=self.order.pk).update(status="paid", created_at=timezone.make_aware(datetime(2021, 3, 20, 12)))
+        response = self.client.get(url)
+        self.assertContains(response, "انتخاب تاریخ", count=2)
+        self.assertEqual(response.context["calendar"]["years"][1399][1], 30)
+        self.assertEqual(response.context["calendar"]["years"][1400][1], 29)
+
+        response = self.client.post(url, {"start": "۱۳۹۹/۱۲/۳۰", "end": "۱۳۹۹/۱۲/۳۰"})
+        self.assertEqual(response.status_code, 200)
+        with BytesIO(b"".join(response.streaming_content)) as content:
+            workbook = load_workbook(content, read_only=True)
+            try:
+                self.assertEqual(workbook["Orders"]["D2"].value, self.book.title)
+            finally:
+                workbook.close()

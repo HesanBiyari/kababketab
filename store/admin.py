@@ -18,8 +18,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, F, Prefetch, Q, Sum, Value
-from django.db.models.functions import Greatest
+from django.db.models import BigIntegerField, Count, F, Prefetch, Q, Sum, Value
+from django.db.models.functions import Cast, Greatest
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, QueryDict
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, redirect
@@ -34,7 +34,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from .admin_auth import ADMIN_CAPTCHA_SESSION_KEY, CaptchaAdminAuthenticationForm
 from .admin_dates import DispatchDateFilter, JalaliAdminDates, JalaliDateFilter, JalaliModelAdmin
-from .local_dates import JalaliDateField, display_jalali
+from .local_dates import JalaliDateField, display_jalali, jalali_calendar_data
 from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction
 from .wallet_services import process_wallet_transaction, settle_order_discounts
 from .models import PostalDispatchPage, SepPayment
@@ -44,7 +44,7 @@ from .shipping import DESCRIPTIONS
 from .sep import PAYMENT_GRACE
 from .sms import iranian_mobile, notify_order_status
 from .invoices import invoice_response
-from .forms import AdminOrderForm
+from .forms import AdminOrderForm, EDITABLE_ORDER_STATUSES
 
 
 @admin.register(SepPayment)
@@ -274,18 +274,20 @@ class OrderAdmin(JalaliModelAdmin):
     )
     list_per_page = 40
     list_filter = (JalaliDateFilter,)
-    readonly_fields = ("tracking_code", "order_created_at", "subtotal", "shipping_cost", "coupon_discount", "wallet_amount")
+    readonly_fields = ("tracking_code", "order_created_at", "subtotal", "coupon_discount", "wallet_amount")
     fieldsets = (
         ("اطلاعات سفارش", {"fields": ("tracking_code", "order_created_at", "status", "user")}),
         ("مشخصات خریدار", {"fields": ("customer_name", "phone", "email")}),
         ("ارسال و تحویل", {"fields": ("shipping_method", "province", "city", "address", "postal_code", "postal_tracking_code")}),
+        ("هزینهٔ ارسال سفارش", {"fields": ("shipping_cost",)}),
         ("یادداشت مشتری", {"fields": ("customer_note",)}),
     )
     inlines = []
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request).annotate(
-            display_total=Greatest(Value(0), F("subtotal") - F("coupon_discount")) + F("shipping_cost") + F("postal_credit"),
+            display_total=Greatest(Value(0), F("subtotal") - F("coupon_discount"))
+            + Cast("shipping_cost", BigIntegerField()) + F("postal_credit"),
         )
         status = request.GET.get("status__exact")
         if status in dict(Order.STATUS):
@@ -313,9 +315,17 @@ class OrderAdmin(JalaliModelAdmin):
                 return super().changeform_view(request, object_id, form_url, extra_context)
         return super().changeform_view(request, object_id, form_url, extra_context)
 
+    def get_readonly_fields(self, request, obj=None):
+        if obj is not None and not can_edit_order_items(obj):
+            return (*self.readonly_fields, "shipping_cost")
+        return self.readonly_fields
+
     def render_change_form(self, request, context, *args, obj=None, **kwargs):
         if obj:
             context["order_items_locked"] = not can_edit_order_items(obj)
+            if not context["order_items_locked"] and self.has_change_permission(request, obj):
+                context["order_items_editable"] = True
+                context["order_item_rows"] = obj.items.select_related("book").order_by("pk")
             context["order_history"] = LogEntry.objects.filter(
                 content_type=ContentType.objects.get_for_model(obj),
                 object_id=str(obj.pk),
@@ -516,8 +526,9 @@ class OrderAdmin(JalaliModelAdmin):
 
 def can_edit_order_items(order):
     return bool(
-        order and order.status == "pending" and not order.stock_released
+        order and order.status in EDITABLE_ORDER_STATUSES and not order.stock_released
         and not (order.coupon_id or order.coupon_discount or order.wallet_amount)
+        and not order.wallet_transactions.exclude(status="rejected").exists()
         and not order.sep_payments.filter(
             Q(state__in=("verifying", "review", "paid"))
             | Q(state__in=("starting", "issued"), created_at__gt=timezone.now() - PAYMENT_GRACE)
@@ -525,7 +536,9 @@ def can_edit_order_items(order):
     )
 
 def can_add_manual_order_items(order):
-    return order is None or not order.pk or (order.sales_channel == "admin" and can_edit_order_items(order))
+    return order is None or not order.pk or (
+        order.sales_channel == "admin" and order.status == "pending" and can_edit_order_items(order)
+    )
 
 
 class OrderItemForm(forms.ModelForm):
@@ -549,8 +562,12 @@ class OrderItemFormSet(forms.BaseInlineFormSet):
         if not changes:
             return
         order = self.instance
-        if (order.pk and not can_edit_order_items(order)) or self.data.get("status") != "pending":
-            raise ValidationError("برای ویرایش اقلام، سفارش باید در انتظار پرداخت و بدون تعهد مالی باشد.")
+        if self.data.get("status") not in EDITABLE_ORDER_STATUSES:
+            raise ValidationError("تغییر اقلام را پیش از نهایی کردن سفارش ذخیره کنید.")
+        if order.pk and not can_edit_order_items(order):
+            raise ValidationError("ویرایش اقلام برای این سفارش در دسترس نیست.")
+        if not order.pk and self.data.get("status") != "pending":
+            raise ValidationError("سفارش جدیدِ دارای اقلام را ابتدا در وضعیت در انتظار پرداخت ثبت کنید.")
 
         stored_items = {item.pk: item for item in OrderItem.objects.filter(order=order)} if order.pk else {}
         subtotal = sum(item.line_total for item in stored_items.values())
@@ -1508,7 +1525,7 @@ class KababBookAdminSite(admin.AdminSite):
             return excel_response(orders)
         return TemplateResponse(request, "admin/store/order/export.html", {
             **self.each_context(request), "title": "خروجی سفارشات", "form": form,
-            "opts": Order._meta,
+            "opts": Order._meta, "calendar": jalali_calendar_data(timezone.localdate()),
         })
 
     def preview_order_view(self, request, order_id):

@@ -35,6 +35,18 @@ def parse_jalali_day(value):
     return jdatetime.date(*map(int, text.split("/"))).togregorian()
 
 
+def jalali_calendar_data(today):
+    current = display_jalali(today, persian_digits=False)
+    current_year = int(current[:4])
+    # Use the same calendar conversion as the form's server-side validation.
+    years = {}
+    for year in range(current_year - 100, current_year + 21):
+        start = parse_jalali_day(f"{year}/1/1")
+        following = parse_jalali_day(f"{year + 1}/1/1")
+        years[year] = [(start.weekday() + 2) % 7, (following - start).days - (6 * 31 + 5 * 30)]
+    return {"today": current, "years": years}
+
+
 class JalaliDateInput(forms.DateInput):
     def __init__(self, attrs=None):
         super().__init__({"placeholder": "۱۴۰۵/۰۱/۱۵", "dir": "ltr", "size": 12, **(attrs or {})})

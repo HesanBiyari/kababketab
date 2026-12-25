@@ -1,5 +1,5 @@
 {% extends "admin/change_form.html" %}
-{% load admin_modify fa static %}
+{% load admin_modify fa l10n static %}
 
 {% block extrastyle %}
 {{ block.super }}
@@ -22,27 +22,65 @@
       </header>
       <div class="order-editor-details">
         {% for fieldset in adminform %}
-          {% if not forloop.last %}
+          {% if not forloop.last and fieldset.name != 'هزینهٔ ارسال سفارش' %}
             {% include "admin/includes/fieldset.html" with heading_level=3 prefix="order-details" id_prefix=0 id_suffix=forloop.counter0 %}
           {% endif %}
         {% endfor %}
       </div>
     </section>
 
-    <section class="order-panel order-items-panel" aria-label="اقلام و مبالغ سفارش">
-      {% for inline_admin_formset in inline_admin_formsets %}
-        {% include inline_admin_formset.opts.template %}
-      {% endfor %}
-      {% if order_items_locked %}<p class="order-aside-body">ویرایش اقلام برای سفارش‌های در انتظار پرداخت و بدون تعهد مالی فعال است.</p>{% endif %}
+    <section class="order-panel order-items-panel" aria-labelledby="order-items-title"
+             data-order-subtotal="{{ original.subtotal|unlocalize }}" data-order-postal-credit="{{ original.postal_credit|unlocalize }}">
+      <header class="order-panel-header order-items-header">
+        <h2 id="order-items-title">اقلام و مبالغ سفارش</h2>
+        {% if order_items_editable %}
+          <button type="button" class="order-items-pencil" data-order-pencil hidden
+                  aria-controls="order-item-fields order-shipping-fields" aria-label="ویرایش اقلام و مبالغ سفارش" title="ویرایش اقلام و مبالغ سفارش">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5 5 5M4 20l5-1L20 8l-5-5L4 14z"/></svg>
+          </button>
+        {% endif %}
+      </header>
+      {% if order_items_editable %}
+        <div class="order-items-readout" data-order-item-readout hidden>
+          <table>
+            <thead><tr><th scope="col">محصول</th><th scope="col">قیمت واحد (تومان)</th><th scope="col">تعداد</th><th scope="col">مجموع</th></tr></thead>
+            <tbody>
+              {% for item in order_item_rows %}
+                <tr>
+                  <td><span class="order-product">{% if item.book.cover_url %}<img src="{{ item.book.cover_url }}" alt="" width="34" height="48">{% endif %}<span>{{ item.title_snapshot }}{% if item.book_id %}<small>شناسه: {{ item.book.code|default:item.book_id }}</small>{% endif %}</span></span></td>
+                  <td>{{ item.unit_price|fa_num }}</td><td>{{ item.quantity|fa_num }}</td><td>{{ item.line_total|fa_num }} تومان</td>
+                </tr>
+              {% empty %}<tr><td colspan="4">این سفارش هنوز قلمی ندارد.</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      <div id="order-item-fields" {% if adminform.form.is_bound %}data-order-form-bound{% endif %}>
+        {% for inline_admin_formset in inline_admin_formsets %}
+          {% include inline_admin_formset.opts.template %}
+        {% endfor %}
+      </div>
+      {% if order_items_locked %}<p class="order-aside-body">امکان ویرایش اقلام و مبالغ به وضعیت سفارش و پرداخت‌های ثبت‌شده بستگی دارد.</p>{% endif %}
+      {% if order_items_editable %}
+        <div id="order-shipping-fields" class="order-shipping-fields">
+          <div data-order-shipping-select hidden></div>
+          <div>
+            {{ adminform.form.shipping_cost.label_tag }}
+            {{ adminform.form.shipping_cost.errors }}
+            {{ adminform.form.shipping_cost }}
+          </div>
+          <button type="submit" class="button" name="_continue" value="1">ذخیرهٔ سفارش</button>
+        </div>
+      {% endif %}
       <dl class="order-totals">
         <dt>روش ارسال</dt><dd data-order-shipping aria-live="polite">{{ original.get_shipping_method_display|default:"—" }}</dd>
-        <dt>جمع کالاها</dt><dd>{{ original.subtotal|fa_num }} تومان</dd>
+        <dt>جمع کالاها</dt><dd data-order-amount="subtotal">{{ original.subtotal|fa_num }} تومان</dd>
         {% if original.coupon_discount %}<dt>تخفیف</dt><dd>− {{ original.coupon_discount|fa_num }} تومان</dd>{% endif %}
-        <dt>حمل و نقل</dt><dd>{{ original.shipping_cost|fa_num }} تومان</dd>
+        <dt>حمل و نقل</dt><dd data-order-amount="shipping">{{ original.shipping_cost|fa_num }} تومان</dd>
         {% if original.postal_credit %}<dt>اعتبار رهگیری</dt><dd>{{ original.postal_credit|fa_num }} تومان</dd>{% endif %}
-        <dt class="order-grand-total">مجموع سفارش</dt><dd class="order-grand-total">{{ original.total|fa_num }} تومان</dd>
+        <dt class="order-grand-total">مجموع سفارش</dt><dd class="order-grand-total" data-order-amount="total" aria-live="polite">{{ original.total|fa_num }} تومان</dd>
         {% if original.wallet_amount %}<dt>پرداخت از کیف پول</dt><dd>{{ original.wallet_amount|fa_num }} تومان</dd>{% endif %}
-        {% if original.status == 'pending' and original.remaining_payment %}<dt>ماندهٔ قابل پرداخت</dt><dd>{{ original.remaining_payment|fa_num }} تومان</dd>{% endif %}
+        {% if original.status == 'pending' and original.remaining_payment or order_items_editable and original.status == 'pending' %}<dt>ماندهٔ قابل پرداخت</dt><dd data-order-amount="remaining">{{ original.remaining_payment|fa_num }} تومان</dd>{% endif %}
       </dl>
     </section>
   </div>

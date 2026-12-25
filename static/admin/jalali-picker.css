@@ -1,0 +1,32 @@
+.jalali-picker-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: 1rem; }
+.jalali-picker { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.jalali-picker [hidden] { display: none !important; }
+.jalali-picker-panel {
+  position: absolute;
+  inset-block-start: calc(100% + .35rem);
+  inset-inline-start: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  width: min(18rem, calc(100vw - 3rem));
+  padding: .65rem;
+  background: var(--body-bg);
+  color: var(--body-fg);
+  border: 1px solid var(--border-color);
+  border-radius: .5rem;
+  box-shadow: 0 6px 20px #0002;
+}
+.jalali-picker-controls { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin-block-end: .4rem; }
+.jalali-picker-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .2rem; text-align: center; }
+.jalali-picker-days span { padding-block: .3rem; }
+.jalali-picker-days button {
+  min-height: 2rem;
+  padding: .15rem;
+  border: 1px solid var(--border-color);
+  border-radius: .3rem;
+  background: var(--body-bg);
+  color: var(--body-fg);
+  font: inherit;
+  cursor: pointer;
+}
+.jalali-picker-days button[aria-current] { border-color: var(--primary); font-weight: bold; }
+.jalali-picker-days button:hover, .jalali-picker-days button[aria-pressed="true"] { background: var(--button-bg); color: var(--button-fg); }
