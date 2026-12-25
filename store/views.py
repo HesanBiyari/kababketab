@@ -13,7 +13,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 from .forms import AccountProfileForm, DeliveryAddressForm, CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Book, BookShelf, BookShelfItem, Category, DeliveryAddress, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
@@ -290,26 +290,52 @@ def _request_grouping_enabled(request):
     return is_work_grouping_enabled(getattr(request, "maintenance_settings", None))
 
 
+def _edition_books(code):
+    return (
+        Book.objects.filter(source_work_code=code).exclude(source_work_code="")
+        .select_related("publisher", "author")
+        .only(
+            "pk", "title", "title_latin", "slug", "public_slug", "code", "source_work_code",
+            "translator", "price", "sale_price", "stock", "cover_url", "isbn", "format_size",
+            "pages", "publication_year", "cover_type", "edition_number",
+            "publisher__id", "publisher__name", "publisher__discount_percent",
+            "author__id", "author__name",
+        )
+        .order_by("-stock", "pk")
+    )
+
+
+@require_safe
 def work_detail(request, code):
     if not re.fullmatch(r"[0-9]{1,40}", code):
         raise Http404
-    book = Book.objects.filter(source_work_code=code).only("slug", "public_slug", "code", "title_latin")
-    book = book.order_by("-stock", "pk").first()
+    editions = _edition_books(code)
+    book = editions.first()
     if book is None:
         raise Http404
     if not _request_grouping_enabled(request):
         return redirect(book.get_absolute_url())
-    return book_detail(request, book.slug, work_page=True)
+    selected_id = request.GET.get("edition", "")
+    selected = None
+    if re.fullmatch(r"[0-9]{1,18}", selected_id):
+        selected = editions.filter(pk=int(selected_id)).first()
+    if selected:
+        editions = editions.order_by(Case(When(pk=selected.pk, then=0), default=1), "-stock", "pk")
+    page = Paginator(editions, EDITION_PAGE_SIZE).get_page(request.GET.get("editions"))
+    return render(request, "store/work_detail.html", {
+        "book": book, "editions": page.object_list, "edition_page": page, "selected_edition": selected,
+        "canonical_url": request.build_absolute_uri(reverse("work_detail", args=[code])),
+    })
 
 
-def book_detail(request, slug=None, work_page=False, public_slug=None, edition_id=None, edition_label=None):
+def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_label=None):
     if slug is not None:
         lookup = {"slug": slug}
     elif public_slug is not None:
         lookup = {"public_slug": public_slug}
     else:
         lookup = {"pk": edition_id}
-    if (slug is not None or edition_id is not None) and not work_page and request.method in {"GET", "HEAD"}:
+    if (slug is not None or edition_id is not None) and request.method in {"GET", "HEAD"}:
         legacy = get_object_or_404(Book.objects.only("slug", "public_slug", "code", "title_latin"), **lookup)
         destination = legacy.get_absolute_url()
         if destination != request.path:
@@ -328,20 +354,13 @@ def book_detail(request, slug=None, work_page=False, public_slug=None, edition_i
     grouping_enabled = _request_grouping_enabled(request)
     editions = Book.objects.none()
     edition_page = None
+    comparison_url = ""
     if grouping_enabled and book.source_work_code:
-        editions = (
-            Book.objects.filter(source_work_code=book.source_work_code).exclude(source_work_code="")
-            .select_related("publisher", "author")
-            .only(
-                "pk", "title", "title_latin", "slug", "public_slug", "code", "source_work_code",
-                "translator", "price", "sale_price", "stock", "cover_url",
-                "publisher__id", "publisher__name", "publisher__discount_percent",
-                "author__id", "author__name",
-            )
-            .order_by("-stock", "pk")
-        )
+        editions = _edition_books(book.source_work_code)
         edition_page = Paginator(editions, EDITION_PAGE_SIZE).get_page(request.GET.get("editions"))
         editions = edition_page.object_list
+        if edition_page.paginator.count > 1:
+            comparison_url = f"{book.get_work_url(grouping_enabled=True)}?edition={book.pk}"
     # Do not DISTINCT/sort entire book, author and publisher rows (including
     # long descriptions) across potentially hundreds of thousands of matches.
     category_ids = [category.pk for category in book.categories.all()]
@@ -355,7 +374,7 @@ def book_detail(request, slug=None, work_page=False, public_slug=None, edition_i
     ratings = [review.rating for review in book.reviews.all()]
     rating_count = len(ratings)
     rating_value = sum(ratings) / rating_count if rating_count else 0
-    return render(request, "store/book_detail.html", {"book": book, "form": form, "related": related, "editions": editions, "edition_page": edition_page, "work_page": work_page, "work_grouping_enabled": grouping_enabled, "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count, "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "", "canonical_url": request.build_absolute_uri(book.get_work_url(grouping_enabled=grouping_enabled) if work_page else book.get_absolute_url())})
+    return render(request, "store/book_detail.html", {"book": book, "form": form, "related": related, "editions": editions, "edition_page": edition_page, "comparison_url": comparison_url, "work_grouping_enabled": grouping_enabled, "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count, "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "", "canonical_url": request.build_absolute_uri(book.get_absolute_url())})
 
 def _cart_lines(request):
     cart = request.session.get("cart", {})

@@ -214,6 +214,13 @@
 .search-book-purchase .price { margin: 0; }
 .search-book-purchase .btn { text-align: center; }
 .search-book-purchase .addbtn { min-height: 44px; }
+.product-edition-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem .8rem; margin-block-end: .6rem; }
+.product-edition-heading h1 { margin: 0; }
+.product-edition-heading a { flex-shrink: 0; }
+.edition-comparison-header h1 { font-size: clamp(1.35rem, 3vw, 2rem); margin: .25rem 0; }
+.edition-comparison-header > a { color: #155e58; text-decoration: underline; }
+.search-results [data-selected-edition] { border-color: #228480; background: #f2faf8; }
+.edition-selection { display: inline-block; margin-block-end: .35rem; padding: .15rem .5rem; border-radius: .25rem; color: #154e49; background: #d7eee9; font-size: .82rem; }
 @media (max-width: 1080px) {
   .search-results .search-book {
     grid-template-columns: clamp(65px, 13vw, 105px) minmax(0, 1fr) minmax(115px, .8fr);

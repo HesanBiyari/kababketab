@@ -38,10 +38,30 @@ class EditionStorefrontTests(TestCase):
         self.assertEqual(detail.context["book"], self.selected)
         self.assertCountEqual(detail.context["editions"], [self.selected, self.other])
         self.assertContains(detail, f'href="{self.other.get_absolute_url()}"')
+        comparison_url = f"/work/79446/?edition={self.selected.pk}"
+        self.assertContains(detail, f'data-edition-compare href="{comparison_url}"')
+        self.assertContains(detail, "مقایسهٔ ۲ نسخه")
+        comparison = self.client.get(comparison_url)
+        self.assertTemplateUsed(comparison, "store/work_detail.html")
+        self.assertEqual(list(comparison.context["editions"]), [self.selected, self.other])
+        self.assertContains(comparison, "data-selected-edition", count=1)
+        self.assertContains(comparison, "نسخهٔ انتخاب‌شده")
+        self.assertContains(comparison, f'href="{self.other.get_absolute_url()}"')
+        self.assertNotContains(comparison, "data-cart-add")
+        self.assertEqual(comparison.context["canonical_url"], "http://testserver/work/79446/")
+        self.client.force_login(get_user_model().objects.create_user(username="book-comparator", is_staff=True))
+        self.assertContains(self.client.get(comparison_url), "data-cart-add", count=2)
         self.assertRedirects(
             self.client.get(reverse("book_detail", args=[self.selected.slug]) + "?ref=partner"),
             url + "?ref=partner", status_code=301,
         )
+
+    def test_single_edition_has_no_comparison_button_or_cross_group_selection(self):
+        single = Book.objects.create(title="نسخهٔ تکی", slug="single-edition", source_work_code="999", price=1000)
+        self.assertNotContains(self.client.get(single.get_absolute_url()), "data-edition-compare")
+        response = self.client.get(reverse("work_detail", args=["79446"]), {"edition": single.pk})
+        self.assertIsNone(response.context["selected_edition"])
+        self.assertNotContains(response, "data-selected-edition")
 
     def test_full_title_matches_punctuation_spaces_and_spelling(self):
         query = {"q": "دفتر یادداشتهای داستایوفسکی：برادران کارامازوف"}

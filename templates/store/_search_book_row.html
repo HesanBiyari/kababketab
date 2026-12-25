@@ -1,6 +1,6 @@
 {% load fa book_media %}
 {% with book_url=book.get_absolute_url %}
-<article class="bookcard search-book">
+<article class="bookcard search-book"{% if comparison and book.pk == selected_edition.pk %} data-selected-edition{% endif %}>
   <a class="cover" data-book-link href="{{ book_url }}" aria-label="{{ book.title }}">
     {% if book.cover_url %}
       <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" loading="lazy" decoding="async">
@@ -9,6 +9,7 @@
     {% endif %}
   </a>
   <div class="bookinfo">
+    {% if comparison and book.pk == selected_edition.pk %}<span class="edition-selection">نسخهٔ انتخاب‌شده</span>{% endif %}
     <h3><a href="{{ book_url }}">{{ book.title|book_display_title }}</a></h3>
     {% if book.title_latin %}<p class="book-latin-title" dir="ltr">{{ book.title_latin }}</p>{% endif %}
     {% if book.author %}<p>نویسنده <b>{{ book.author.name }}</b></p>{% endif %}
@@ -25,9 +26,8 @@
     {% if book.edition_number %}<div><dt>نوبت چاپ</dt><dd>{{ book.edition_number|fa_num }}</dd></div>{% endif %}
   </dl>
   <div class="search-book-purchase">
-    {% if not book.stock %}<span class="search-book-availability">ناموجود</span>{% endif %}
+    {% if not book.stock %}<span class="search-book-availability">ناموجود</span>{% elif comparison or not request.catalog_mode %}<span class="search-book-availability is-available">موجود</span>{% endif %}
     {% if book.stock and not request.catalog_mode %}
-      <span class="search-book-availability is-available">موجود</span>
       <div class="price">
         {% if book.discount_amount %}<del>{{ book.price|fa_num }} تومان</del>{% endif %}
         <strong>{{ book.current_price|fa_num }} <small>تومان</small></strong>

@@ -1,0 +1,18 @@
+{% extends "store/base.html" %}
+{% load fa %}
+{% block title %}مقایسهٔ نسخه‌های {{ book.title }} | کباب و کتاب{% endblock %}
+{% block meta_description %}مقایسهٔ ناشر، مترجم، مشخصات و موجودی نسخه‌های کتاب {{ book.title }} در کباب و کتاب.{% endblock %}
+{% block content %}
+<nav class="crumb" aria-label="مسیر صفحه"><a href="{% url 'home' %}">خانه</a> » <a href="{% url 'book_list' %}">فروشگاه</a> » مقایسهٔ نسخه‌ها</nav>
+<header class="edition-comparison-header">
+  <h1>مقایسهٔ نسخه‌های {{ book.title }}</h1>
+  {% if selected_edition %}<a href="{{ selected_edition.get_absolute_url }}">بازگشت به نسخهٔ انتخاب‌شده</a>{% endif %}
+</header>
+<section class="section" aria-labelledby="edition-list">
+  <div class="sectionhead"><h2 id="edition-list">{{ edition_page.paginator.count|fa_num }} نسخه از این اثر</h2></div>
+  <div class="bookgrid search-results">
+    {% for edition in editions %}{% include "store/_search_book_row.html" with book=edition comparison=True %}{% endfor %}
+  </div>
+  {% numbered_pages edition_page 'editions' 'edition-list' %}
+</section>
+{% endblock %}
