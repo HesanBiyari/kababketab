@@ -4,6 +4,7 @@
 {% block extrastyle %}
 {{ block.super }}
 <link rel="stylesheet" href="{% static 'admin/order-editor.css' %}">
+<script defer src="{% static 'admin/order-editor.js' %}"></script>
 {% endblock %}
 
 {% block content_subtitle %}{% if not original or is_popup %}{{ block.super }}{% endif %}{% endblock %}
@@ -32,7 +33,9 @@
       {% for inline_admin_formset in inline_admin_formsets %}
         {% include inline_admin_formset.opts.template %}
       {% endfor %}
+      {% if order_items_locked %}<p class="order-aside-body">ویرایش اقلام برای سفارش‌های در انتظار پرداخت و بدون تعهد مالی فعال است.</p>{% endif %}
       <dl class="order-totals">
+        <dt>روش ارسال</dt><dd data-order-shipping aria-live="polite">{{ original.get_shipping_method_display|default:"—" }}</dd>
         <dt>جمع کالاها</dt><dd>{{ original.subtotal|fa_num }} تومان</dd>
         {% if original.coupon_discount %}<dt>تخفیف</dt><dd>− {{ original.coupon_discount|fa_num }} تومان</dd>{% endif %}
         <dt>حمل و نقل</dt><dd>{{ original.shipping_cost|fa_num }} تومان</dd>

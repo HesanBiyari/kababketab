@@ -138,9 +138,19 @@ class AuditTests(TestCase):
 
     def test_catalog_mode_does_not_expose_offer(self):
         from .models import StoreSetting
+        url = reverse("book_list")
+        query = {"q": self.book.title}
+        self.assertNotContains(self.client.get(url, query), "data-cart-add")
+        self.book.stock = 1
+        self.book.save(update_fields=["stock"])
+        self.assertContains(self.client.get(url, query), "data-cart-add")
         settings = StoreSetting.load()
         settings.catalog_mode = True
         settings.save()
+        search = self.client.get(url, query)
+        self.assertContains(search, "search-book")
+        self.assertContains(search, "اطلاعات بیشتر")
+        self.assertNotContains(search, "data-cart-add")
         html = self.client.get(self.book.get_absolute_url()).content.decode()
         data = json.loads(re.search(r'application/ld\+json">(.*?)</script>', html, re.S)[1])
         self.assertNotIn("offers", data)

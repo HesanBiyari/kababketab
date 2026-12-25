@@ -69,7 +69,9 @@
 <span class="count">{{ page_obj.paginator.count }} کتاب — صفحهٔ {{ page_obj.number }} از {{ page_obj.paginator.num_pages }}</span>
 </form>
 <div class="bookgrid{% if query %} search-results{% endif %}">
-{% for book in books %}{% include 'store/_book_card.html' with book=book %}{% empty %}
+{% for book in books %}
+  {% if query %}{% include 'store/_search_book_row.html' %}{% else %}{% include 'store/_book_card.html' %}{% endif %}
+{% empty %}
 <div class="empty">کتابی با این مشخصات پیدا نشد. <a href="{% url 'home' %}?chat=1" data-open-support>برای موجودی یا قیمت از پشتیبانی بپرسید</a>.</div>
 {% endfor %}
 </div>

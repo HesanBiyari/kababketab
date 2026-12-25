@@ -1,0 +1,43 @@
+{% load fa book_media %}
+{% work_url book as book_url %}
+<article class="bookcard search-book">
+  <a class="cover" data-book-link href="{{ book_url }}" aria-label="{{ book.title }}">
+    {% if book.cover_url %}
+      <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" loading="lazy" decoding="async">
+    {% else %}
+      <span class="coverplaceholder">{% include 'store/_icon.html' with icon='book' only %}</span>
+    {% endif %}
+  </a>
+  <div class="bookinfo">
+    <h3><a href="{{ book_url }}">{{ book.title|book_display_title }}</a></h3>
+    {% if book.title_latin %}<p class="book-latin-title" dir="ltr">{{ book.title_latin }}</p>{% endif %}
+    {% if book.author %}<p>نویسنده <b>{{ book.author.name }}</b></p>{% endif %}
+    {% if book.translator %}<p>مترجم <b>{{ book.translator }}</b></p>{% endif %}
+    {% if book.publisher %}<p>ناشر <b>{{ book.publisher.name|publisher_display_name }}</b></p>{% endif %}
+  </div>
+  <dl class="search-book-facts">
+    {% if book.isbn %}<div><dt>شابک</dt><dd><bdi>{{ book.isbn }}</bdi></dd></div>{% endif %}
+    {% if book.format_size %}<div><dt>قطع</dt><dd>{{ book.format_size }}</dd></div>{% endif %}
+    {% if book.pages %}<div><dt>تعداد صفحات</dt><dd>{{ book.pages|fa_num }}</dd></div>{% endif %}
+    {% if book.publication_year %}<div><dt>سال انتشار</dt><dd>{{ book.publication_year|stringformat:"d" }}</dd></div>{% endif %}
+    {% if book.cover_type %}<div><dt>نوع جلد</dt><dd>{{ book.cover_type }}</dd></div>{% endif %}
+    {% if book.edition_number %}<div><dt>نوبت چاپ</dt><dd>{{ book.edition_number|fa_num }}</dd></div>{% endif %}
+  </dl>
+  <div class="search-book-purchase">
+    {% if not book.stock %}<span class="search-book-availability">ناموجود</span>{% endif %}
+    {% if book.stock and not request.catalog_mode %}
+      <span class="search-book-availability is-available">موجود</span>
+      <div class="price">
+        {% if book.discount_amount %}<del>{{ book.price|fa_num }} تومان</del>{% endif %}
+        <strong>{{ book.current_price|fa_num }} <small>تومان</small></strong>
+      </div>
+      <form method="post" data-cart-add action="{% url 'cart_add' book.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="addbtn" aria-label="افزودن {{ book.title }} به سبد خرید">افزودن به سبد خرید</button>
+      </form>
+    {% else %}
+      <a class="btn outline" href="{{ book_url }}">اطلاعات بیشتر</a>
+    {% endif %}
+  </div>
+</article>

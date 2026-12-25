@@ -91,6 +91,7 @@
 .order-items-panel .inline-group td.original p { display: none; }
 .order-items-panel .inline-group table { width: 100%; }
 .order-items-panel .order-product { display: flex; align-items: center; gap: 8px; }
+.order-items-panel .inline-group input[type="number"] { box-sizing: border-box; width: 7rem; }
 .order-product img { object-fit: contain; }
 .order-product small { display: block; }
 .order-totals {
@@ -100,6 +101,7 @@
   max-width: 340px;
   margin: 12px 12px 16px;
   margin-inline-start: auto;
+  color: #23463f;
 }
 .order-totals dd { margin: 0; text-align: end; }
 .order-totals .order-grand-total { border-block-start: 1px solid #d5e5dd; padding-block-start: 6px; font-weight: 700; }

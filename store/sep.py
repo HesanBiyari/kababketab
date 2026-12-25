@@ -1,9 +1,11 @@
 import json
+import logging
 import re
 import secrets
 from datetime import timedelta
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.error import HTTPError
 from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -26,6 +28,7 @@ VERIFY = "https://sep.shaparak.ir/verifyTxnRandomSessionkey/ipg/VerifyTransactio
 RESERVATION_AGE = timedelta(minutes=60)
 PAYMENT_GRACE = timedelta(minutes=55)
 VERIFY_LEASE = timedelta(minutes=2)
+logger = logging.getLogger(__name__)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -49,8 +52,16 @@ def post_json(url, payload):
     return result
 
 
+def new_reservation():
+    # The prefix preserves the request format of tokens issued before the Int64 fix.
+    return "s" + secrets.token_hex(16)[1:]
+
+
 def session_key(payment):
-    return salted_hmac("store.sep.transaction", payment.reservation, algorithm="sha256").hexdigest()[:32]
+    digest = salted_hmac("store.sep.transaction", payment.reservation, algorithm="sha256").hexdigest()
+    if payment.reservation.startswith("s"):
+        return int(digest[:16], 16) & (2**63 - 1) or 1
+    return digest[:32]
 
 
 @never_cache
@@ -84,7 +95,7 @@ def start(request):
         if order.checkout_key and order.created_at <= timezone.now() - RESERVATION_AGE:
             return result_page(request, "failed")
         payment = SepPayment.objects.create(
-            order=order, reservation=secrets.token_hex(16),
+            order=order, reservation=new_reservation(),
             terminal=int(settings.SEP_TERMINAL_ID), amount=order.remaining_payment * 10,
         )
     return issue_token(request, payment)
@@ -102,7 +113,7 @@ def start_wallet_topup(request, wallet, amount):
         if previous and previous.state in {"starting", "verifying", "review"}:
             return result_page(request, "waiting", wallet_topup=True)
         payment = SepPayment.objects.create(
-            topup_user=request.user, reservation=secrets.token_hex(16),
+            topup_user=request.user, reservation=new_reservation(),
             terminal=int(settings.SEP_TERMINAL_ID), amount=amount * 10,
         )
     return issue_token(request, payment)
@@ -116,7 +127,8 @@ def issue_token(request, payment):
             "ResNum": payment.reservation, "RedirectUrl": callback_url, "TokenExpiryInMin": 20,
             "TxnRandomSessionKey": session_key(payment),
         })
-    except (OSError, ValueError):
+    except (OSError, ValueError) as error:
+        log_request_error("token", payment.pk, error)
         # No token was exposed to the browser.
         payment.state = "failed"
         payment.save(update_fields=["state"])
@@ -130,6 +142,11 @@ def issue_token(request, payment):
     payment.state = "issued"
     payment.save(update_fields=["token", "state"])
     return gateway_page(request, token)
+
+
+def log_request_error(operation, payment_id, error):
+    reason = f"HTTP {error.code}" if isinstance(error, HTTPError) else type(error).__name__
+    logger.warning("SEP %s request failed for payment %s (%s).", operation, payment_id, reason)
 
 
 def gateway_page(request, token):
@@ -155,7 +172,8 @@ def verify(payment_id):
             "RefNum": payment.reference, "TerminalNumber": payment.terminal,
             "TxnRandomSessionKey": session_key(payment),
         })
-    except (OSError, ValueError):
+    except (OSError, ValueError) as error:
+        log_request_error("verify", payment.pk, error)
         SepPayment.objects.filter(pk=payment.pk, verification_started_at=started).update(verification_started_at=None)
         return payment
     return finish_verification(payment_id, started, reply)
@@ -200,8 +218,12 @@ def finish_verification(payment_id, started, reply):
                 note=f"پرداخت سامان {payment.reservation}",
             )
     else:
-        # A duplicate verification or inconsistent reply needs reconciliation.
         payment.state = "review"
+        result_code = reply.get("ResultCode")
+        logger.warning(
+            "SEP verification requires review for payment %s (result code %s).",
+            payment.pk, result_code if type(result_code) is int else "unavailable",
+        )
     payment.save(update_fields=["state", "rrn"])
     return payment
 
@@ -210,7 +232,7 @@ def finish_verification(payment_id, started, reply):
 @never_cache
 @require_POST
 def callback(request, key):
-    if not re.fullmatch(r"[a-f0-9]{32}", key) or request.POST.get("ResNum") != key:
+    if not re.fullmatch(r"(?:[a-f0-9]{32}|s[a-f0-9]{31})", key) or request.POST.get("ResNum") != key:
         return result_page(request, "failed")
     try:
         with transaction.atomic():
@@ -232,6 +254,8 @@ def callback(request, key):
                 order = Order.objects.select_for_update().get(pk=payment.order_id) if payment.order_id else None
                 eligible = payment.topup_user_id or (order.status == "pending" and not order.stock_released)
                 payment.state = "verifying" if eligible else "review"
+                if not eligible:
+                    logger.warning("SEP callback requires review for payment %s (order ineligible).", payment.pk)
                 payment.save(update_fields=["reference", "state"])
             elif not payment.reference or payment.reference != ref:
                 return result_page(request, "failed")

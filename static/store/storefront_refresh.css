@@ -170,22 +170,66 @@
 }
 
 .bookgrid.search-results { grid-template-columns: minmax(0, 1fr); }
-.search-results .bookcard {
+.search-results .search-book {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(56px, 12vw, 106px);
-  align-items: start;
-  gap: 8px 14px;
+  grid-template-columns: clamp(75px, 10vw, 120px) minmax(0, 1fr) minmax(125px, .7fr) minmax(115px, .6fr);
+  grid-template-areas: "cover info purchase facts";
+  align-items: stretch;
+  gap: 12px 16px;
+  padding: 12px;
+  border-radius: 10px;
 }
-.search-results .bookcard > .cover {
-  grid-column: 2;
-  grid-row: 1 / span 2;
+.search-book > .cover {
+  grid-area: cover;
+  align-self: start;
   width: 100%;
   height: auto;
   aspect-ratio: 2 / 3;
 }
-.search-results .bookcard > .bookinfo,
-.search-results .bookcard > form { grid-column: 1; }
-.search-results .bookcard > form { grid-row: 2; justify-self: start; }
+.search-book > .bookinfo { grid-area: info; min-width: 0; padding: 0; overflow-wrap: anywhere; }
+.search-book .bookinfo h3 { margin: 0 0 .45rem; height: auto; font-size: 1rem; }
+.search-book .bookinfo p { margin: .25rem 0; }
+.search-book .book-latin-title { text-align: right; }
+.search-book-facts {
+  grid-area: facts;
+  min-width: 0;
+  margin: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .79rem;
+}
+.search-book-facts:empty { display: none; }
+.search-book-facts div { display: flex; flex-wrap: wrap; column-gap: .4rem; }
+.search-book-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.search-book-purchase {
+  grid-area: purchase;
+  display: grid;
+  align-content: end;
+  gap: .35rem;
+  min-width: 0;
+}
+.search-book-availability { color: var(--muted); font-size: .82rem; }
+.search-book-availability.is-available { color: #176452; }
+.search-book-purchase .price { margin: 0; }
+.search-book-purchase .btn { text-align: center; }
+.search-book-purchase .addbtn { min-height: 44px; }
+@media (max-width: 1080px) {
+  .search-results .search-book {
+    grid-template-columns: clamp(65px, 13vw, 105px) minmax(0, 1fr) minmax(115px, .8fr);
+    grid-template-areas: "cover info purchase" "cover facts purchase";
+  }
+  .search-book-facts { padding: 0; border: 0; }
+}
+@media (max-width: 500px) {
+  .search-results .search-book {
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-areas: "cover info" "facts facts" "purchase purchase";
+    gap: 10px 12px;
+  }
+  .search-book-facts { display: flex; flex-wrap: wrap; gap: .15rem .65rem; }
+  .search-book-purchase { padding-block-start: 8px; border-block-start: 1px solid var(--line); }
+}
 
 .publisher-heading { display: flex; align-items: center; gap: .75rem; }
 .publisher-heading img { object-fit: contain; }
@@ -197,7 +241,7 @@
   background: #fff;
 }
 .storefront-sticky .storefront-nav { position: relative; }
-.storefront-sticky .header .search { min-width: 0; }
+.storefront-sticky .header .search { min-width: 0; z-index: 31; }
 .storefront-sticky .header .search input { min-width: 0; }
 @media (max-width: 820px) {
   .storefront-sticky .header {

@@ -1,11 +1,13 @@
 import csv
 import io
 import logging
+from collections import Counter
 from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin.models import LogEntry
+from django.contrib.admin.utils import unquote
 from django.contrib.contenttypes.models import ContentType
 from django import forms
 from datetime import timedelta
@@ -18,7 +20,7 @@ from django.db import transaction
 from django.db.models import Count, F, Prefetch, Q, Sum, Value
 from django.db.models.functions import Greatest
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, QueryDict
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
@@ -38,6 +40,7 @@ from .models import PostalDispatchPage, SepPayment
 from .postal_dispatch import render_dispatch_upload
 from .order_export import build_order_workbook
 from .shipping import DESCRIPTIONS
+from .sep import PAYMENT_GRACE
 from .sms import iranian_mobile, notify_order_status
 from .invoices import invoice_response
 
@@ -296,8 +299,18 @@ class OrderAdmin(JalaliModelAdmin):
             form.base_fields["user"].label = "حساب مشتری"
         return form
 
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        if request.method == "POST" and object_id is not None:
+            with transaction.atomic():
+                order = self.get_object(request, unquote(object_id))
+                if order:
+                    Order.objects.select_for_update().filter(pk=order.pk).first()
+                return super().changeform_view(request, object_id, form_url, extra_context)
+        return super().changeform_view(request, object_id, form_url, extra_context)
+
     def render_change_form(self, request, context, *args, obj=None, **kwargs):
         if obj:
+            context["order_items_locked"] = not can_edit_order_items(obj)
             context["order_history"] = LogEntry.objects.filter(
                 content_type=ContentType.objects.get_for_model(obj),
                 object_id=str(obj.pk),
@@ -487,13 +500,119 @@ class OrderAdmin(JalaliModelAdmin):
             ):
                 notify_order_status(obj)
 
+
+def can_edit_order_items(order):
+    return bool(
+        order and order.status == "pending" and not order.stock_released
+        and not (order.coupon_id or order.coupon_discount or order.wallet_amount)
+        and not order.sep_payments.filter(
+            Q(state__in=("verifying", "review", "paid"))
+            | Q(state__in=("starting", "issued"), created_at__gt=timezone.now() - PAYMENT_GRACE)
+        ).exists()
+    )
+
+
+class OrderItemForm(forms.ModelForm):
+    class Meta:
+        model = OrderItem
+        fields = ("book", "unit_price", "quantity")
+        labels = {"book": "انتخاب کتاب"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "book" in self.fields and self.instance.pk and not self.instance.book_id:
+            self.fields["book"].required = False
+
+
+class OrderItemFormSet(forms.BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+        changes = [form for form in self.forms if form.has_changed()]
+        if not changes:
+            return
+        order = self.instance
+        if not can_edit_order_items(order) or self.data.get("status") != "pending":
+            raise ValidationError("برای ویرایش اقلام، سفارش باید در انتظار پرداخت و بدون تعهد مالی باشد.")
+
+        stored_items = {
+            item.pk: item for item in OrderItem.objects.filter(order=order)
+        }
+        subtotal = sum(item.line_total for item in stored_items.values())
+        stock_delta = Counter()
+        item_ids = [form.instance.pk for form in self.forms if form.instance.pk]
+        if len(item_ids) != len(set(item_ids)):
+            raise ValidationError("هر قلم سفارش فقط یک بار قابل ویرایش است.")
+        for form in changes:
+            item = form.instance
+            previous = stored_items.get(item.pk)
+            if previous is None:
+                raise ValidationError("فقط اقلام ثبت‌شدهٔ همین سفارش قابل ویرایش‌اند.")
+            if item.quantity < 1:
+                raise ValidationError("تعداد هر کتاب باید دست‌کم یک باشد.")
+            subtotal += item.line_total - previous.line_total
+            if previous.book_id:
+                stock_delta[previous.book_id] += previous.quantity
+            if item.book_id:
+                stock_delta[item.book_id] -= item.quantity
+
+        if subtotal > 2_147_483_647:
+            raise ValidationError("جمع اقلام سفارش از حداکثر مبلغ مجاز بیشتر است.")
+        stock_updates = []
+        book_ids = [pk for pk, delta in stock_delta.items() if delta]
+        for book in Book.objects.select_for_update().filter(pk__in=book_ids).order_by("pk"):
+            book.stock += stock_delta[book.pk]
+            if book.stock < 0:
+                raise ValidationError("موجودی «%(title)s» برای تعداد درخواستی کافی نیست.", params={"title": book.title})
+            stock_updates.append(book)
+        self.item_subtotal = subtotal
+        self.stock_updates = stock_updates
+
+    def save_existing(self, form, instance, commit=True):
+        if "book" in form.changed_data:
+            book = instance.book
+            instance.title_snapshot = book.title
+            instance.list_price_snapshot = book.price
+            instance.discount_snapshot = book.publisher.discount_percent if book.publisher_id else 0
+            instance.publisher_snapshot = book.publisher.name if book.publisher_id else ""
+        return super().save_existing(form, instance, commit)
+
+    def save(self, commit=True):
+        items = super().save(commit=commit)
+        if items and commit:
+            Book.objects.bulk_update(self.stock_updates, ["stock"])
+            self.instance.subtotal = self.item_subtotal
+            self.instance.save(update_fields=["subtotal"])
+        return items
+
+
 class OrderItemInline(admin.TabularInline):
     model = OrderItem
+    form = OrderItemForm
+    formset = OrderItemFormSet
+    autocomplete_fields = ("book",)
     verbose_name_plural = "اقلام سفارش"
     extra = 0
+    max_num = 0
     can_delete = False
-    fields = ("product", "unit_price", "quantity", "line_total")
-    readonly_fields = fields
+    fields = ("product", "book", "unit_price", "quantity", "line_total")
+    readonly_fields = ("product", "line_total")
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def get_fields(self, request, obj=None):
+        if not can_edit_order_items(obj):
+            return ("product", "unit_price", "quantity", "line_total")
+        if not request.user.has_perm("store.view_book") and not request.user.has_perm("store.change_book"):
+            return ("product", "unit_price", "quantity", "line_total")
+        return self.fields
+
+    def get_readonly_fields(self, request, obj=None):
+        if not can_edit_order_items(obj):
+            return ("product", "unit_price", "quantity", "line_total")
+        return self.readonly_fields
 
     @admin.display(description="محصول")
     def product(self, item):
@@ -514,7 +633,6 @@ class OrderItemInline(admin.TabularInline):
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("book")
-    max_num = 0
 
 OrderAdmin.inlines = [OrderItemInline]
 

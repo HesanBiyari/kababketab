@@ -24,11 +24,14 @@ class SepTests(TestCase):
             response = self.client.post(reverse("sep_start"))
             self.assertContains(response, "test-token")
             self.assertEqual(api.call_args.args[1]["Amount"], 80000)
+            session_key = api.call_args.args[1]["TxnRandomSessionKey"]
+            self.assertIs(type(session_key), int)
+            self.assertTrue(0 < session_key < 2**63)
         payment = SepPayment.objects.get()
         url = reverse("sep_callback", args=[payment.reservation])
         payload = dict(ResNum=payment.reservation, RefNum="receipt", State="OK", Status="2",
                        TerminalId="123", Amount="80000", Token="test-token")
-        return url, payload
+        return url, payload, session_key
 
     def test_guest_must_register_before_token_is_requested(self):
         with patch("store.sep.post_json") as api:
@@ -45,7 +48,7 @@ class SepTests(TestCase):
         self.assertEqual(self.client.session["last_order_id"], self.order.pk)
 
     def test_guest_callback_and_repeat(self):
-        url, payload = self.start_payment()
+        url, payload, session_key = self.start_payment()
         guest = Client(enforce_csrf_checks=True)
         with patch("store.sep.post_json", return_value={
             "Success": True, "ResultCode": 0, "TransactionDetail": {
@@ -58,13 +61,16 @@ class SepTests(TestCase):
             self.assertContains(response, self.order.tracking_code)
             self.assertContains(guest.post(url, payload), "555")
             api.assert_called_once()
+            self.assertEqual(api.call_args.args[1]["TxnRandomSessionKey"], session_key)
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, "paid")
 
     def test_mismatch_and_timeout(self):
-        url, payload = self.start_payment()
-        with patch("store.sep.post_json", side_effect=TimeoutError):
+        url, payload, _ = self.start_payment()
+        with patch("store.sep.post_json", side_effect=TimeoutError), self.assertLogs("store.sep", "WARNING") as logs:
             self.client.post(url, payload)
+        self.assertIn("TimeoutError", logs.output[0])
+        self.assertNotIn(payload["RefNum"], logs.output[0])
         self.assertEqual(SepPayment.objects.get().state, "verifying")
         with patch("store.sep.post_json", return_value={
             "Success": True, "ResultCode": 0, "TransactionDetail": {
@@ -75,6 +81,21 @@ class SepTests(TestCase):
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, "pending")
         self.assertEqual(SepPayment.objects.get().state, "review")
+
+    def test_legacy_token_uses_its_original_key_format(self):
+        payment = SepPayment.objects.create(
+            order=self.order, reservation="a" * 32, token="legacy-token", terminal=123, amount=80000, state="issued",
+        )
+        url = reverse("sep_callback", args=[payment.reservation])
+        with patch("store.sep.post_json", return_value={"Success": False, "ResultCode": -2}) as api:
+            self.client.post(url, {
+                "ResNum": payment.reservation, "RefNum": "legacy-ref", "State": "OK", "Status": "2",
+                "TerminalId": "123", "Amount": "80000",
+            })
+        self.assertRegex(api.call_args.args[1]["TxnRandomSessionKey"], r"^[a-f0-9]{32}$")
+        payment.refresh_from_db()
+        self.assertEqual(payment.state, "review")
+
 
 @override_settings(SEP_TERMINAL_ID="123", SEP_PUBLIC_ORIGIN="https://shop.example")
 class WalletGatewayTests(TestCase):
