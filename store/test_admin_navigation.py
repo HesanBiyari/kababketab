@@ -161,14 +161,14 @@ class OrderListQuickStatusTests(TestCase):
 
     def test_manual_status_button_updates_any_order_status_and_redirects_to_tab(self):
         self.client.force_login(self.manager)
-        next_url = reverse("admin:store_order_changelist") + "?status__exact=preparing"
+        next_url = reverse("admin:store_order_changelist") + "?status__exact=in_review"
         response = self.client.post(
             reverse("admin:store-order-preview", args=[self.order.pk]) + "?" + urlencode({"next": next_url}),
-            {"manual_status": "1", "status": "preparing"},
+            {"manual_status": "1", "status": "in_review"},
         )
         self.assertRedirects(response, next_url, fetch_redirect_response=False)
         self.order.refresh_from_db()
-        self.assertEqual(self.order.status, "preparing")
+        self.assertEqual(self.order.status, "in_review")
         filtered = self.client.get(next_url)
         self.assertEqual([order.pk for order in filtered.context["cl"].result_list], [self.order.pk])
 

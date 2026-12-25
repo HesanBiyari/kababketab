@@ -358,7 +358,6 @@ class Order(models.Model):
         ("pending", "در انتظار پرداخت"),
         ("in_review", "در انتظار بررسی"),
         ("paid", "در حال انجام"),
-        ("preparing", "در حال آماده‌سازی"),
         ("ready", "آماده"),
         ("shipped", "ارسال‌شده"),
         ("delivered", "تکمیل‌شده"),
@@ -367,8 +366,9 @@ class Order(models.Model):
         ("incomplete", "ناقص"),
         ("price_difference", "اختلاف قیمت"),
         ("ordered", "سفارش داده‌شده"),
-        ("refunded", "مستردشده"),
     ]
+    LEGACY_STATUS = {"preparing": "paid", "refunded": "cancelled"}
+    STATUS_CHOICES = STATUS + [("preparing", "در حال انجام"), ("refunded", "لغوشده")]
     SALES_CHANNELS = [("web", "فروشگاه اینترنتی"), ("admin", "مدیر وب")]
     sales_channel = models.CharField("کانال فروش", max_length=12, choices=SALES_CHANNELS, blank=True)
     SHIPPING = [("tehran_express", "پیک ویژه تهران با بیمه"), ("tehran_courier", "پیک تهران (بازهٔ ۱۵ تا ۲۱)"), ("post_insured", "پست پیشتاز با بسته‌بندی ویژه و بیمه"), ("post_standard", "پست پیشتاز با بسته‌بندی معمولی"), ("freight", "ارسال با باربری"), ("pickup", "تحویل حضوری تهران")]
@@ -385,7 +385,7 @@ class Order(models.Model):
     city = models.CharField("شهر", max_length=80, blank=True)
     shipping_method = models.CharField("روش ارسال", max_length=24, choices=SHIPPING)
     received_at = models.DateTimeField("تاریخ دریافت", null=True, blank=True)
-    status = models.CharField("وضعیت", max_length=16, choices=STATUS, default="pending")
+    status = models.CharField("وضعیت", max_length=16, choices=STATUS_CHOICES, default="pending")
     subtotal = models.PositiveIntegerField("جمع کالا (تومان)")
     shipping_cost = models.PositiveIntegerField("هزینه ارسال (تومان)", default=0)
     postal_credit = models.PositiveIntegerField("اعتبار رهگیری (تومان)", default=0)

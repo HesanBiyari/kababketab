@@ -91,6 +91,7 @@
 .order-items-panel .inline-group td.original p { display: none; }
 .order-items-panel .inline-group table { width: 100%; }
 .order-items-panel .order-product { display: flex; align-items: center; gap: 8px; }
+.order-editor .destination-search, #order_form .destination-search { display: block; margin-block-end: 6px; }
 .order-items-panel .inline-group input[type="number"] { box-sizing: border-box; width: 7rem; }
 .order-product img { object-fit: contain; }
 .order-product small { display: block; }

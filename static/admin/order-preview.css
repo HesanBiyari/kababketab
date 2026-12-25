@@ -30,14 +30,16 @@
 
 .kb-order-status-buttons {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
-  min-width: 212px;
+  grid-template-columns: repeat(6, 27px);
+  gap: 3px;
+  width: max-content;
 }
 .kb-order-status-btn {
   cursor: pointer;
   box-sizing: border-box;
-  padding: 4px 6px;
+  position: relative;
+  min-height: 26px;
+  padding: 1px 2px;
   border: 1px solid var(--border-color, #cbd5df);
   border-radius: 6px;
   background: var(--darkened-bg, #f0f4f7);
@@ -48,6 +50,21 @@
   line-height: 1.65;
   text-align: center;
   transition: border-color .15s, background-color .15s, color .15s, transform .1s;
+}
+.kb-order-status-btn:is(:hover, :focus-visible)::after {
+  content: attr(data-label);
+  position: absolute;
+  z-index: 4;
+  inset-block-end: calc(100% + 4px);
+  inset-inline-start: 50%;
+  transform: translateX(50%);
+  white-space: nowrap;
+  border-radius: 6px;
+  padding: 5px 9px;
+  background: #173a40;
+  color: #fff;
+  font-size: 15px;
+  pointer-events: none;
 }
 .kb-order-status-btn:hover:not(:disabled) {
   border-color: #155e58;

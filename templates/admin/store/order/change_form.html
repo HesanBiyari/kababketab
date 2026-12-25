@@ -92,5 +92,10 @@
 {% else %}{{ block.super }}{% endif %}
 {% endblock %}
 
+{% block after_field_sets %}
+{{ block.super }}
+{% include "store/_destination_fields.html" with form=adminform.form %}
+{% endblock %}
+
 {% block inline_field_sets %}{% if not original or is_popup %}{{ block.super }}{% endif %}{% endblock %}
 {% block submit_buttons_bottom %}{% if not original or is_popup %}{{ block.super }}{% endif %}{% endblock %}

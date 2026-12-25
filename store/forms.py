@@ -19,6 +19,8 @@ class DestinationForm(forms.ModelForm):
 
     def __init__(self, *args, legacy_delivery=None, **kwargs):
         super().__init__(*args, **kwargs)
+        if not {"province", "city", "address"} <= self.fields.keys():
+            return
         destinations = cities_by_province()
         self.destination_choices = {
             province: [(city, city) for city in cities]
@@ -49,7 +51,7 @@ class DestinationForm(forms.ModelForm):
         data = super().clean()
         pair = data.get("province"), data.get("city")
         # A nonstandard legacy destination can only reuse the original delivery details.
-        if pair == self.legacy_pair and (
+        if pair == getattr(self, "legacy_pair", None) and (
             data.get("address") != self.legacy_delivery.address.strip()
             or data.get("postal_code") != self.legacy_delivery.postal_code.strip()
         ):
@@ -62,6 +64,31 @@ class DeliveryAddressForm(DestinationForm):
         model = DeliveryAddress
         fields = ("province", "city", "address", "postal_code")
         widgets = {"address": forms.Textarea(attrs={"rows": 3})}
+
+class AdminOrderForm(DestinationForm):
+    def __init__(self, *args, **kwargs):
+        order = kwargs.get("instance")
+        super().__init__(*args, legacy_delivery=order, **kwargs)
+        if "province" in self.fields and "city" in self.fields:
+            self.fields["province"].required = self.fields["city"].required = False
+        current = Order.LEGACY_STATUS.get(order.status) if order else None
+        if "status" in self.fields:
+            self.fields["status"].choices = [
+                (order.status if code == current else code, label) for code, label in Order.STATUS
+            ]
+
+    def clean(self):
+        data = super().clean()
+        if data.get("province") and not data.get("city") and "city" not in self.errors and (
+            not self.instance.pk or self.instance.city or data["province"] != self.instance.province
+        ):
+            self.add_error("city", "شهر را انتخاب کنید.")
+        return data
+
+    class Meta:
+        model = Order
+        fields = ("user", "status", "customer_name", "phone", "email", "shipping_method",
+                  "province", "city", "address", "postal_code", "postal_tracking_code", "customer_note")
 
 
 class AccountProfileForm(forms.ModelForm):

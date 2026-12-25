@@ -1,6 +1,7 @@
 import csv
 import io
 import logging
+import secrets
 from collections import Counter
 from urllib.parse import urlencode
 
@@ -43,6 +44,7 @@ from .shipping import DESCRIPTIONS
 from .sep import PAYMENT_GRACE
 from .sms import iranian_mobile, notify_order_status
 from .invoices import invoice_response
+from .forms import AdminOrderForm
 
 
 @admin.register(SepPayment)
@@ -259,6 +261,7 @@ def render_postal_labels(request, orders):
 
 @admin.register(Order)
 class OrderAdmin(JalaliModelAdmin):
+    form = AdminOrderForm
     change_form_template = "admin/store/order/change_form.html"
     change_list_template = "admin/store/order/change_list.html"
     list_display = ("order_label", "created_at", "status_badge", "billing", "order_total", "quick_status", "row_actions")
@@ -286,7 +289,9 @@ class OrderAdmin(JalaliModelAdmin):
         )
         status = request.GET.get("status__exact")
         if status in dict(Order.STATUS):
-            queryset = queryset.filter(status=status)
+            queryset = queryset.filter(status__in=[status, *(
+                old for old, replacement in Order.LEGACY_STATUS.items() if replacement == status
+            )])
         return queryset
 
     @admin.display(description="تاریخ ثبت")
@@ -328,6 +333,8 @@ class OrderAdmin(JalaliModelAdmin):
         selected = params.pop("status__exact", [""])[-1]
         params.pop("p", None)
         counts = dict(super().get_queryset(request).order_by().values("status").annotate(n=Count("pk")).values_list("status", "n"))
+        for old, replacement in Order.LEGACY_STATUS.items():
+            counts[replacement] = counts.get(replacement, 0) + counts.pop(old, 0)
         tabs = []
         for value, label in [("", "همه"), *Order.STATUS]:
             query = params.copy()
@@ -392,15 +399,17 @@ class OrderAdmin(JalaliModelAdmin):
         base_query = getattr(order, "_kb_changelist_base_query", "")
         changelist_url = reverse("admin:store_order_changelist")
         items = []
-        for code, label in Order.STATUS:
+        symbols = ("پرد", "برر", "انج", "آما", "ارس", "تک", "لغو", "نام", "ناق", "اخت", "سف")
+        displayed_status = Order.LEGACY_STATUS.get(order.status, order.status)
+        for (code, label), symbol in zip(Order.STATUS, symbols, strict=True):
             query = QueryDict(base_query, mutable=True)
             query["status__exact"] = code
             target_url = f"{changelist_url}?{query.urlencode()}"
             action_url = reverse("admin:store-order-preview", args=[order.pk]) + "?" + urlencode({"next": target_url})
-            items.append((code, label, action_url, code == order.status))
+            items.append((code, label, symbol, action_url, code == displayed_status))
         buttons = format_html_join(
             "",
-            '<button type="submit" class="kb-order-status-btn{}" form="{}" formaction="{}" formmethod="post" name="status" value="{}"{}>{}</button>',
+            '<button type="submit" class="kb-order-status-btn{}" form="{}" formaction="{}" formmethod="post" name="status" value="{}"{} aria-label="{}" data-label="{}">{}</button>',
             (
                 (
                     " is-current" if current else "",
@@ -409,8 +418,10 @@ class OrderAdmin(JalaliModelAdmin):
                     code,
                     mark_safe(' aria-current="true" disabled') if current else "",
                     label,
+                    label,
+                    symbol,
                 )
-                for code, label, action_url, current in items
+                for code, label, symbol, action_url, current in items
             ),
         )
         return format_html('<div class="kb-order-status-buttons">{}</div>', buttons)
@@ -488,6 +499,8 @@ class OrderAdmin(JalaliModelAdmin):
             )
             if not change:
                 obj.sales_channel = "admin"
+                obj.tracking_code = secrets.token_hex(8).upper()
+                obj.subtotal = 0
             if obj.status == "delivered" and not obj.received_at:
                 obj.received_at = timezone.now()
             super().save_model(request, obj, form, change)
@@ -511,6 +524,9 @@ def can_edit_order_items(order):
         ).exists()
     )
 
+def can_add_manual_order_items(order):
+    return order is None or not order.pk or (order.sales_channel == "admin" and can_edit_order_items(order))
+
 
 class OrderItemForm(forms.ModelForm):
     class Meta:
@@ -533,12 +549,10 @@ class OrderItemFormSet(forms.BaseInlineFormSet):
         if not changes:
             return
         order = self.instance
-        if not can_edit_order_items(order) or self.data.get("status") != "pending":
+        if (order.pk and not can_edit_order_items(order)) or self.data.get("status") != "pending":
             raise ValidationError("برای ویرایش اقلام، سفارش باید در انتظار پرداخت و بدون تعهد مالی باشد.")
 
-        stored_items = {
-            item.pk: item for item in OrderItem.objects.filter(order=order)
-        }
+        stored_items = {item.pk: item for item in OrderItem.objects.filter(order=order)} if order.pk else {}
         subtotal = sum(item.line_total for item in stored_items.values())
         stock_delta = Counter()
         item_ids = [form.instance.pk for form in self.forms if form.instance.pk]
@@ -547,12 +561,12 @@ class OrderItemFormSet(forms.BaseInlineFormSet):
         for form in changes:
             item = form.instance
             previous = stored_items.get(item.pk)
-            if previous is None:
+            if previous is None and (item.pk or self.max_num == 0 or not can_add_manual_order_items(order)):
                 raise ValidationError("فقط اقلام ثبت‌شدهٔ همین سفارش قابل ویرایش‌اند.")
             if item.quantity < 1:
                 raise ValidationError("تعداد هر کتاب باید دست‌کم یک باشد.")
-            subtotal += item.line_total - previous.line_total
-            if previous.book_id:
+            subtotal += item.line_total - (previous.line_total if previous else 0)
+            if previous and previous.book_id:
                 stock_delta[previous.book_id] += previous.quantity
             if item.book_id:
                 stock_delta[item.book_id] -= item.quantity
@@ -569,13 +583,20 @@ class OrderItemFormSet(forms.BaseInlineFormSet):
         self.item_subtotal = subtotal
         self.stock_updates = stock_updates
 
+    def set_book_snapshot(self, instance):
+        book = instance.book
+        instance.title_snapshot = book.title
+        instance.list_price_snapshot = book.price
+        instance.discount_snapshot = book.publisher.discount_percent if book.publisher_id else 0
+        instance.publisher_snapshot = book.publisher.name if book.publisher_id else ""
+
+    def save_new(self, form, commit=True):
+        self.set_book_snapshot(form.instance)
+        return super().save_new(form, commit)
+
     def save_existing(self, form, instance, commit=True):
         if "book" in form.changed_data:
-            book = instance.book
-            instance.title_snapshot = book.title
-            instance.list_price_snapshot = book.price
-            instance.discount_snapshot = book.publisher.discount_percent if book.publisher_id else 0
-            instance.publisher_snapshot = book.publisher.name if book.publisher_id else ""
+            self.set_book_snapshot(instance)
         return super().save_existing(form, instance, commit)
 
     def save(self, commit=True):
@@ -594,23 +615,26 @@ class OrderItemInline(admin.TabularInline):
     autocomplete_fields = ("book",)
     verbose_name_plural = "اقلام سفارش"
     extra = 0
-    max_num = 0
     can_delete = False
     fields = ("product", "book", "unit_price", "quantity", "line_total")
     readonly_fields = ("product", "line_total")
 
     def has_add_permission(self, request, obj=None):
-        return False
+        return (
+            can_add_manual_order_items(obj)
+            and (request.user.has_perm("store.view_book") or request.user.has_perm("store.change_book"))
+            and super().has_add_permission(request, obj)
+        )
 
     def get_fields(self, request, obj=None):
-        if not can_edit_order_items(obj):
+        if obj is not None and not can_edit_order_items(obj):
             return ("product", "unit_price", "quantity", "line_total")
         if not request.user.has_perm("store.view_book") and not request.user.has_perm("store.change_book"):
             return ("product", "unit_price", "quantity", "line_total")
         return self.fields
 
     def get_readonly_fields(self, request, obj=None):
-        if not can_edit_order_items(obj):
+        if obj is not None and not can_edit_order_items(obj):
             return ("product", "unit_price", "quantity", "line_total")
         return self.readonly_fields
 

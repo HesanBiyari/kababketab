@@ -135,11 +135,11 @@ class SMSTests(TestCase):
         order = SimpleNamespace(pk=123, tracking_code="KB-123", phone="09123456789", postal_tracking_code="123456789")
         with patch("store.sms.send_pattern") as send:
             for status, pattern, params in (
-                ("preparing", "status", {"order_code": "KB-123", "order_status": dict(Order.STATUS)["preparing"]}),
+                ("preparing", "status", {"order_code": "KB-123", "order_status": "در حال انجام"}),
                 ("shipped", "shipped", {"order_code": "KB-123", "postal_tracking_code": "123456789"}),
             ):
                 order.status = status
-                order.get_status_display = lambda: dict(Order.STATUS)[order.status]
+                order.get_status_display = lambda: dict(Order.STATUS_CHOICES)[order.status]
                 send.reset_mock()
                 with self.captureOnCommitCallbacks(execute=True):
                     notify_order_status(order)

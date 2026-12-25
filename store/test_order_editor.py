@@ -66,6 +66,37 @@ class OrderEditorTests(TestCase):
         self.assertEqual((self.item.quantity, self.order.subtotal, self.book.stock), (1, 10000, 5))
         self.assertEqual(self.order.shipping_method, "pickup")
 
+    def test_create_manual_order_with_item_and_destination(self):
+        url = reverse("admin:store_order_add")
+        page = self.client.get(url)
+        self.assertContains(page, 'id="destination-choices"')
+        self.assertNotContains(page, 'value="preparing"')
+        self.assertNotContains(page, 'value="refunded"')
+        payload = {
+            **self.payload, "items-INITIAL_FORMS": 0, "items-0-id": "",
+            "province": "کرمان", "city": "بم",
+        }
+        rejected = self.client.post(url, {**payload, "city": "شیراز"})
+        self.assertContains(rejected, "شهر باید متعلق")
+        self.assertEqual(Order.objects.count(), 1)
+        response = self.client.post(url, payload)
+        self.assertEqual(response.status_code, 302)
+        created = Order.objects.exclude(pk=self.order.pk).get()
+        self.assertRegex(created.tracking_code, r"^[A-F0-9]{16}$")
+        self.assertEqual((created.sales_channel, created.subtotal, created.city), ("admin", 36000, "بم"))
+        self.assertEqual(created.items.get().book, self.book)
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.stock, 2)
+
+    def test_create_empty_manual_order_assigns_unique_code_and_subtotal(self):
+        payload = {key: value for key, value in self.payload.items() if not key.startswith("items-0")}
+        payload.update({"items-TOTAL_FORMS": 0, "items-INITIAL_FORMS": 0})
+        for _ in range(2):
+            self.assertEqual(self.client.post(reverse("admin:store_order_add"), payload).status_code, 302)
+        orders = Order.objects.filter(sales_channel="admin")
+        self.assertEqual(len(set(orders.values_list("tracking_code", flat=True))), 2)
+        self.assertEqual(set(orders.values_list("subtotal", flat=True)), {0})
+
     def test_issued_payment_protects_order_amount_from_admin_post(self):
         SepPayment.objects.create(order=self.order, reservation="1" * 32, terminal=123, amount=150000, state="issued")
         response = self.client.get(self.url)
