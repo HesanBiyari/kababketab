@@ -50,11 +50,14 @@ def limited_book_cards(queryset, limit):
 
 
 def _persian_field(field):
-    return Replace(Replace(F(field), Value("ي"), Value("ی"), output_field=TextField()), Value("ك"), Value("ک"), output_field=TextField())
+    value = F(field)
+    for source, target in (("ي", "ی"), ("ى", "ی"), ("ك", "ک")):
+        value = Replace(value, Value(source), Value(target), output_field=TextField())
+    return value
 
 
-def _search_text(value):
-    return " ".join(value.replace("\x00", "").split())[:100].translate(str.maketrans("يك", "یک"))
+def _search_text(value, limit=100):
+    return " ".join(value.replace("\x00", "").split())[:limit].translate(str.maketrans("يىك", "ییک"))
 
 
 def _catalog_search(books, query, fields):
@@ -66,8 +69,13 @@ def _catalog_search(books, query, fields):
 
 def _title_words(field, query):
     words = Q()
-    for word in dict.fromkeys(query.split()):
-        words &= Q(**{field + "__icontains": word})
+    for word in dict.fromkeys(re.findall(r"[^\W_]+", query)):
+        if word.endswith("های") and len(word) > 3:
+            word = word[:-3]
+        match = Q(**{field + "__icontains": word})
+        if word in {"داستایفسکی", "داستایوفسکی"}:
+            match = Q(**{field + "__icontains": "داستایفسکی"}) | Q(**{field + "__icontains": "داستایوفسکی"})
+        words &= match
     return words
 
 
@@ -133,13 +141,21 @@ def _filter_number(value, max_digits=18):
 
 
 def book_suggestions(request):
-    query = _search_text(request.GET.get("q", ""))
+    query = _search_text(request.GET.get("q", ""), limit=240)
     if len(query) < 2:
         return JsonResponse({"books": []})
-    books, fields = _catalog_search(Book.objects.only("title", "slug"), query, {"title": "title"})
-    words = _title_words(fields["title"], query)
-    books = books.filter(words | Q(title_latin__icontains=query)).annotate(
-        rank=Case(When(Q(**{fields["title"] + "__istartswith": query}), then=Value(0)), default=Value(1))
+    books, fields = _catalog_search(
+        Book.objects.only("title", "slug", "public_slug", "code", "title_latin"), query, {"title": "title"},
+    )
+    title = fields["title"]
+    words = _title_words(title, query)
+    books = books.filter(words | Q(title_latin__icontains=query) | Q(code__iexact=query)).annotate(
+        rank=Case(
+            When(Q(**{title + "__iexact": query}) | Q(code__iexact=query), then=Value(0)),
+            When(Q(**{title + "__istartswith": query}), then=Value(1)),
+            When(Q(**{title + "__icontains": query}), then=Value(2)),
+            default=Value(3),
+        )
     ).order_by("rank", "title", "pk")[:8]
     return JsonResponse({"books": [
         {"title": book.title, "url": book.get_absolute_url()} for book in books
@@ -148,7 +164,7 @@ def book_suggestions(request):
 
 def book_list(request):
     books = Book.objects.select_related("author", "publisher").all()
-    query = _search_text(request.GET.get("q", ""))
+    query = _search_text(request.GET.get("q", ""), limit=240)
     category = request.GET.get("category", "").replace("\x00", "")
     publisher = request.GET.get("publisher", "").replace("\x00", "")
     if query:
@@ -157,7 +173,7 @@ def book_list(request):
             "translator": "translator", "description": "description",
         })
         title = fields["title"]
-        matching = Q(isbn__icontains=query)
+        matching = Q(isbn__icontains=query) | Q(code__iexact=query)
         for key in ("title", "author", "publisher", "translator"):
             matching |= Q(**{fields[key] + "__icontains": query})
         normalized = query.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
@@ -172,7 +188,7 @@ def book_list(request):
         title_words = _title_words(title, query)
         books = books.filter(matching | title_words | Q(title_latin__icontains=query) | Q(**{fields["description"] + "__icontains": query}))
         books = books.annotate(search_rank=Case(
-            When(Q(**{title + "__iexact": query}) | Q(isbn__iexact=query), then=Value(0)),
+            When(Q(**{title + "__iexact": query}) | Q(isbn__iexact=query) | Q(code__iexact=query), then=Value(0)),
             When(Q(**{title + "__istartswith": query}), then=Value(1)),
             When(Q(**{title + "__icontains": query}), then=Value(2)),
             When(title_words, then=Value(3)),
@@ -277,7 +293,7 @@ def _request_grouping_enabled(request):
 def work_detail(request, code):
     if not re.fullmatch(r"[0-9]{1,40}", code):
         raise Http404
-    book = Book.objects.filter(source_work_code=code).exclude(source_work_code="").only("slug")
+    book = Book.objects.filter(source_work_code=code).only("slug", "public_slug", "code", "title_latin")
     book = book.order_by("-stock", "pk").first()
     if book is None:
         raise Http404
@@ -286,12 +302,25 @@ def work_detail(request, code):
     return book_detail(request, book.slug, work_page=True)
 
 
-def book_detail(request, slug, work_page=False):
-    book = get_object_or_404(Book.objects.select_related("publisher", "author").prefetch_related("categories", "reviews"), slug=slug)
+def book_detail(request, slug=None, work_page=False, public_slug=None, edition_id=None, edition_label=None):
+    if slug is not None:
+        lookup = {"slug": slug}
+    elif public_slug is not None:
+        lookup = {"public_slug": public_slug}
+    else:
+        lookup = {"pk": edition_id}
+    if (slug is not None or edition_id is not None) and not work_page and request.method in {"GET", "HEAD"}:
+        legacy = get_object_or_404(Book.objects.only("slug", "public_slug", "code", "title_latin"), **lookup)
+        destination = legacy.get_absolute_url()
+        if destination != request.path:
+            query_string = request.GET.urlencode()
+            return redirect(destination + (f"?{query_string}" if query_string else ""), permanent=True)
+    book = get_object_or_404(Book.objects.select_related("publisher", "author").prefetch_related("categories", "reviews"), **lookup)
     form = ReviewForm()
     if request.method == "POST":
         if not request.user.is_authenticated:
-            messages.info(request, "برای ثبت دیدگاه ابتدا وارد شوید."); return redirect(f"/accounts/login/?next={book.get_absolute_url()}")
+            messages.info(request, "برای ثبت دیدگاه ابتدا وارد شوید.")
+            return redirect(f"{reverse('login')}?next={book.get_absolute_url()}")
         form = ReviewForm(request.POST)
         if form.is_valid():
             Review.objects.update_or_create(book=book, user=request.user, defaults=form.cleaned_data)
@@ -304,7 +333,7 @@ def book_detail(request, slug, work_page=False):
             Book.objects.filter(source_work_code=book.source_work_code).exclude(source_work_code="")
             .select_related("publisher", "author")
             .only(
-                "pk", "title", "title_latin", "slug", "code", "source_work_code",
+                "pk", "title", "title_latin", "slug", "public_slug", "code", "source_work_code",
                 "translator", "price", "sale_price", "stock", "cover_url",
                 "publisher__id", "publisher__name", "publisher__discount_percent",
                 "author__id", "author__name",
@@ -444,7 +473,7 @@ def cart_remove(request, book_id):
 @login_required(login_url="register")
 def checkout(request):
     mobile = VerifiedMobile.objects.filter(user=request.user).first()
-    if not mobile:
+    if not mobile and not (request.user.is_active and request.user.is_staff):
         return redirect(f"{reverse('mobile_login')}?next={reverse('checkout')}")
     checkout_key = request.POST.get("checkout_key", "")
     if request.method == "POST" and len(checkout_key) == 64:
@@ -472,7 +501,7 @@ def checkout(request):
         saved = addresses.first()
     destination = saved or delivery or latest
     initial = {
-        "phone": "0" + mobile.phone[-10:],
+        "phone": "0" + mobile.phone[-10:] if mobile else (latest.phone if latest else ""),
         "customer_name": request.user.get_full_name() or (latest.customer_name if latest else ""),
         "email": request.user.email or (latest.email if latest else ""),
         "province": destination.province if destination else "",
@@ -485,7 +514,7 @@ def checkout(request):
         book_count=sum(line["quantity"] for line in lines),
         legacy_delivery=delivery if not saved else None,
     )
-    form.fields["phone"].disabled = True
+    form.fields["phone"].disabled = mobile is not None
     extras_form = CheckoutExtrasForm(request.POST or None)
     wallet = WalletAccount.objects.filter(user=request.user).first() if request.user.is_authenticated else None
 

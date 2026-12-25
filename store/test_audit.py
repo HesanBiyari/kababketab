@@ -62,7 +62,7 @@ class AuditTests(TestCase):
         from django.test.utils import CaptureQueriesContext
         with CaptureQueriesContext(connection) as queries:
             response = self.client.get("/page/special/")
-        self.assertContains(response, "/product/b1/")
+        self.assertContains(response, Book.objects.get(slug="b1").get_absolute_url())
         self.assertLessEqual(len(queries), 10)
 
     def test_bad_image_rejected(self):

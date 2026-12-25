@@ -730,7 +730,7 @@ class CatalogModeForm(forms.ModelForm):
     class Meta:
         model = StoreSetting
         fields = ("catalog_mode",)
-        help_texts = {"catalog_mode": "با فعال شدن، خرید و پرداخت برای همه کاربران حتی مدیران غیرفعال می‌شود؛ مدیریت فروشگاه همچنان فعال است."}
+        help_texts = {"catalog_mode": "قیمت و امکان خرید فقط برای کارکنانی نمایش داده می‌شود که وارد حساب مدیریتی شده‌اند."}
 
 
 class MaintenanceSettingsForm(forms.ModelForm):

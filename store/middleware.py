@@ -8,6 +8,7 @@ from django.db.models import F
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import redirect
 from django.template.loader import get_template
+from django.utils.cache import add_never_cache_headers, patch_vary_headers
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.http import escape_leading_slashes
 
@@ -28,7 +29,18 @@ class MaintenanceMiddleware:
             return self.get_response(request)
         config = StoreSetting.objects.filter(pk=1).first()
         request.maintenance_settings = config
-        request.catalog_mode = bool(config and config.catalog_mode)
+        catalog_enabled = bool(config and config.catalog_mode)
+        staff_storefront = catalog_enabled and request.user.is_active and request.user.is_staff
+        request.catalog_mode = catalog_enabled and not staff_storefront
+
+        def storefront_response():
+            response = self.get_response(request)
+            if catalog_enabled:
+                patch_vary_headers(response, ["Cookie"])
+            if staff_storefront:
+                add_never_cache_headers(response)
+            return response
+
         if config is not None and config.work_grouping_enabled is not None:
             request.work_grouping_enabled = bool(config.work_grouping_enabled)
         else:
@@ -39,14 +51,14 @@ class MaintenanceMiddleware:
             return response
 
         if not config or not config.maintenance_enabled:
-            return self.get_response(request)
+            return storefront_response()
 
         if path.startswith("/payment/sep/callback/"):
             return self.get_response(request)
         user = request.user
         if user.is_authenticated and user.is_active:
             if user.is_staff or user.groups.filter(pk__in=config.maintenance_roles.values("pk")).exists():
-                return self.get_response(request)
+                return storefront_response()
 
         key = config.maintenance_bypass_key
         if key:
@@ -119,7 +131,12 @@ class RateLimitMiddleware:
 
     def process_view(self, request, view, args, kwargs):
         name = request.resolver_match.view_name
-        scope = {"support_messages": "tickets", "shop": "book_list", "register": "login", "mobile_login": "login", "verify_existing_account": "login"}.get(name, name)
+        scope = {
+            "support_messages": "tickets", "shop": "book_list", "register": "login",
+            "mobile_login": "login", "verify_existing_account": "login",
+            "book_permalink": "book_detail", "book_permalink_pending": "book_detail",
+            "work_detail": "book_detail",
+        }.get(name, name)
         rule = settings.RATELIMIT_RULES.get(scope, {}).get("GET" if request.method == "HEAD" else request.method)
         if not rule:
             return None

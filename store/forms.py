@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model
 
 from .destinations import canonical_name, cities_by_province
 from .models import DeliveryAddress, Order, ReturnRequest, Review, SupportTicket, ShippingRate
-from .utils import normalize_phone
+from .sms import iranian_mobile
 from .shipping import DESCRIPTIONS, METHODS, is_tehran_city, shipping_available, shipping_cost
 
 class ReviewForm(forms.ModelForm):
@@ -118,7 +118,10 @@ class CheckoutForm(DestinationForm):
         ]
 
     def clean_phone(self):
-        return normalize_phone(self.cleaned_data["phone"])
+        phone = iranian_mobile(self.cleaned_data["phone"])
+        if not phone:
+            raise forms.ValidationError("شماره موبایل ایران را وارد کنید.")
+        return "0" + phone[-10:]
 
     def clean(self):
         cleaned = super().clean()

@@ -197,13 +197,12 @@ class PublicPagesTests(SetupMixin, TestCase):
         VerifiedMobile.objects.create(user=staff, phone="+989120000001")
         self.client.force_login(staff)
         detail = self.client.get(self.book.get_absolute_url())
-        self.assertNotContains(detail, "data-cart-add")
+        self.assertContains(detail, "data-cart-add")
         self.assertRedirects(
             self.client.post(reverse("cart_add", args=[self.book.pk]), {"quantity": 1}),
-            reverse("book_list"),
+            reverse("cart"),
         )
-        self.assertRedirects(self.client.get(reverse("checkout")), reverse("book_list"))
-        self.assertRedirects(self.client.post(reverse("sep_start")), reverse("book_list"))
+        self.assertEqual(self.client.get(reverse("checkout")).status_code, 200)
         self.assertFalse(Order.objects.exists())
 
         self.client.logout()

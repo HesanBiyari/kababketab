@@ -187,7 +187,7 @@
   aspect-ratio: 2 / 3;
 }
 .search-book > .bookinfo { grid-area: info; min-width: 0; padding: 0; overflow-wrap: anywhere; }
-.search-book .bookinfo h3 { margin: 0 0 .45rem; height: auto; font-size: 1rem; }
+.search-results .search-book .bookinfo h3 { display: block; margin: 0 0 .45rem; height: auto; font-size: 1rem; }
 .search-book .bookinfo p { margin: .25rem 0; }
 .search-book .book-latin-title { text-align: right; }
 .search-book-facts {

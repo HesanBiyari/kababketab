@@ -1,5 +1,5 @@
 {% load fa book_media %}
-{% work_url book as book_url %}
+{% with book_url=book.get_absolute_url %}
 <article class="bookcard search-book">
   <a class="cover" data-book-link href="{{ book_url }}" aria-label="{{ book.title }}">
     {% if book.cover_url %}
@@ -16,6 +16,7 @@
     {% if book.publisher %}<p>ناشر <b>{{ book.publisher.name|publisher_display_name }}</b></p>{% endif %}
   </div>
   <dl class="search-book-facts">
+    {% if book.code %}<div><dt>کد کتاب</dt><dd><bdi>{{ book.code }}</bdi></dd></div>{% endif %}
     {% if book.isbn %}<div><dt>شابک</dt><dd><bdi>{{ book.isbn }}</bdi></dd></div>{% endif %}
     {% if book.format_size %}<div><dt>قطع</dt><dd>{{ book.format_size }}</dd></div>{% endif %}
     {% if book.pages %}<div><dt>تعداد صفحات</dt><dd>{{ book.pages|fa_num }}</dd></div>{% endif %}
@@ -41,3 +42,4 @@
     {% endif %}
   </div>
 </article>
+{% endwith %}

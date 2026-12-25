@@ -1,11 +1,11 @@
 {% load fa book_media %}{% comment %}کارت کتاب — هم در شبکهٔ صفحهٔ اصلی و هم فهرست فروشگاه استفاده می‌شود{% endcomment %}
 <article class="bookcard">
-<a class="cover" data-book-link href="{% if show_edition %}{{ book.get_absolute_url }}{% else %}{% work_url book %}{% endif %}">
+<a class="cover" data-book-link href="{{ book.get_absolute_url }}">
 {% if book.cover_url %}<img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" loading="lazy" decoding="async">{% else %}<span class="coverplaceholder">{% include 'store/_icon.html' with icon='book' only %}<small>{{ book.title }}</small></span>{% endif %}
 {% if not book.stock %}<span class="outbadge">ناموجود</span>{% elif not request.catalog_mode and book.discount_percent %}<span class="discount">٪{{ book.discount_percent }}</span>{% endif %}
 </a>
 <div class="bookinfo">
-<a href="{% if show_edition %}{{ book.get_absolute_url }}{% else %}{% work_url book %}{% endif %}"><h3>{% include 'store/_book_title.html' %}</h3></a>
+<a href="{{ book.get_absolute_url }}"><h3>{% include 'store/_book_title.html' %}</h3></a>
 {% if book.title_latin %}<p class="book-latin-title" dir="ltr">{{ book.title_latin }}</p>{% endif %}
 {% if query and book.author %}<p>{{ book.author }}</p>{% endif %}
 {% if show_edition %}{% if book.publisher %}<p>ناشر: {{ book.publisher }}</p>{% endif %}{% if book.translator %}<p>مترجم: {{ book.translator }}</p>{% endif %}{% endif %}
@@ -17,7 +17,7 @@
 {% endif %}
 </div>
 {% if request.catalog_mode %}
-<a class="btn outline" href="{% if show_edition %}{{ book.get_absolute_url }}{% else %}{% work_url book %}{% endif %}">اطلاعات بیشتر</a>
+<a class="btn outline" href="{{ book.get_absolute_url }}">اطلاعات بیشتر</a>
 {% else %}
 <form method="post" data-cart-add action="{% url 'cart_add' book.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
 <button class="addbtn" {% if not book.stock %}disabled{% endif %}>{% if book.stock %}افزودن به سبد خرید{% else %}ناموجود · استعلام تلفنی{% endif %}</button>

@@ -38,7 +38,7 @@
 <div class="chips productchips">{% for category in book.categories.all %}<a href="{% url 'book_list' %}?category={{ category.slug }}">{{ category.name }}</a>{% empty %}<span>موضوع ثبت نشده</span>{% endfor %}</div>
 </div>
 </section>
-{% if work_grouping_enabled and book.source_work_code and not work_page %}<p><a class="btn outline" href="{% work_url book %}">مشاهده همه نسخه‌های این اثر</a></p>{% endif %}{% if editions %}<section class="section similar-products" aria-labelledby="edition-list"><div class="sectionhead"><h2 id="edition-list">نسخه‌های این اثر · مقایسه ناشران و مترجمان</h2></div><div class="bookgrid">{% for edition in editions %}{% include "store/_book_card.html" with book=edition show_edition=True %}{% endfor %}</div>
+{% if editions and not work_page %}<p><a class="btn outline" href="#edition-list">مشاهده همه نسخه‌های این اثر</a></p>{% endif %}{% if editions %}<section class="section similar-products" aria-labelledby="edition-list"><div class="sectionhead"><h2 id="edition-list">نسخه‌های این اثر · مقایسه ناشران و مترجمان</h2></div><div class="bookgrid">{% for edition in editions %}{% include "store/_book_card.html" with book=edition show_edition=True %}{% endfor %}</div>
 {% if edition_page.has_other_pages %}
 <nav class="pagination" aria-label="صفحه‌بندی نسخه‌های اثر">
 {% if edition_page.has_previous %}<a href="?editions={{ edition_page.previous_page_number }}#edition-list">نسخه‌های قبلی</a>{% endif %}

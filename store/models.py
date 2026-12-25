@@ -3,13 +3,14 @@ import re
 
 from django.conf import settings
 from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator, URLValidator
-from django.db import models
+from django.db import IntegrityError, models, router, transaction
 from django.db.models import Case, When, F, Value, IntegerField, DecimalField, ExpressionWrapper
 from django.db.models.functions import Round
 from django.urls import reverse
 from django.utils import timezone
 
 from .local_dates import display_jalali
+from .book_urls import collision_slug, edition_slug
 
 class Category(models.Model):
     name = models.CharField("نام موضوع", max_length=120)
@@ -60,6 +61,7 @@ class Book(models.Model):
     title = models.CharField("عنوان", max_length=240)
     title_latin = models.CharField("عنوان لاتین", max_length=240, blank=True)
     slug = models.SlugField(unique=True, allow_unicode=True)
+    public_slug = models.SlugField(max_length=160, unique=True, null=True, editable=False)
     code = models.CharField("کد کتاب", max_length=40, blank=True, db_index=True)
     source_work_code = models.CharField("کد اثر ایران‌کتاب", max_length=40, blank=True, db_index=True, validators=[RegexValidator(r"^[0-9]{1,40}$")])
     isbn = models.CharField("شابک", max_length=32, blank=True)
@@ -117,7 +119,29 @@ class Book(models.Model):
         if self.publisher_id and self.publisher.discount_percent > 0 and self.current_price < self.price:
             return self.publisher.discount_percent.normalize()
         return round((self.price - self.current_price) * 100 / self.price) if self.price else 0
-    def get_absolute_url(self): return reverse("book_detail", args=[self.slug])
+    def save(self, **kwargs):
+        if not self._state.adding or self.public_slug:
+            return super().save(**kwargs)
+        database = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        kwargs["using"] = database
+        with transaction.atomic(using=database):
+            super().save(**kwargs)
+            books = type(self).objects.using(database)
+            base = edition_slug(self)
+            try:
+                with transaction.atomic(using=database):
+                    books.filter(pk=self.pk).update(public_slug=base)
+            except IntegrityError:
+                if not books.filter(public_slug=base).exists():
+                    raise
+                base = collision_slug(base, self.pk)
+                books.filter(pk=self.pk).update(public_slug=base)
+            self.public_slug = base
+
+    def get_absolute_url(self):
+        if self.public_slug:
+            return reverse("book_permalink", args=[self.public_slug])
+        return reverse("book_permalink_pending", args=[self.pk, edition_slug(self)])
     def get_work_url(self, grouping_enabled=None):
         enabled = is_work_grouping_enabled() if grouping_enabled is None else bool(grouping_enabled)
         if enabled and self.source_work_code:

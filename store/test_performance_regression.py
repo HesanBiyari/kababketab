@@ -32,7 +32,7 @@ class PerformanceRegressionTests(TestCase):
 
     def test_book_detail_with_24_editions_has_bounded_queries_no_n_plus_1(self):
         with CaptureQueriesContext(connection) as ctx:
-            resp = self.client.get(reverse("book_detail", args=[self.books[0].slug]))
+            resp = self.client.get(self.books[0].get_absolute_url())
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.context["editions"]), 24)
         # Constant small query count, never proportional to 24 editions!
