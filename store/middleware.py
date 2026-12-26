@@ -37,7 +37,8 @@ class MaintenanceMiddleware:
             response = self.get_response(request)
             if catalog_enabled:
                 patch_vary_headers(response, ["Cookie"])
-            if staff_storefront:
+            if staff_storefront or (request.user.is_authenticated and response.get("Content-Type", "").startswith("text/html")):
+                # Storefront headers contain the current customer's balance.
                 add_never_cache_headers(response)
             return response
 
@@ -65,7 +66,7 @@ class MaintenanceMiddleware:
             signature = maintenance_key_signature(key)
             saved = request.session.get("maintenance_bypass", "")
             if saved and constant_time_compare(saved, signature):
-                return self.get_response(request)
+                return storefront_response()
             query = request.META.get("QUERY_STRING", "")
             if request.method == "GET" and query and constant_time_compare(query, key):
                 request.session["maintenance_bypass"] = signature

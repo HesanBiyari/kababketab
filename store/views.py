@@ -113,14 +113,21 @@ def home(request):
     # A bounded index lookup for each visible publisher avoids a wide window
     # sort across every book owned by those publishers.
     publisher_rows.object_list = list(publisher_rows.object_list)
+    ids_by_publisher = {
+        publisher.pk: list(available_first(publisher.books.all()).values_list("pk", flat=True)[:12])
+        for publisher in publisher_rows.object_list
+    }
+    # Fetch all visible cards together, preserving the per-publisher ranking.
+    ids = [pk for group in ids_by_publisher.values() for pk in group]
+    cards = Book.objects.select_related("publisher", "author").defer("description").in_bulk(ids)
     for publisher in publisher_rows.object_list:
-        publisher.homepage_books = limited_book_cards(available_first(publisher.books.all()), 12)
+        publisher.homepage_books = [cards[pk] for pk in ids_by_publisher[publisher.pk] if pk in cards]
     custom_shelves = BookShelf.objects.filter(is_active=True).prefetch_related(
         Prefetch("items", queryset=BookShelfItem.objects.select_related("book", "book__author", "book__publisher").order_by(Case(When(book__stock__gt=0, then=0), default=1), "position", "pk"))
     )
     return render(request, "store/home.html", {
         "showcase": showcase,
-        "promo_books": Book.objects.filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
+        "promo_books": Book.objects.only("cover_url").filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
         "custom_shelves": custom_shelves,
         "publisher_rows": publisher_rows,
         "settings": store_settings,

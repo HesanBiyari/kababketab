@@ -942,3 +942,25 @@ body > .storefront-sticky,
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+.storefront-nav .nav-balance {
+  background: #fff3ec;
+  color: #86142b;
+  padding: .18rem .55rem;
+  border-radius: 1rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+@media (max-width: 600px) {
+  .storefront-nav .navlinks > a.nav-wallet { flex-wrap: wrap; justify-content: center; padding-inline: 5px; }
+  .storefront-nav .nav-balance { padding: .05rem .4rem; }
+}
+@media (max-width: 520px) {
+  .storefront-nav .navlinks > a.nav-wallet { flex: 1 0 min-content; gap: 1px 4px; min-height: 42px; padding: 2px; }
+  .storefront-nav .nav-balance { font-size: .72rem; }
+}
+@media (max-width: 380px) {
+  .storefront-nav .navlinks > a, .storefront-nav .about-dropdown > summary { padding-inline: 3px; }
+  .storefront-nav .navlinks > a:not(.nav-wallet) .store-icon,
+  .storefront-nav .about-dropdown > summary .store-icon { display: none; }
+}

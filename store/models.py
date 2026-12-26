@@ -99,6 +99,7 @@ class Book(models.Model):
             models.Index(fields=["-created_at", "-id"], condition=models.Q(stock__gt=0), name="book_instock_recent_idx"),
             models.Index(fields=["source_work_code", "-stock", "id"], condition=~models.Q(source_work_code=""), name="book_work_stock_idx"),
             models.Index(fields=["id"], condition=models.Q(description="") & ~models.Q(code=""), name="book_missing_desc_idx"),
+            models.Index(fields=["-is_featured", "-id"], condition=models.Q(stock__gt=0) & ~models.Q(cover_url=""), name="book_home_cover_idx"),
             models.Index(fields=["isbn"], condition=~models.Q(isbn=""), name="book_isbn_idx"),
         ]
         ordering = ["-created_at"]

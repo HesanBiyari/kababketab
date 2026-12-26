@@ -1,4 +1,4 @@
-{% extends "store/base.html" %}{% load fa static %}
+{% extends "store/base.html" %}{% load fa static book_media %}
 {% block title %}کباب و کتاب | جایی برای پیدا کردن کتاب بعدی‌ات{% endblock %}
 {% block meta_description %}کتاب‌های تازه، پرفروش و پیشنهادهای کباب و کتاب را پیدا کن؛ مشخصات کامل{% if not request.catalog_mode %}، قیمت روز و خرید آنلاین با ارسال به سراسر ایران{% endif %}.{% endblock %}
 {% block content %}
@@ -18,7 +18,7 @@
       <a class="showcase-cover" data-slot="{{ forloop.counter0 }}" data-book-link
          data-title="{{ book.title }}" {% if not request.catalog_mode %}data-price="{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}"{% endif %}
          href="{{ book.get_absolute_url }}">
-        <img src="{{ book.cover_url }}" alt="جلد {{ book.title }}" decoding="async">
+        <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" decoding="async">
       </a>
       {% endfor %}
     </div>
@@ -61,7 +61,7 @@
     <div><h2>کتاب‌های تازه‌رسیده</h2><span>دیدن تازه‌ها ←</span></div>
     {% if promo_books %}
     <div class="promo-covers" aria-hidden="true">
-      {% for book in promo_books %}<img src="{{ book.cover_url }}" alt="" width="90" height="135" loading="lazy" decoding="async">{% endfor %}
+      {% for book in promo_books %}<img src="{{ book.cover_url|card_cover }}" alt="" width="90" height="135" loading="lazy" decoding="async">{% endfor %}
     </div>
     {% endif %}
   </a>
