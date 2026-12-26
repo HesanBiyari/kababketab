@@ -17,6 +17,7 @@ class Command(BaseCommand):
         parser.add_argument("--outside-list", action="store_true",
                             help="فقط ناشرهای خارج از فهرست و کتاب‌های بدون ناشر، با حفظ GB-")
         parser.add_argument("--expected-digest")
+        parser.add_argument("--keep-ordered", action="store_true", help="حفظ کتاب‌های متصل به سفارش")
         parser.add_argument("--expected-count", type=int)
         parser.add_argument("--restore-verified", action="store_true",
                             help="تأیید اپراتور پس از بازیابی موفق بکاپ در دیتابیس موقت")
@@ -35,6 +36,9 @@ class Command(BaseCommand):
             books = books.exclude(publisher_id__in=keep).exclude(code__startswith="GB-")
         else:
             books = books.filter(code__regex=r"^(CH|QQ)-")
+        if opts["keep_ordered"]:
+            linked = OrderItem.objects.filter(book_id__isnull=False).values("book_id")
+            books = books.exclude(pk__in=linked)
         if opts["apply"]:
             if not opts["restore_verified"] or opts["expected_count"] is None:
                 raise CommandError("بازیابی بکاپ و تعداد مورد انتظار باید تأیید شوند.")

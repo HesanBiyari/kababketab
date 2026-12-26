@@ -57,3 +57,17 @@ class RetiredBooksTests(TestCase):
         self.assertEqual(Book.objects.count(), 6)
         self.purge(*args, "--expected-digest=" + report["digest"])
         self.assertCountEqual(Book.objects.values_list("code", flat=True), ["123", "XCH-1", "GB-1"])
+
+    def test_keep_ordered_preserves_actual_link_and_snapshot(self):
+        import json
+        from .models import Order, OrderItem
+        order = Order.objects.create(tracking_code="t", subtotal=100, shipping_cost=0)
+        item = OrderItem.objects.create(order=order, book=Book.objects.get(code="CH-1"),
+                                        title_snapshot="محصول", unit_price=100, quantity=1)
+        args = ["--outside-list", "--keep-ordered"]
+        report = json.loads(self.purge(*args))
+        self.assertEqual(report["books"], 4)
+        self.purge(*args, "--apply", "--restore-verified", "--expected-count=4",
+                   "--expected-digest=" + report["digest"])
+        item.refresh_from_db()
+        self.assertEqual((item.book.code, item.title_snapshot, item.unit_price), ("CH-1", "محصول", 100))
