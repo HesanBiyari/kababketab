@@ -86,6 +86,7 @@ class Fetcher:
     def __init__(self, delay, *, failure_threshold=6, cooldown_seconds=60.0):
         self.delay = delay
         self.request_count = 0
+        self.network = Counter()
         self.local = threading.local()
         self.sessions = []
         self.blocked = threading.Event()
@@ -102,7 +103,17 @@ class Fetcher:
         for session in self.sessions:
             session.close()
 
+    def network_report(self):
+        return {
+            "requests": self.request_count,
+            "work": self.network["work"], "edition": self.network["edition"],
+            "redirects": self.network["redirects"], "retries": self.network["retries"],
+            "other": self.network["other"], "cache_hits": self.detail_hits + self.card_hits,
+        }
+
     def get(self, url, limit, *, headers=None, image=False, ajax=False):
+        kind = getattr(self.local, "page_kind", "other")
+        self.local.page_kind = "other"
         if not hasattr(self.local, "session"):
             self.local.session = requests.Session()
             self.local.session.headers["User-Agent"] = catalog_user_agent()
@@ -119,6 +130,7 @@ class Fetcher:
                     raise ValueError("توقف منبع")
                 Fetcher.next_request = time.monotonic() + self.rate_limiter.current_delay
                 self.request_count += 1
+                self.network[kind] += 1
             try:
                 with self.local.session.get(
                     url, timeout=(6, 18), stream=True, allow_redirects=False, headers=headers,
@@ -128,6 +140,7 @@ class Fetcher:
                         retry = response.headers.get("Retry-After", "")
                         if status == 503 and not retried and (not retry or (retry.isdigit() and int(retry) <= 60)):
                             retried = True
+                            kind = "retries"
                             pause = self.rate_limiter.record_throttle()
                             self.concurrency.on_throttle()
                             with Fetcher.rate_lock:
@@ -145,6 +158,7 @@ class Fetcher:
                         self.concurrency.on_error()
                         raise ValueError(f"HTTP {status}")
                     if response.is_redirect:
+                        kind = "redirects"
                         self.breaker.record_success()
                         url = urljoin(url, response.headers["Location"])
                         continue
@@ -188,6 +202,7 @@ class Fetcher:
             # falls back to the edition's own URL, where its identity is checked.
             if work_code != book.code and not self.cache.work_checked(work_code):
                 try:
+                    self.local.page_kind = "work"
                     page = self.get(BASE_URL + "/book/" + work_code, 4_000_000).decode("utf-8")
                     self.cache.remember_details(parse_book_page(page))
                 except ValueError as exc:
@@ -199,6 +214,7 @@ class Fetcher:
                     return row
             for attempt in range(2):
                 try:
+                    self.local.page_kind = "retries" if attempt else "edition"
                     page = self.get(BASE_URL + "/book/" + book.code, 4_000_000).decode("utf-8")
                     break
                 except (requests.Timeout, requests.ConnectionError):
@@ -516,6 +532,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                 )
                 if not books:
                     break
+                batch_start = time.monotonic()
                 duplicates = set(
                     Book.objects.filter(code__in=[b.code for b in books])
                     .order_by()
@@ -557,6 +574,11 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                     group, candidates = candidates[:width], candidates[width:]
                     futures = {book.pk: pool.submit(client.read, book, job.mode) for book in group}
                     results.update((pk, future.result()) for pk, future in futures.items())
+                metrics = client.network_report()
+                metrics.update(books=len(books), seconds=round(time.monotonic() - batch_start, 3))
+                s["last_network_batch"] = metrics
+                log_event("live_network_batch", job_id=job.pk, **metrics)
+                client.network.clear()
                 s["card_price_hits"] += client.card_hits
                 s["detail_cache_hits"] += client.detail_hits
                 client.card_hits = client.detail_hits = 0
@@ -565,6 +587,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                     for result in results.values()
                 )
                 if client.blocked.is_set() or timeouts >= 6:
+                    s["requests"] += client.request_count
                     if getattr(client, "stop_statuses", []):
                         s["http_stop_counts"] = {
                             str(code): client.stop_statuses.count(code) for code in (403, 429, 503)

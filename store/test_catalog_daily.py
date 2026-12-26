@@ -72,6 +72,18 @@ class CatalogDailyTests(TestCase):
         with patch("requests.Session.get", side_effect=[FakeResponse(503, ""), FakeResponse(200, "ok")]):
             self.assertEqual(client.get("https://www.iranketab.ir/book/123", 200), b"ok")
         self.assertFalse(client.blocked.is_set())
+        self.assertEqual(client.network_report()["retries"], 1)
+
+    def test_redirect_is_counted_separately(self):
+        client = Fetcher(0.25)
+        self.addCleanup(client.close)
+        redirect = FakeResponse(301, "")
+        redirect.is_redirect = True
+        redirect.headers = {"Location": "/book/123-slug"}
+        with patch("requests.Session.get", side_effect=[redirect, FakeResponse(200, "ok")]):
+            client.get("https://www.iranketab.ir/book/123", 200)
+        self.assertEqual(client.network_report()["redirects"], 1)
+        self.assertEqual(client.network_report()["requests"], 2)
 
     def test_intro_preserves_inline_and_paragraphs(self):
         soup = make_soup('<div id="section_about"><div class="section"><h2>معرفی کتاب</h2>'
