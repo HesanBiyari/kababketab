@@ -42,3 +42,18 @@ class RetiredBooksTests(TestCase):
                                 summary={"phase": "cleanup", "verified": 1})
         self.assertTrue(run_rebuild(job, 1, 1, backup_verified=True)[1])
         self.assertEqual(Book.objects.filter(stock=4).count(), 6)
+
+    def test_outside_list_requires_exact_preview_and_keeps_approved_editions(self):
+        import json
+        from .models import Publisher
+        for code, name in [("123", "نشر چشمه"), ("XCH-1", "ققنوس"), ("CH-1", "خارج از فهرست آزمایشی")]:
+            publisher = Publisher.objects.create(name=name, slug=code)
+            Book.objects.filter(code=code).update(publisher=publisher)
+        report = json.loads(self.purge("--outside-list"))
+        self.assertEqual((report["books"], report["no_publisher"]), (3, 2))
+        args = ["--outside-list", "--apply", "--restore-verified", "--expected-count=3"]
+        with self.assertRaises(CommandError):
+            self.purge(*args, "--expected-digest=invalid")
+        self.assertEqual(Book.objects.count(), 6)
+        self.purge(*args, "--expected-digest=" + report["digest"])
+        self.assertCountEqual(Book.objects.values_list("code", flat=True), ["123", "XCH-1", "GB-1"])
