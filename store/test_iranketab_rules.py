@@ -344,7 +344,8 @@ class ScraperRefreshTests(TestCase):
         scraper.images_dir = root / "images"
         scraper.image_attempts = {}
         scraper.crawl_publishers = {}
-        row = BookRow(code="601", title="کتاب", stock_status="ناموجود", stock_reason="explicit")
+        scraper.approved_publishers = {"ققنوس"}
+        row = BookRow(code="601", publisher="ققنوس", title="کتاب", stock_status="ناموجود", stock_reason="explicit")
         scraper.handle_row(row)
         self.assertEqual(store.get("601")["وضعیت موجودی"], "ناموجود")
         self.assertEqual(store.get("601")["دلیل وضعیت موجودی"], "explicit")
@@ -398,4 +399,3 @@ class BaselinePackageTests(TestCase):
         self.assertTrue(covers)
         with ZipFile(covers[0]) as archive:
             self.assertIn("501.jpg", archive.namelist())
-

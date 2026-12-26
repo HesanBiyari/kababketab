@@ -1316,6 +1316,7 @@ class KababBookAdminSite(admin.AdminSite):
                         result = import_books_csv(
                             uploaded_file, price_stock_only=price_stock_only,
                             preserve_existing_description=True, skip_invalid=True, unknown_as_unavailable=True,
+                            approved_only=True,
                         ) if uploaded_file else None
                         covers = import_book_covers(cover_zip) if cover_zip else None
                 except BookCSVImportError as exc:

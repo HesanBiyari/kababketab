@@ -144,7 +144,7 @@ class IranTests(TestCase):
         (self.root / "images/202.jpg").write_bytes(jpeg())
         f = self.root / "csv/books.csv"
         f.write_text(
-            "code,title,publisher,price,source_availability\n202,تست,ناشر,50000,موجود\n",
+            "code,title,publisher,price,source_availability\n202,تست,ققنوس,50000,موجود\n",
             encoding="utf-8",
         )
         job = Job.objects.create(mode="new", preview=False)

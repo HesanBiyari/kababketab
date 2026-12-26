@@ -155,7 +155,7 @@ def _find_book(row):
     return matches[0] if matches else None
 
 
-def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False, create_only=False, unknown_as_unavailable=False, preserve_existing_description=False, skip_invalid=False):
+def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False, create_only=False, unknown_as_unavailable=False, preserve_existing_description=False, skip_invalid=False, approved_only=False):
     """Upsert books by ISBN/code/slug. Strict by default. Panel imports isolate invalid rows."""
     rows = _read_csv(uploaded_file)
     created = updated = skipped = 0
@@ -181,6 +181,12 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
                     before = None if is_new else (book.price, book.sale_price, book.stock, book.last_stock_status_reason)
                     price_missing = not row.get("price")
                     source_availability = row.get("source_availability", "").replace("‌", "").replace("ي", "ی")
+                    if approved_only:
+                        from .catalog_bot import approved_edition
+                        if is_new and not approved_edition(row.get("code"), row.get("publisher")):
+                            raise ValueError("کتاب تازه باید کد عددی ایران‌کتاب و ناشر مجاز داشته باشد.")
+                        if not is_new and row.get("code") and book.code != row["code"]:
+                            raise ValueError("کد نسخه با کتاب موجود یکسان نیست.")
                     if is_new:
                         title = row.get("title", "").strip()
                         if not title:

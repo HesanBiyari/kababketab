@@ -1023,6 +1023,7 @@ class Scraper:
         self.publishers = [item for item in data if isinstance(item, dict)]
         self.log.info("تعداد انتشارات ورودی: %d", len(self.publishers))
 
+        self.approved_publishers = {normalize_publisher_name(p["name"]) for p in self.publishers} - {""}
         self.discounts = DiscountIndex(self.publishers)
         self.csv_store.load()
         self.state_store.load()
@@ -1183,6 +1184,9 @@ class Scraper:
     def handle_row(self, row: BookRow) -> None:
         """به‌روزرسانی CSV و دانلود عکس برای یک نسخه."""
         if not row.code:
+            return
+        if normalize_publisher_name(row.publisher) not in self.approved_publishers:
+            self.stats["skipped"] += 1
             return
         if row.code in self.processed_codes:
             return

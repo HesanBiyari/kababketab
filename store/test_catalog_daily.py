@@ -22,7 +22,7 @@ class CatalogDailyTests(TestCase):
         self.book = Book.objects.create(code="123", title="عنوان", price=100, stock=5, slug="a")
 
     def test_out_of_stock_new_book_retains_list_price(self):
-        row = BookRow(code="124", title="تازه", price="150", stock_status="ناموجود")
+        row = BookRow(code="124", title="تازه", publisher="ققنوس", price="150", stock_status="ناموجود")
         job = Job.objects.create(mode="live_rebuild", preview=False)
         save_edition("124", row, None, job, allow_create=True)
         self.assertEqual(Book.objects.get(code="124").price, 150)
@@ -101,3 +101,25 @@ class CatalogDailyTests(TestCase):
         self.assertEqual((self.book.description, self.book.price), ("دستی", 500))
         self.assertEqual((result["skipped"], len(result["errors"])), (1, 1))
         self.assertFalse(Book.objects.filter(code="456").exists())
+
+    def test_allowed_publishers_do_not_authorize_legacy_codes(self):
+        from .catalog_bot import approved_edition
+        for publisher in ["نشر چشمه", "ققنوس"]:
+            self.assertTrue(approved_edition("123", publisher))
+            for code in ["CH-123", "QQ-123", ""]:
+                self.assertFalse(approved_edition(code, publisher))
+        self.assertFalse(approved_edition("123", "ناشر خارج از فهرست آزمایشی"))
+
+    def test_rebuild_refuses_unapproved_sibling_edition(self):
+        job = Job.objects.create(mode="live_rebuild", preview=False)
+        row = BookRow(code="124", title="تازه", publisher="ناشر خارج از فهرست آزمایشی", price="150")
+        self.assertIsNone(save_edition("124", row, None, job, allow_create=True)[0])
+        self.assertFalse(Book.objects.filter(code="124").exists())
+
+    def test_panel_skips_old_feed_and_keeps_iranketab_edition(self):
+        data = SimpleUploadedFile("books.csv", (
+            "code,title,publisher,price\nCH-123,قدیمی,نشر چشمه,500\n"
+            "QQ-123,قدیمی,ققنوس,500\n456,دوم,نشر چشمه,600\n").encode())
+        result = import_books_csv(data, approved_only=True, skip_invalid=True)
+        self.assertEqual((result["skipped"], result["created"]), (2, 1))
+        self.assertTrue(Book.objects.filter(code="456").exists())

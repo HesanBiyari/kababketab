@@ -1,4 +1,6 @@
 import csv
+import json
+from functools import lru_cache
 import io
 import re
 import subprocess
@@ -146,6 +148,16 @@ def publisher_key(name):
     return re.sub(r"^(?:انتشارات|نشر) ", "", name).strip()
 
 
+@lru_cache(maxsize=1)
+def approved_publisher_keys():
+    path = Path(__file__).resolve().parents[1] / "scripts/catalog_bot/publishers.json"
+    return frozenset(publisher_key(item["name"]) for item in json.loads(path.read_text(encoding="utf-8-sig"))) - {""}
+
+
+def approved_edition(code, publisher):
+    return bool(re.fullmatch(r"[0-9]{1,40}", code or "") and publisher_key(publisher or "") in approved_publisher_keys())
+
+
 def normalize_title(value):
     return re.sub(r"[\s‌]+", " ", value.translate(str.maketrans("يك", "یک"))).strip()
 
@@ -288,6 +300,9 @@ def run_job(job, source):
                                if key not in {"price", "source_availability"}}
                         row["source_availability"] = "نامشخص"
                     if job.mode in {job.Mode.FULL, job.Mode.NEW} and row["code"] not in matches:
+                        if not approved_edition(row["code"], row.get("publisher")):
+                            summary["skipped"] += 1
+                            continue
                         if job.mode == job.Mode.NEW and row.get("isbn") in unlinked_isbns:
                             summary["isbn_review"] += 1
                             continue

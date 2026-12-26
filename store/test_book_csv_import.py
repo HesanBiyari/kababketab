@@ -83,7 +83,7 @@ class BookCSVImportTests(TestCase):
         manager = get_user_model().objects.create_user(username="csv-manager", password="safe-password-123", is_staff=True)
         manager.user_permissions.add(Permission.objects.get(codename="change_book"))
         self.client.force_login(manager)
-        uploaded = self.csv_file([["کتاب بارگذاری‌شده", "CSV-9", "9780000000009", "", "", "", "", "", "180000", "", "2", "", "160", "", "", ""]])
+        uploaded = self.csv_file([["کتاب بارگذاری‌شده", "9009", "9780000000009", "", "", "نشر چشمه", "", "", "180000", "", "2", "", "160", "", "", ""]])
 
         response = self.client.post(reverse("admin:store-book-csv-import"), {"csv_file": uploaded})
 

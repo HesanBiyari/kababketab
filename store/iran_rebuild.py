@@ -22,7 +22,7 @@ from scripts.catalog_bot.scraper import (
 )
 from .book_cover_import import MAX_IMAGE_BYTES
 from .book_csv_import import _named_object, _unique_slug
-from .catalog_bot import publisher_key
+from .catalog_bot import approved_edition, publisher_key
 from .iran_fast import PUBLISHERS, parse_cards
 from .iran_live import quarantine_batch, Fetcher, Mode, clean_cover, job_cache, selection
 from .iran_engine import ResourceProfile
@@ -182,6 +182,8 @@ def save_edition(code, row, image, job, *, allow_create, before=None, observed_a
     if len(matches) > 1 or (matches and not same_edition(matches[0], row)):
         return None, (), "کد تکراری یا اختلاف شابک/عنوان"
     new = not matches
+    if new and not approved_edition(code, row.publisher):
+        return None, (), "نسخه یا ناشر خارج از فهرست مجاز است"
     if new and not allow_create:
         return None, (), "کتاب از کاتالوگ فروشگاه حذف شده یا منطبق نیست"
     preview = job.preview
