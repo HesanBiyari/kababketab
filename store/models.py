@@ -91,6 +91,7 @@ class Book(models.Model):
     cover_url = models.CharField("نشانی تصویر جلد", max_length=200, blank=True, validators=[validate_book_cover_url])
     last_seen_on_iranketab_at = models.DateTimeField("آخرین مشاهده در ایران‌کتاب", null=True, blank=True)
     last_iranketab_check_at = models.DateTimeField(blank=True, null=True, editable=False, db_index=True)
+    iranketab_quarantined_at = models.DateTimeField(null=True, editable=False)
     last_iranketab_404_on = models.DateField(blank=True, null=True, editable=False)
     consecutive_missed_runs = models.PositiveSmallIntegerField("اجراهای پیاپی دیده‌نشده در ایران‌کتاب", default=0)
     last_stock_status_reason = models.CharField("دلیل آخرین وضعیت موجودی", max_length=32, blank=True)
@@ -694,6 +695,13 @@ class KebabLedger(models.Model):
 
 
 
+
+
+class IranKetabPage(models.Model):
+    """Canonical source paths only. Stock and prices always come from a fresh page."""
+
+    code = models.CharField(max_length=40, primary_key=True)
+    path = models.CharField(max_length=512)
 
 
 class CatalogBotJob(models.Model):

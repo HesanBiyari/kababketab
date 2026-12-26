@@ -24,7 +24,7 @@ from .book_cover_import import MAX_IMAGE_BYTES
 from .book_csv_import import _named_object, _unique_slug
 from .catalog_bot import approved_edition, publisher_key
 from .iran_fast import PUBLISHERS, parse_cards
-from .iran_live import quarantine_batch, Fetcher, Mode, clean_cover, job_cache, selection
+from .iran_live import quarantine_batch, Fetcher, Mode, clean_cover, job_cache, selection, save_book_paths
 from .iran_engine import ResourceProfile
 from .models import Author, Book, CatalogBotJob, Category, Publisher
 from .templatetags.book_media import generate_thumbnail
@@ -416,6 +416,8 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
                         raise ValueError("سه ناشر متوالی خوانده نشدند. ساختار فهرست را بررسی کنید.")
                     return summary, False
                 summary["publisher_failures"] = 0
+                if not job.preview:
+                    save_book_paths({card["code"]: card["url"] for card in cards})
                 existing = {
                     b.code: b for b in Book.objects.filter(code__in=[card["code"] for card in cards])
                     .only("code", "title", "isbn", "price", "sale_price", "stock")

@@ -3,6 +3,8 @@ import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from datetime import timedelta
+from django.utils import timezone
 
 from django.core.management import call_command
 from django.test import TestCase
@@ -11,13 +13,42 @@ from scripts.catalog_bot.scraper import BookRow, CsvStore, make_soup, parse_book
 from .book_csv_import import import_books_csv
 from .catalog_bot import CatalogBotForm
 from .iran_fast import run_fast
-from .iran_live import Fetcher
+from .iran_live import Fetcher, run_live, save_book_paths
 from .iran_rebuild import run_rebuild, save_edition
 from .models import Book, CatalogBotJob as Job, Publisher
 from .test_sync_stock_price import FakeResponse
 
 
 class CatalogDailyTests(TestCase):
+    def test_only_damaged_cover_is_replaced_and_original_remains(self):
+        import hashlib
+        from io import BytesIO
+        from PIL import Image
+        from django.core.files.storage import default_storage
+
+        with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
+            buf = BytesIO()
+            image = Image.new("RGB", (72, 90), "blue")
+            image.paste("red", (0, 0, 35, 40))
+            image.save(buf, "JPEG")
+            good = buf.getvalue()
+            name = "book-covers/" + hashlib.sha256(good).hexdigest() + ".jpg"
+            path = Path(folder, name)
+            path.parent.mkdir()
+            path.write_bytes(good[:80])
+            self.book.cover_url = default_storage.url(name)
+            self.book.save()
+            healthy = "book-covers/" + "a" * 64 + ".jpg"
+            Path(folder, healthy).write_bytes(good)
+            Book.objects.create(code="234", title="B", slug="b", price=45, cover_url=default_storage.url(healthy))
+            with patch.object(Fetcher, "read", return_value=(None, good, "")) as read:
+                call_command("audit_catalog_covers", "--apply")
+                call_command("audit_catalog_covers", "--apply")
+            read.assert_called_once()
+            self.book.refresh_from_db()
+            self.assertNotEqual(self.book.cover_url, default_storage.url(name))
+            self.assertEqual(path.read_bytes(), good[:80])
+
     def setUp(self):
         self.book = Book.objects.create(code="123", title="عنوان", price=100, stock=5, slug="a")
 
@@ -26,6 +57,74 @@ class CatalogDailyTests(TestCase):
         job = Job.objects.create(mode="live_rebuild", preview=False)
         save_edition("124", row, None, job, allow_create=True)
         self.assertEqual(Book.objects.get(code="124").price, 150)
+
+    def test_bad_front_does_not_starve_next_nights(self):
+        codes = [str(10000 + n) for n in range(450)]
+        Book.objects.bulk_create([
+            Book(code=c, title=c, slug=c, stock=1, price=200) for c in codes
+        ])
+        start = timezone.now()
+        visited = []
+
+        def read(book, mode):
+            visited.append(book.code)
+            if int(book.code) < 10150:
+                return None, None, "invalid page"
+            return BookRow(code=book.code, title=book.title, price="200", stock_status="موجود"), None, ""
+
+        for day in range(3):
+            visited.clear()
+            now = start + timedelta(days=day)
+            job = Job.objects.create(mode="live_both", preview=False, status="running", summary={
+                "nightly_started": now.isoformat(), "batch_size": 50, "codes": codes,
+            })
+            with patch("store.iran_live.timezone.now", return_value=now), patch.object(
+                Fetcher, "read", side_effect=read
+            ), self.assertRaisesRegex(ValueError, "ترمز"):
+                for _ in range(10):
+                    job.summary, _ = run_live(job, workers=1, one_batch=True)
+            job.refresh_from_db()
+            self.assertEqual(job.summary["quarantined"], 150)
+            self.assertTrue(job.summary["issues"])
+            self.assertEqual(job.summary["checked"], 300 if day else 0)
+            if day:
+                self.assertEqual(set(visited[:300]), set(codes[150:]))
+        self.assertEqual(Book.objects.filter(iranketab_quarantined_at__isnull=False, stock=1, price=200).count(), 150)
+
+    def test_nightly_precedes_new_background_work(self):
+        other = Job.objects.create(mode="live_group", preview=True)
+        nightly = Job.objects.create(mode="live_both", preview=False, summary={
+            "nightly_started": timezone.now().isoformat(), "turn": 10,
+        })
+        with patch("store.management.commands.run_catalog_bot_job.run_live", return_value=({"failed_batches": 0}, True)) as run:
+            call_command("run_catalog_bot_job")
+        self.assertEqual(run.call_args.args[0], nightly)
+        other.refresh_from_db()
+        self.assertEqual(other.status, "queued")
+
+    def test_canonical_path_survives_worker_restart_and_stale_slug(self):
+        from .test_iran_live import html
+        from .models import IranKetabPage
+        save_book_paths({"123": "/book/123-old", "999": "/book/123-wrong"})
+        self.assertFalse(IranKetabPage.objects.filter(pk="999").exists())
+        client = Fetcher(0.25)
+        self.addCleanup(client.close)
+        client.prepare_paths([self.book])
+        redirect = FakeResponse(301, "")
+        redirect.is_redirect = True
+        redirect.headers = {"Location": "/book/123-new"}
+        page = FakeResponse(200, html(code="123").decode())
+        with patch("requests.Session.get", side_effect=[FakeResponse(404, ""), redirect, page]):
+            client.read_work(self.book, "live_both")
+        self.assertEqual(client.network_report()["retries"], 1)
+        save_book_paths(client.learned)
+        fresh = Fetcher(0.25)
+        self.addCleanup(fresh.close)
+        fresh.prepare_paths([self.book])
+        with patch("requests.Session.get", return_value=page) as get:
+            fresh.read_work(self.book, "live_both")
+        self.assertEqual(get.call_args.args[0], "https://www.iranketab.ir/book/123-new")
+        self.assertEqual(fresh.request_count, 1)
 
     def test_no_second_catalog_refresh(self):
         stock = Job.objects.create(mode="live_stock", preview=False)

@@ -105,8 +105,11 @@ class Command(BaseCommand):
                     return False
                 if not job:
                     queue = jobs.filter(status="queued")
-                    # Interleave long scans with new interactive jobs.
-                    job = queue.exclude(summary__has_key="turn").order_by("pk").first()
+                    job = queue.filter(
+                        mode=Job.Mode.LIVE_BOTH, preview=False, summary__has_key="nightly_started"
+                    ).order_by("pk").first()
+                    if not job:
+                        job = queue.exclude(summary__has_key="turn").order_by("pk").first()
                     if not job:
                         job = queue.order_by("summary__turn", "pk").first()
             if job is None:

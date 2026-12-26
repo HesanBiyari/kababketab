@@ -24,7 +24,7 @@ from scripts.catalog_bot.scraper import BASE_URL, catalog_user_agent, parse_book
 from scripts.catalog_bot.edition_filter import is_signed_edition
 from .book_cover_import import MAX_IMAGE_BYTES
 from .catalog_bot import publisher_key
-from .models import Book, CatalogBotJob, OrderItem, Publisher
+from .models import Book, CatalogBotJob, IranKetabPage, OrderItem, Publisher
 from .iran_bulk import JobReadCache, MIN_PUBLISHER_BOOKS, fetch_publisher_prices, publisher_sources
 from .iran_engine import (
     AdaptiveConcurrencyController,
@@ -79,6 +79,25 @@ def validate_edition(book, row):
         raise ValueError("اختلاف عنوان")
 
 
+def valid_book_path(code, path):
+    return bool(
+        re.fullmatch(r"[0-9]{1,40}", code)
+        and len(path) <= 512
+        and re.fullmatch(rf"/book/{code}-[^/?#\s\\]+/?", path)
+    )
+
+
+def save_book_paths(paths):
+    pages = [
+        IranKetabPage(code=code, path=path)
+        for code, path in paths.items() if valid_book_path(code, path)
+    ]
+    if pages:
+        IranKetabPage.objects.bulk_create(
+            pages, update_conflicts=True, unique_fields=["code"], update_fields=["path"],
+        )
+
+
 class Fetcher:
     rate_lock = threading.Lock()
     next_request = 0
@@ -87,6 +106,8 @@ class Fetcher:
         self.delay = delay
         self.request_count = 0
         self.network = Counter()
+        self.paths = {}
+        self.learned = {}
         self.local = threading.local()
         self.sessions = []
         self.blocked = threading.Event()
@@ -102,6 +123,11 @@ class Fetcher:
     def close(self):
         for session in self.sessions:
             session.close()
+
+    def prepare_paths(self, books):
+        codes = {code for b in books for code in (b.code, b.source_work_code) if code}
+        self.paths = dict(IranKetabPage.objects.filter(code__in=codes).values_list("code", "path"))
+        self.learned.clear()
 
     def network_report(self):
         return {
@@ -181,12 +207,35 @@ class Fetcher:
                     self.breaker.record_success()
                     self.rate_limiter.record_success()
                     self.concurrency.on_success()
+                    self.local.final_path = urlsplit(url).path
                     return bytes(data)
             except requests.RequestException as exc:
                 self.breaker.record_failure(type(exc).__name__)
                 self.concurrency.on_error()
                 raise
         raise ValueError("تغییر مسیر بیش از حد")
+
+    def book_page(self, code, kind):
+        path = self.paths.get(code, "")
+        direct = valid_book_path(code, path)
+        self.local.final_path = ""
+        self.local.page_kind = kind
+        try:
+            data = self.get(BASE_URL + (path if direct else "/book/" + code), 4_000_000)
+        except ValueError as exc:
+            if not direct or str(exc) != "HTTP 404":
+                raise
+            # A stale slug cannot establish that an edition disappeared.
+            self.local.page_kind = "retries"
+            data = self.get(BASE_URL + "/book/" + code, 4_000_000)
+        rows = parse_book_page(data.decode("utf-8"))
+        final = self.local.final_path
+        if final != path and valid_book_path(code, final) and any(
+            r.code == code or r.source_work_code == code for r in rows
+        ):
+            with self.counter_lock:
+                self.learned[code] = final
+        return rows
 
     def read_work(self, book, mode):
         work_code = book.source_work_code
@@ -202,9 +251,7 @@ class Fetcher:
             # falls back to the edition's own URL, where its identity is checked.
             if work_code != book.code and not self.cache.work_checked(work_code):
                 try:
-                    self.local.page_kind = "work"
-                    page = self.get(BASE_URL + "/book/" + work_code, 4_000_000).decode("utf-8")
-                    self.cache.remember_details(parse_book_page(page))
+                    self.cache.remember_details(self.book_page(work_code, "work"))
                 except ValueError as exc:
                     if str(exc) != "HTTP 404":
                         raise
@@ -214,14 +261,12 @@ class Fetcher:
                     return row
             for attempt in range(2):
                 try:
-                    self.local.page_kind = "retries" if attempt else "edition"
-                    page = self.get(BASE_URL + "/book/" + book.code, 4_000_000).decode("utf-8")
+                    versions = self.book_page(book.code, "retries" if attempt else "edition")
                     break
                 except (requests.Timeout, requests.ConnectionError):
                     if attempt or self.blocked.is_set():
                         raise
                     time.sleep(compute_backoff_delay(attempt, base_seconds=0.35, max_seconds=2.0))
-            versions = parse_book_page(page)
             rows = [row for row in versions if row.code == book.code]
             if len(rows) != 1:
                 raise ValueError("نسخه یکتا پیدا نشد")
@@ -442,7 +487,10 @@ def nightly_selection(qs, started):
             | Q(last_iranketab_check_at__lte=started - timedelta(days=7))
         )
         .alias(priority=Q(stock__gt=0) | Q(recently_ordered=True))
-        .order_by("-priority", F("last_iranketab_check_at").asc(nulls_first=True), "pk")
+        .order_by(
+            F("iranketab_quarantined_at").asc(nulls_first=True),
+            "-priority", F("last_iranketab_check_at").asc(nulls_first=True), "pk",
+        )
     )
 
 
@@ -451,6 +499,12 @@ def quarantine_live(job, summary, books, client, started):
     summary["cursor"] = books[-1].pk
     if started:
         summary.setdefault("quarantined_ids", []).extend(b.pk for b in books)
+        if not job.preview:
+            # Record an attempt for queue ordering only. Leave last_seen and sale data intact.
+            attempted = timezone.now()
+            Book.objects.filter(pk__in=[b.pk for b in books]).update(
+                last_iranketab_check_at=attempted, iranketab_quarantined_at=attempted,
+            )
     quarantine_batch(job, summary, [b.code for b in books])
 
 
@@ -498,7 +552,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
     s.setdefault("failed_codes", [])
     s.setdefault("error_counts", {})
     started = datetime.fromisoformat(s["nightly_started"]) if s.get("nightly_started") else None
-    qs = selection(job, {} if started else s)
+    qs = selection(job, {"codes": s.get("codes")} if started else s)
     if started:
         qs = nightly_selection(qs, started).exclude(pk__in=s.get("quarantined_ids", []))
     if "total" not in s:
@@ -533,6 +587,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                 if not books:
                     break
                 batch_start = time.monotonic()
+                client.prepare_paths(books)
                 duplicates = set(
                     Book.objects.filter(code__in=[b.code for b in books])
                     .order_by()
@@ -575,6 +630,8 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                     futures = {book.pk: pool.submit(client.read, book, job.mode) for book in group}
                     results.update((pk, future.result()) for pk, future in futures.items())
                 metrics = client.network_report()
+                if not job.preview:
+                    save_book_paths(client.learned)
                 metrics.update(books=len(books), seconds=round(time.monotonic() - batch_start, 3))
                 s["last_network_batch"] = metrics
                 log_event("live_network_batch", job_id=job.pk, **metrics)
@@ -702,7 +759,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                 s["active_workers"] = client.concurrency.current
                 if started and not job.preview:
                     Book.objects.filter(pk__in=[book.pk for book in books]).update(
-                        last_iranketab_check_at=timezone.now()
+                        last_iranketab_check_at=timezone.now(), iranketab_quarantined_at=None,
                     )
                 CatalogBotJob.objects.filter(
                     pk=job.pk, status__in=["running", "failed", "paused"]
