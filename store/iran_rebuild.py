@@ -12,7 +12,7 @@ from urllib.parse import urlencode, urljoin, quote
 import requests
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.db import connection, transaction
+from django.db import transaction
 from django.utils import timezone
 from PIL import Image
 
@@ -33,7 +33,6 @@ from .templatetags.book_media import generate_thumbnail
 log = logging.getLogger(__name__)
 BATCH_SIZE = 16
 PAGE_BYTES = 4_000_000
-LEGACY_CODES = r"^(QQ|CH|GB)-[0-9]+$"
 STOCKS = {"موجود", "ناموجود"}
 QUICK_MODES = {Mode.FAST, Mode.LIVE_PRICE, Mode.LIVE_STOCK}
 REBUILD_MODES = QUICK_MODES | {Mode.REBUILD, Mode.LIVE_META, Mode.LIVE_COVERS}
@@ -338,24 +337,6 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
     active = CatalogBotJob.objects.filter(pk=job.pk, status="running")
     limit = summary.get("limit")
     discovery_only = summary.get("discovery_only", False)
-    unfiltered = not (job.publisher or limit or summary.get("codes") or discovery_only)
-    legacy = Book.objects.filter(code__regex=LEGACY_CODES)
-
-    if job.mode == Mode.REBUILD and unfiltered and not summary.get("legacy_prepared"):
-        if not job.preview and connection.vendor == "postgresql" and not backup_verified:
-            raise ValueError("پاک‌سازی سراسری به بکاپ تأییدشدهٔ پایگاه داده نیاز دارد.")
-        with transaction.atomic():
-            if not active.select_for_update().first():
-                return summary, True
-            summary["legacy_candidates"] = legacy.count()
-            if not job.preview:
-                summary["legacy_disabled"] = legacy.filter(stock__gt=0).update(
-                    stock=0, last_stock_status_reason="legacy_source",
-                )
-            summary["legacy_prepared"] = True
-            active.update(summary=summary)
-        saved = {**summary, "issues": list(summary["issues"])}
-
     quick = job.mode in QUICK_MODES
     via_cards = quick and not summary.get("codes") and (job.publisher or not limit)
     if "phase" not in summary:
@@ -404,7 +385,7 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
                 elif summary.get("discovery_first"):
                     summary["phase"] = "existing"
                 else:
-                    summary["phase"] = "cleanup"
+                    summary["phase"] = "complete"
             else:
                 page = summary.get("publisher_page", 1)
                 publisher = known[position]
@@ -464,16 +445,6 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
                 publisher_name=publisher_name if not quick else "",
                 snapshots=snapshots, observed_at=observed_at,
             )
-            if phase == "cleanup" and unfiltered and not job.preview:
-                if not backup_verified and connection.vendor == "postgresql":
-                    raise ValueError("حذف منابع قدیمی به بکاپ تأییدشده نیاز دارد.")
-                if not summary["verified"]:
-                    raise ValueError("پیش از حذف منابع قدیمی هیچ نسخه‌ای در ایران‌کتاب تأیید نشد.")
-                ids = list(legacy.order_by("pk").values_list("pk", flat=True)[:500])
-                if ids:
-                    _, deleted = legacy.filter(pk__in=ids).delete()
-                    summary["legacy_deleted"] += deleted.get(Book._meta.label, 0)
-                    done = False
             summary["requests"] += client.request_count
             summary["seconds"] = round(summary["seconds"] + time.monotonic() - started, 2)
             active.update(summary=summary)

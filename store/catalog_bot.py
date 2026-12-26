@@ -61,7 +61,7 @@ class CatalogBotForm(forms.ModelForm):
     limit = forms.IntegerField(required=False, min_value=1, label="حداکثر کتاب در اجرای زنده",
                                help_text="خالی برای همه. برای آزمایش ابتدا ۱۰ کتاب انتخاب کنید.")
 
-    confirm_full = forms.BooleanField(required=False, label="تأیید آگاهانه بازسازی سراسری (حذف منابع قدیمی)")
+    confirm_full = forms.BooleanField(required=False, label="تأیید آگاهانه بازسازی سراسری")
     workers = forms.IntegerField(
         required=False, min_value=1, max_value=6, initial=3,
         label="درخواست هم‌زمان",
@@ -105,7 +105,7 @@ class CatalogBotForm(forms.ModelForm):
         if data.get("mode") not in NETWORK_MODES and (data.get("codes") or data.get("limit")):
             raise forms.ValidationError("محدودیت تعداد و کدها فقط برای حالت زنده است.")
         if data.get("mode") == CatalogBotJob.Mode.REBUILD and not data.get("preview") and not (data.get("codes") or data.get("limit") or data.get("publisher") or data.get("confirm_full")):
-            raise forms.ValidationError("بازسازی سراسری ممکن است منابع قدیمی را حذف کند؛ ابتدا پیش‌نمایش بگیرید و برای اجرای واقعی تأیید صریح لازم است.")
+            raise forms.ValidationError("برای بازسازی سراسری ابتدا پیش‌نمایش بگیرید و برای اجرای واقعی تأیید صریح لازم است.")
         return data
 
     def save(self, commit=True):
