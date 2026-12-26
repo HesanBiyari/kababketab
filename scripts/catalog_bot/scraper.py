@@ -60,7 +60,8 @@ LOGGER_NAME = "iranketab"
 
 def catalog_user_agent():
     contact = os.getenv("KABAB_IRANKETAB_CONTACT_EMAIL", "").strip()
-    identify = "KababoketabCatalog/2 (+https://kababoketab.com/"
+    origin = os.getenv("KABAB_STORE_URL", "https://kababoketab.ir").rstrip("/")
+    identify = f"KababoketabCatalog/2 (+{origin}/"
     return f"{identify}; {contact})" if contact else f"{identify})"
 
 
@@ -244,12 +245,14 @@ class HttpClient:
             time.sleep(remaining + random.uniform(0, min(0.5, self.delay * 0.1)))
         self._last_request_at = time.monotonic()
 
-    def _fetch(self, url, params, headers):
+    def _fetch(self, url, params, headers, *, image=False):
         # Only the operator's configured origin and its IranKetab alias are trusted.
         base = urlsplit(self.base_url)
         hosts = {base.netloc}
         if base.netloc in {"www.iranketab.ir", "iranketab.ir"}:
             hosts.update({"www.iranketab.ir", "iranketab.ir"})
+            if image:
+                hosts.add("img.iranketab.ir")
         for _ in range(5):
             try:
                 target = urlsplit(url)
@@ -284,6 +287,7 @@ class HttpClient:
         params: Optional[dict[str, Any]] = None,
         *,
         ajax: bool = False,
+        image: bool = False,
         headers: Optional[dict[str, str]] = None,
     ) -> requests.Response:
         """GET با تلاش مجدد برای خطاهای موقت شبکه/سرور."""
@@ -296,7 +300,7 @@ class HttpClient:
         for attempt in range(1, self.retries + 1):
             self._polite_wait()
             try:
-                response = self._fetch(url, params, extra)
+                response = self._fetch(url, params, extra, image=image)
                 if response.status_code in (429, 500, 502, 503, 504) and attempt < self.retries:
                     wait = min(60, 5 * (2 ** (attempt - 1)))
                     self.log.warning(
@@ -379,7 +383,7 @@ class HttpClient:
         """دانلود یک فایل تصویری و ذخیره امن آن (نوشتن در فایل موقت + rename)."""
         try:
             response = self.get(
-                url, headers={"Accept": "image/avif,image/webp,image/*,*/*;q=0.8"}
+                url, image=True, headers={"Accept": "image/avif,image/webp,image/*,*/*;q=0.8"}
             )
         except requests.RequestException as exc:
             self.log.warning("دانلود عکس ناموفق بود: %s (%s)", url, exc)
@@ -617,10 +621,13 @@ def extract_version(block, genres: str) -> BookRow:
     image_anchor = block.select_one('a[rel^="product_pics_lg_"]')
     if image_anchor and image_anchor.get("href"):
         image_url = image_anchor["href"].strip()
-    if not image_url:
-        image_el = block.select_one('img[itemprop="image"]') or block.find("img")
-        if image_el and image_el.get("src"):
-            image_url = image_el["src"].strip()
+    def usable(src):
+        return src and not re.search(r"logo|placeholder|no[-_]?image|default[-_]?cover|avatar|favicon|profileimages", src, re.I)
+
+    if not usable(image_url):
+        image_url = next((img["src"].strip() for img in block.select(
+            'img[itemprop="image"][src], img[src*="/BookImages/"], img[src*="/bookimages/"]'
+        ) if usable(img["src"].strip())), "")
 
     status, stock_reason = detect_stock_with_reason(block, actions)
 
@@ -657,7 +664,10 @@ def _extract_clean_block_text(node) -> str:
     clone = make_soup(str(node))
     for unwanted in clone.select("script, style, iframe, button, noscript, img, figure"):
         unwanted.decompose()
-    pieces = clone.get_text("\n", strip=True).splitlines()
+    for tag in clone.select("p, div, li, br, blockquote, h2, h3, h4"):
+        tag.insert_before("\n")
+        tag.insert_after("\n")
+    pieces = clone.get_text().splitlines()
     return "\n".join(piece for line in pieces if (piece := clean_text(line)))[:20000]
 
 
@@ -687,8 +697,11 @@ def parse_book_intro(soup: BeautifulSoup) -> str:
             continue
         if _is_author_bio_section(section):
             continue
-        body = section.select_one(".card") or section.select_one(".text-sm, .text-justify, p")
-        text = _extract_clean_block_text(body)
+        body = section.select_one(".card")
+        if not body and section.find("p"):
+            text = "\n".join(filter(None, (_extract_clean_block_text(p) for p in section.find_all("p"))))[:20000]
+        else:
+            text = _extract_clean_block_text(body or section.select_one(".text-sm, .text-justify"))
         if text:
             return text
 
@@ -831,8 +844,25 @@ class CsvStore:
         self.log = logger
         self.rows: dict[str, dict[str, str]] = {}
         self._dirty = 0
+        self.pending = {}
+        self.journal = path.with_suffix(".pending.jsonl")
 
     def load(self) -> None:
+        self._read_snapshot()
+        if self.journal.exists():
+            with self.journal.open(encoding="utf-8") as handle:
+                for line in handle:
+                    if not line.endswith("\n"):
+                        self.log.warning("آخرین ردیف ناقص بود و دوباره دریافت می‌شود.")
+                        break
+                    row = json.loads(line)
+                    self.rows[row["کد کتاب"]] = row
+            if self.rows:
+                self.save(force=True)
+            else:
+                self.journal.unlink(missing_ok=True)
+
+    def _read_snapshot(self) -> None:
         if not self.path.exists():
             return
         try:
@@ -844,6 +874,7 @@ class CsvStore:
                         continue
                     # اطمینان از وجود همه ستون‌ها
                     row = {column: clean_text(raw.get(column) or "") for column in CSV_COLUMNS}
+                    row["معرفی کتاب"] = (raw.get("معرفی کتاب") or "").strip()
                     row["کد کتاب"] = code
                     self.rows[code] = row
             self.log.info("CSV قبلی خوانده شد: %d ردیف", len(self.rows))
@@ -859,6 +890,7 @@ class CsvStore:
     def upsert(self, row: dict[str, str]) -> None:
         # در dict پایتون، جایگزینی کلید موجود ترتیب قبلی را حفظ می‌کند
         self.rows[row["کد کتاب"]] = row
+        self.pending[row["کد کتاب"]] = row
         self._dirty += 1
 
     def save(self, force: bool = False) -> None:
@@ -867,6 +899,13 @@ class CsvStore:
         if not self.rows:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not force:
+            with self.journal.open("a", encoding="utf-8") as handle:
+                for item in self.pending.values():
+                    handle.write(json.dumps(item, ensure_ascii=False) + "\n")
+            self.pending.clear()
+            self._dirty = 0
+            return
         temp_path = self.path.with_suffix(self.path.suffix + ".tmp")
         try:
             with temp_path.open("w", encoding="utf-8-sig", newline="") as handle:
@@ -876,10 +915,13 @@ class CsvStore:
                 writer.writeheader()
                 writer.writerows(self.rows.values())
             os.replace(temp_path, self.path)
+            self.journal.unlink(missing_ok=True)
+            self.pending.clear()
             self._dirty = 0
             self.log.debug("CSV ذخیره شد (%d ردیف)", len(self.rows))
         except OSError as exc:
             self.log.error("ذخیره CSV ناموفق بود: %s", exc)
+            raise
 
 
 class StateStore:
@@ -1061,9 +1103,13 @@ class Scraper:
                     if isinstance(payload, dict) and payload.get("isSuccess") is False:
                         raise ValueError(payload.get("errorMessage") or "پاسخ ناموفق")
                     fragment = payload.get("html") if isinstance(payload, dict) else None
-                    if not fragment:
+                    candidates = []
+                    if isinstance(payload, dict) and isinstance(payload.get("items"), list):
+                        _, candidates, _, _ = parse_publisher_api_items(payload)
+                    if not candidates and fragment:
+                        candidates = parse_publisher_cards(make_soup(fragment))
+                    if not candidates:
                         raise ValueError("پاسخ صفحه‌بندی خالی بود")
-                    candidates = parse_publisher_cards(make_soup(fragment))
                 except (requests.RequestException, ValueError) as exc:
                     self.log.debug(
                         "صفحه‌بندی AJAX با پارامتر %s صفحه %d ناموفق: %s", param, page, exc

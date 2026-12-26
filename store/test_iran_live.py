@@ -56,7 +56,7 @@ class IranTests(TestCase):
         with patch.object(
             Fetcher,
             "get",
-            side_effect=lambda url, limit: (
+            side_effect=lambda url, limit, **kwargs: (
                 jpeg() if "/Images/" in url else page or html()
             ),
         ):
@@ -70,16 +70,16 @@ class IranTests(TestCase):
         s = self.perform("live_both", preview=True)
         self.assertEqual(
             (s["prices"], s["stocks"], self.book.stock, self.book.price),
-            (1, 1, 5, 100000),
+            (0, 1, 5, 100000),
         )
         self.perform("live_both")
         self.assertEqual(
-            (self.book.price, self.book.stock, self.book.sale_price), (123000, 0, 80000)
+            (self.book.price, self.book.stock, self.book.sale_price), (100000, 0, 80000)
         )
         self.assertEqual(self.perform("live_both")["unchanged"], 1)
 
     def test_price_and_stock_isolation(self):
-        self.perform("live_price")
+        self.perform("live_price", html("yes"))
         self.assertEqual((self.book.price, self.book.stock), (123000, 5))
         self.perform("live_stock", html("?", price="100"))
         self.assertEqual(self.book.stock, 0)
@@ -90,9 +90,9 @@ class IranTests(TestCase):
         self.assertEqual((self.book.price, self.book.stock), (123000, 1))
 
     def test_conflict(self):
-        s = self.perform("live_both", html(price="50000"))
+        s = self.perform("live_both", html("yes", price="50000"))
         self.assertEqual(
-            (self.book.price, self.book.stock, s["warnings"]), (100000, 0, 1)
+            (self.book.price, self.book.stock, s["warnings"]), (100000, 5, 1)
         )
 
     def test_bad_match(self):

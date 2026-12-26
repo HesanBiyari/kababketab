@@ -1111,7 +1111,7 @@ class KababBookAdminSite(admin.AdminSite):
 
     @transaction.atomic
     def catalog_bot_view(self, request):
-        from .catalog_bot import CatalogBotForm
+        from .catalog_bot import CatalogBotForm, catalog_services
         from .models import CatalogBotJob
 
         if not request.user.is_superuser:
@@ -1166,12 +1166,13 @@ class KababBookAdminSite(admin.AdminSite):
             ).update(status="failed", finished_at=timezone.now())
             messages.info(request, "اجرای زنده پس از پایان بسته جاری متوقف می‌شود.")
             return redirect("admin:store-catalog-bot")
-        initial_mode = request.GET.get("mode", CatalogBotJob.Mode.LIVE_IMPORT)
+        initial_mode = request.GET.get("mode", CatalogBotJob.Mode.LIVE_BOTH)
         if initial_mode not in CatalogBotForm.AVAILABLE_MODES:
             initial_mode = CatalogBotJob.Mode.LIVE_IMPORT
         form = CatalogBotForm(
             request.POST if request.method == "POST" else None,
-            initial={"mode": initial_mode, "preview": True},
+            initial={"mode": initial_mode, "preview": True, "publisher": request.GET.get("publisher", "")[:160],
+                     "codes": request.GET.get("codes", "")[:2000]},
         )
         if request.method == "POST" and form.is_valid():
             from .catalog_bot import lock_catalog_queue, publisher_key
@@ -1191,7 +1192,17 @@ class KababBookAdminSite(admin.AdminSite):
             return redirect("admin:store-catalog-bot")
         from .models import is_work_grouping_enabled
         config = StoreSetting.objects.filter(pk=1).only("work_grouping_enabled").first()
+        worker, next_run = catalog_services()
+        gaps = Book.objects.aggregate(
+            covers=Count("pk", filter=Q(cover_url="")),
+            descriptions=Count("pk", filter=Q(description="")),
+            works=Count("pk", filter=Q(source_work_code="")),
+        )
         return TemplateResponse(request, "admin/store/catalog_bot.html", {
+            "gaps": gaps, "worker": worker, "next_run": next_run,
+            "last_success": CatalogBotJob.objects.filter(
+                status="done", preview=False, finished_at__isnull=False,
+            ).order_by("-finished_at").values_list("finished_at", flat=True).first(),
             **self.each_context(request),
             "title": "بات کاتالوگ ایران‌کتاب",
             "form": form,
@@ -1215,7 +1226,7 @@ class KababBookAdminSite(admin.AdminSite):
             "failed_batches": "بسته ناموفق", "skipped": "ردشده", "matched": "منطبق",
             "limit": "سقف بررسی", "seconds": "مدت پردازش (ثانیه)",
             "card_price_hits": "قیمت از فهرست", "detail_cache_hits": "صفحهٔ اثر از کش",
-            "brakes": "توقف محافظتی",
+            "brakes": "توقف محافظتی", "quarantined": "کنارگذاشته‌شده",
         }
         jobs = list(CatalogBotJob.objects.order_by("-pk")[:30])
         for job in jobs:
@@ -1223,6 +1234,9 @@ class KababBookAdminSite(admin.AdminSite):
             job.has_known_total = bool(s.get("total") and "checked" in s and not s.get("phase"))
             running = job.status in {CatalogBotJob.Status.QUEUED, CatalogBotJob.Status.RUNNING}
             network = job.mode in NETWORK_MODES
+            if job.has_known_total and running and s["checked"]:
+                elapsed = (timezone.now() - job.created_at).total_seconds()
+                job.eta_minutes = max(1, round(elapsed * (s["total"] - s["checked"]) / s["checked"] / 60))
             job.can_pause = network and running
             job.can_stop = network and (running or job.status == CatalogBotJob.Status.PAUSED)
             job.can_resume = network and (
@@ -1299,7 +1313,10 @@ class KababBookAdminSite(admin.AdminSite):
             else:
                 try:
                     with transaction.atomic():
-                        result = import_books_csv(uploaded_file, price_stock_only=price_stock_only) if uploaded_file else None
+                        result = import_books_csv(
+                            uploaded_file, price_stock_only=price_stock_only,
+                            preserve_existing_description=True, skip_invalid=True, unknown_as_unavailable=True,
+                        ) if uploaded_file else None
                         covers = import_book_covers(cover_zip) if cover_zip else None
                 except BookCSVImportError as exc:
                     errors = exc.errors
@@ -1309,6 +1326,8 @@ class KababBookAdminSite(admin.AdminSite):
                 else:
                     if result is not None:
                         messages.success(request, f"ورود CSV انجام شد؛ {result['created']} کتاب تازه و {result['updated']} کتاب به‌روزشده.")
+                        for issue in result.get("errors", []):
+                            messages.warning(request, issue)
                         if result["skipped"]:
                             messages.info(request, f"{result['skipped']} ردیف ثبت نشد؛ تطبیق کتاب یا اطلاعات لازم برای ایجاد کتاب تازه کامل نبود.")
                     if covers is not None:

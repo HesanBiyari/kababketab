@@ -155,8 +155,8 @@ def _find_book(row):
     return matches[0] if matches else None
 
 
-def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False, create_only=False, unknown_as_unavailable=False, preserve_existing_description=False):
-    """Upsert books by ISBN/code/slug. Any invalid row rolls back the full file."""
+def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False, create_only=False, unknown_as_unavailable=False, preserve_existing_description=False, skip_invalid=False):
+    """Upsert books by ISBN/code/slug. Strict by default. Panel imports isolate invalid rows."""
     rows = _read_csv(uploaded_file)
     created = updated = skipped = 0
     errors = []
@@ -165,133 +165,140 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
     with transaction.atomic():
         for line_number, row in rows:
             try:
-                if price_stock_only:
-                    if not any(row.get(field) for field in ("isbn", "code", "slug")):
-                        raise ValueError("برای به‌روزرسانی قیمت و موجودی، شابک یا کد کتاب لازم است.")
-                    row = {field: row[field] for field in (
-                        "isbn", "code", "slug", "price", "sale_price", "stock", "source_availability",
-                        "source_availability_reason",
-                    ) if field in row}
-                book = _find_book(row)
-                is_new = book is None
-                if (is_new and (price_stock_only or existing_only)) or (not is_new and create_only):
-                    skipped += 1
-                    continue
-                before = None if is_new else (book.price, book.sale_price, book.stock, book.last_stock_status_reason)
-                price_missing = not row.get("price")
-                source_availability = row.get("source_availability", "").replace("‌", "").replace("ي", "ی")
-                if is_new:
-                    title = row.get("title", "").strip()
-                    if not title:
-                        raise ValueError("برای کتاب تازه، عنوان لازم است.")
-                    if not any(row.get(field, "").strip() for field in ("isbn", "code", "slug")):
-                        raise ValueError("برای تطبیق یا ساخت کتاب، شابک یا کد کتاب لازم است.")
-                    if price_missing:
-                        if source_availability in {"موجود", "ناموجود", "نامشخص"}:
-                            skipped += 1
-                            continue
-                        raise ValueError("برای کتاب تازه، قیمت پشت جلد لازم است.")
-                    if source_availability == "نامشخص" and not row.get("stock") and not unknown_as_unavailable:
+                with transaction.atomic():
+                    if price_stock_only:
+                        if not any(row.get(field) for field in ("isbn", "code", "slug")):
+                            raise ValueError("برای به‌روزرسانی قیمت و موجودی، شابک یا کد کتاب لازم است.")
+                        row = {field: row[field] for field in (
+                            "isbn", "code", "slug", "price", "sale_price", "stock", "source_availability",
+                            "source_availability_reason",
+                        ) if field in row}
+                    book = _find_book(row)
+                    is_new = book is None
+                    if (is_new and (price_stock_only or existing_only)) or (not is_new and create_only):
                         skipped += 1
                         continue
-                    book = Book(title=title, slug=row.get("slug", "").strip() or _unique_slug(Book, title))
+                    before = None if is_new else (book.price, book.sale_price, book.stock, book.last_stock_status_reason)
+                    price_missing = not row.get("price")
+                    source_availability = row.get("source_availability", "").replace("‌", "").replace("ي", "ی")
+                    if is_new:
+                        title = row.get("title", "").strip()
+                        if not title:
+                            raise ValueError("برای کتاب تازه، عنوان لازم است.")
+                        if not any(row.get(field, "").strip() for field in ("isbn", "code", "slug")):
+                            raise ValueError("برای تطبیق یا ساخت کتاب، شابک یا کد کتاب لازم است.")
+                        if price_missing:
+                            if source_availability in {"موجود", "ناموجود", "نامشخص"}:
+                                skipped += 1
+                                continue
+                            raise ValueError("برای کتاب تازه، قیمت پشت جلد لازم است.")
+                        if source_availability == "نامشخص" and not row.get("stock") and not unknown_as_unavailable:
+                            skipped += 1
+                            continue
+                        book = Book(title=title, slug=row.get("slug", "").strip() or _unique_slug(Book, title))
 
-                for field in (() if price_stock_only else TEXT_FIELDS):
-                    if field == "description" and preserve_existing_description and not is_new and book.description.strip():
-                        continue
-                    value = row.get(field, "").strip()
-                    if not value:
-                        continue
-                    if value.casefold() in CLEAR:
-                        if field in {"title", "slug", "code", "isbn"}:
-                            raise ValueError(f"ستون {field} قابل خالی‌کردن نیست.")
-                        value = ""
-                    if field == "cover_url" and value:
-                        url_validator(value)
-                    setattr(book, field, value)
+                    for field in (() if price_stock_only else TEXT_FIELDS):
+                        if field == "description" and preserve_existing_description and not is_new and book.description.strip():
+                            continue
+                        value = row.get(field, "").strip()
+                        if not value:
+                            continue
+                        if value.casefold() in CLEAR:
+                            if field in {"title", "slug", "code", "isbn"}:
+                                raise ValueError(f"ستون {field} قابل خالی‌کردن نیست.")
+                            value = ""
+                        if field == "cover_url" and value:
+                            url_validator(value)
+                        setattr(book, field, value)
 
-                for field in INTEGER_FIELDS:
-                    value = row.get(field, "").strip()
-                    if not value:
-                        continue
-                    parsed = _number(value, field, line_number, nullable=field in {"sale_price", "pages", "publication_year", "publication_year_gregorian", "edition_number"})
-                    setattr(book, field, parsed)
+                    for field in INTEGER_FIELDS:
+                        if (skip_invalid and not is_new and field in {"price", "sale_price"}
+                                and source_availability in {"نامشخص", "ناموجود"}):
+                            continue
+                        value = row.get(field, "").strip()
+                        if not value:
+                            continue
+                        parsed = _number(value, field, line_number, nullable=field in {"sale_price", "pages", "publication_year", "publication_year_gregorian", "edition_number"})
+                        setattr(book, field, parsed)
 
-                # The standard CSV price is the publisher's undiscounted list price.
-                # A non-empty legacy sale_price column remains an explicit per-book override.
-                if "source_availability" not in row and row.get("price", "").strip() and not row.get("sale_price", "").strip():
-                    book.sale_price = None
+                    # The standard CSV price is the publisher's undiscounted list price.
+                    # A non-empty legacy sale_price column remains an explicit per-book override.
+                    if "source_availability" not in row and row.get("price", "").strip() and not row.get("sale_price", "").strip():
+                        book.sale_price = None
 
-                raw_reason = row.get("source_availability_reason", "").strip().casefold()
-                if raw_reason in {"explicit", "صریح", "صريح"}:
-                    status_reason = "explicit"
-                elif raw_reason in {"unknown", "نامشخص"}:
-                    status_reason = "unknown"
-                elif source_availability in {"موجود", "ناموجود"}:
-                    status_reason = "explicit"
-                elif source_availability == "نامشخص":
-                    status_reason = "unknown"
-                else:
-                    status_reason = ""
-                if status_reason:
-                    book.last_stock_status_reason = status_reason
-
-                if source_availability == "ناموجود" or (unknown_as_unavailable and source_availability == "نامشخص"):
-                    book.stock = 0
-                elif source_availability == "موجود" and book.price > 0:
-                    book.stock = max(1, book.stock)
-
-                featured = row.get("is_featured", "").strip().casefold()
-                if featured:
-                    if featured in {"بله", "آری", "yes", "true", "1"}:
-                        book.is_featured = True
-                    elif featured in {"خیر", "نه", "no", "false", "0"}:
-                        book.is_featured = False
+                    raw_reason = row.get("source_availability_reason", "").strip().casefold()
+                    if raw_reason in {"explicit", "صریح", "صريح"}:
+                        status_reason = "explicit"
+                    elif raw_reason in {"unknown", "نامشخص"}:
+                        status_reason = "unknown"
+                    elif source_availability in {"موجود", "ناموجود"}:
+                        status_reason = "explicit"
+                    elif source_availability == "نامشخص":
+                        status_reason = "unknown"
                     else:
-                        raise ValueError("ستون پیشنهاد ویژه باید بله یا خیر باشد.")
+                        status_reason = ""
+                    if status_reason:
+                        book.last_stock_status_reason = status_reason
 
-                author = row.get("author", "").strip()
-                if author:
-                    book.author = None if author.casefold() in CLEAR else _named_object(Author, author)
-                publisher = row.get("publisher", "").strip()
-                if publisher:
-                    book.publisher = None if publisher.casefold() in CLEAR else _named_object(Publisher, publisher)
-                category_value = row.get("categories", "").strip()
-                if category_value:
-                    if category_value.casefold() in CLEAR:
-                        if book.pk:
-                            book.categories.clear()
-                    else:
-                        category_names = [name.strip() for name in re.split(r"[,،|]", category_value) if name.strip()]
-                        categories = [_named_object(Category, name) for name in category_names]
-                        if book.pk:
-                            book.categories.set(categories)
+                    if source_availability == "ناموجود" or (unknown_as_unavailable and source_availability == "نامشخص"):
+                        book.stock = 0
+                    elif source_availability == "موجود" and book.price > 0:
+                        book.stock = max(1, book.stock)
+
+                    featured = row.get("is_featured", "").strip().casefold()
+                    if featured:
+                        if featured in {"بله", "آری", "yes", "true", "1"}:
+                            book.is_featured = True
+                        elif featured in {"خیر", "نه", "no", "false", "0"}:
+                            book.is_featured = False
                         else:
-                            book._csv_categories = categories
+                            raise ValueError("ستون پیشنهاد ویژه باید بله یا خیر باشد.")
 
-                if book.sale_price is not None and book.sale_price > book.price:
-                    raise ValueError("قیمت با تخفیف نمی‌تواند از قیمت اصلی بیشتر باشد.")
-                if price_stock_only and before == (book.price, book.sale_price, book.stock, book.last_stock_status_reason):
-                    skipped += 1
-                    continue
-                book.full_clean(exclude=["categories"])
-                if price_stock_only:
-                    book.save(update_fields=["price", "sale_price", "stock", "last_stock_status_reason"])
-                else:
-                    book.save()
-                if getattr(book, "_csv_categories", None):
-                    book.categories.set(book._csv_categories)
-                if is_new:
-                    created += 1
-                else:
-                    updated += 1
+                    author = row.get("author", "").strip()
+                    if author:
+                        book.author = None if author.casefold() in CLEAR else _named_object(Author, author)
+                    publisher = row.get("publisher", "").strip()
+                    if publisher:
+                        book.publisher = None if publisher.casefold() in CLEAR else _named_object(Publisher, publisher)
+                    category_value = row.get("categories", "").strip()
+                    if category_value:
+                        if category_value.casefold() in CLEAR:
+                            if book.pk:
+                                book.categories.clear()
+                        else:
+                            category_names = [name.strip() for name in re.split(r"[,،|]", category_value) if name.strip()]
+                            categories = [_named_object(Category, name) for name in category_names]
+                            if book.pk:
+                                book.categories.set(categories)
+                            else:
+                                book._csv_categories = categories
+
+                    if book.sale_price is not None and book.sale_price > book.price:
+                        raise ValueError("قیمت با تخفیف نمی‌تواند از قیمت اصلی بیشتر باشد.")
+                    if price_stock_only and before == (book.price, book.sale_price, book.stock, book.last_stock_status_reason):
+                        skipped += 1
+                        continue
+                    book.full_clean(exclude=["categories"])
+                    if price_stock_only:
+                        book.save(update_fields=["price", "sale_price", "stock", "last_stock_status_reason"])
+                    else:
+                        book.save()
+                    if getattr(book, "_csv_categories", None):
+                        book.categories.set(book._csv_categories)
+                    if is_new:
+                        created += 1
+                    else:
+                        updated += 1
             except (ValueError, ValidationError) as exc:
                 detail = "; ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
                 errors.append(f"ردیف {line_number}: {detail}")
 
-        if errors:
+        if errors and not skip_invalid:
             transaction.set_rollback(True)
             raise BookCSVImportError(errors[:30])
 
-    return {"created": created, "updated": updated, "skipped": skipped, "total": created + updated}
+    result = {"created": created, "updated": updated, "skipped": skipped + len(errors), "total": created + updated}
+    if errors:
+        result["errors"] = errors[:30]
+    return result
 

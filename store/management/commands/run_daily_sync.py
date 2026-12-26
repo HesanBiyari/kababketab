@@ -58,10 +58,12 @@ class Command(BaseCommand):
                     summary={"phase": "discovery", "discovery_only": True, "edition_policy": "iranketab_only"},
                 )
                 self.stdout.write(f"discovery_job={discovery.pk}")
-            if active.filter(mode=Job.Mode.FAST, summary__edition_policy="iranketab_only").exists():
+            if active.filter(mode=Job.Mode.LIVE_BOTH, summary__has_key="nightly_started").exists():
+                self.stdout.write("بررسی شبانه قبلی هنوز در صف یا در حال اجراست.")
                 return
-            params["mode"] = Job.Mode.FAST
-            job = Job.objects.create(**params, summary={"nightly_day": day, "edition_policy": "iranketab_only"})
+            job = Job.objects.create(**params, summary={
+                "nightly_day": day, "nightly_started": now.isoformat(), "batch_size": 48,
+            })
             self.stdout.write(f"job={job.pk} preview=False")
             return
         if Job.objects.filter(**params, status__in=["queued", "running"]).exists():

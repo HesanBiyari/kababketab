@@ -116,7 +116,15 @@ def run_menu():
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     jobs = SOURCE / "jobs"
     if mode == "1":
-        package(SOURCE, jobs / f"upload-{timestamp}")
+        runs = sorted(jobs.glob("*/csv/books.csv"), key=lambda f: f.stat().st_mtime, reverse=True)
+        if not runs:
+            raise ValueError("خروجی اجرا در پوشه jobs پیدا نشد.")
+        latest = runs[0].parents[1]
+        name = input(f"نام پوشهٔ اجرا [{latest.name}]: ").strip() or latest.name
+        run = next((f.parents[1] for f in runs if f.parents[1].name == name), None)
+        if not run:
+            raise ValueError("نام پوشهٔ اجرا معتبر نیست.")
+        package(run, run / f"upload-{timestamp}", run.name.startswith("price-"))
         return
 
     publisher_csv = SOURCE / "publishers.csv"
@@ -144,7 +152,7 @@ def run_menu():
     for number in dict.fromkeys(numbers):
         command.extend(["--only-number", number])
     if price_only:
-        command.extend(["--no-images", "--force"])
+        command.append("--no-images")
     result = subprocess.run(command, check=False)
     if (run / "csv/books.csv").is_file():
         package(run, run / ("upload-" + timestamp), price_only)

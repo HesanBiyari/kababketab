@@ -41,6 +41,14 @@
       {% if s.circuit_state and s.circuit_state != 'closed' %}<p>محافظ درخواست‌ها فعال است.</p>{% endif %}
     </details>
     {% endif %}
+    {% if job.eta_minutes %}<p>زمان تقریبی باقی‌مانده با احتساب صف {{ job.eta_minutes|fa_num }} دقیقه</p>{% endif %}
+    {% if s.quarantined %}<p class="kb-job-error" role="alert">{{ s.quarantined|fa_num }} مورد به دلیل خطای منبع بدون تغییر کنار گذاشته شد.</p>{% endif %}
+    {% for key, item in s.skipped_publishers.items %}
+      <p>{{ item.name }} · {{ item.reason }} <a href="?mode=live_both&amp;publisher={{ item.name|urlencode }}#job-form-title">بررسی دوبارهٔ ناشر</a></p>
+    {% endfor %}
+    {% if s.failed_codes and job.mode != "live_rebuild" %}
+      <a href="?mode={{ job.mode|urlencode }}&amp;codes={{ s.failed_codes|slice:':100'|join:','|urlencode }}#job-form-title">تلاش دوباره برای حداکثر ۱۰۰ کد ناموفق</a>
+    {% endif %}
     {% if s.error %}<p class="kb-job-error">{{ s.error }}</p>{% endif %}
     {% if s.failed_codes or s.issues or s.error_counts %}
       <details data-job-detail="errors"><summary>جزئیات خطاها و هشدارها</summary>

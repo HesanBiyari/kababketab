@@ -69,6 +69,7 @@ class LiveBulkTests(TestCase):
     def test_card_price_only_and_stock_fallback(self):
         fetcher = Fetcher(1)
         prices = card_prices(make_soup(card("2807", "خاطرات", price="139،000")))
+        prices["2807"].stock_status = "موجود"
         fetcher.cache.remember_cards(self.publisher.pk, prices)
         with patch.object(fetcher, "get", return_value=html("yes")) as get:
             self.assertEqual(fetcher.read(self.book, "live_price")[0].price, "139000")
@@ -105,6 +106,8 @@ class LiveBulkTests(TestCase):
         Book.objects.bulk_create([Book(code=str(code), title="خاطرات", slug=f"b{code}", publisher=self.publisher,
                                       price=100000, stock=5) for code in range(1000, 1035)])
         cards = card_prices(make_soup("".join(card(code, "خاطرات", price="139،000") for code in ["2807", *map(str, range(1000, 1035))])))
+        for row in cards.values():
+            row.stock_status = "موجود"
         job = CatalogBotJob.objects.create(mode="live_price", preview=False)
         with patch("store.iran_live.fetch_publisher_prices", return_value=cards) as get_cards, patch.object(Fetcher, "get") as detail:
             call_command("run_catalog_bot_job")
@@ -212,14 +215,14 @@ class LiveBulkTests(TestCase):
         self.assertEqual(Book.objects.filter(stock=5, price=100000).count(), 8)
 
 
-    def test_price_only_card_is_verified_without_stock_signal(self):
+    def test_price_only_card_preserves_price_without_stock_signal(self):
         from .iran_rebuild import save_edition
         from scripts.catalog_bot.scraper import BookRow
         job = CatalogBotJob.objects.create(mode="live_price", preview=False)
         row = BookRow(code="2807", title=self.book.title, price="123000")
         created, fields, notice = save_edition("2807", row, None, job, allow_create=False)
         self.assertFalse(created)
-        self.assertIn("price", fields)
-        self.assertEqual(notice, "")
+        self.assertNotIn("price", fields)
+        self.assertTrue(notice)
         self.book.refresh_from_db()
-        self.assertEqual((self.book.price, self.book.stock), (123000, 5))
+        self.assertEqual((self.book.price, self.book.stock), (100000, 5))

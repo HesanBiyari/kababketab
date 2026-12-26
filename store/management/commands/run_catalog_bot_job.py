@@ -3,6 +3,7 @@ import os
 import subprocess
 import time
 from logging.handlers import WatchedFileHandler
+from datetime import timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -126,15 +127,15 @@ class Command(BaseCommand):
                 job.save(update_fields=["summary"])
                 logger.info("Verified database backup for job %s: %s", job.pk, backup)
             if job.mode in NETWORK_MODES:
-                backoff = Job.objects.filter(summary__has_key="backoff_on").order_by("-finished_at").first()
+                backoff = Job.objects.filter(summary__has_key="backoff_on", finished_at__gte=timezone.now() - timedelta(hours=24)).order_by("-finished_at").first()
                 if source_blocked_today() or (
                     backoff and backoff.summary["backoff_on"] == timezone.localdate().isoformat()
                 ):
                     raise ValueError("درخواست‌های ایران‌کتاب پس از محدودیت تا فردا متوقف هستند.")
-                delay = opts["delay"]
+                delay = float(job.summary.setdefault("configured_delay", job.summary.get("request_delay") or opts["delay"]))
                 if backoff and backoff.summary.get("rate_trial", "") == os.getenv("KABAB_IRANKETAB_RATE_TRIAL", ""):
                     delay = max(delay, backoff.summary["next_delay"])
-                job.summary["request_delay"] = max(delay, float(job.summary.get("request_delay") or delay))
+                job.summary["request_delay"] = delay
                 if job.mode == Job.Mode.FAST and not job.summary.get("phase"):
                     summary, done = run_fast(job, delay, publisher_budget=1 if opts["loop"] else None)
                 elif job.mode in REBUILD_MODES and (
@@ -161,7 +162,7 @@ class Command(BaseCommand):
                 summary = run_job(job, source)
             status = (
                 "failed"
-                if summary["failed_batches"]
+                if summary["failed_batches"] or (done and (summary.get("quarantined") or summary.get("skipped_publishers")))
                 else ("done" if done else "queued")
             )
             if (

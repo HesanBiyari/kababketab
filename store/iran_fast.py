@@ -7,6 +7,7 @@ inside short transactions.
 """
 
 import json
+import requests
 import os
 import re
 import time
@@ -27,7 +28,7 @@ from scripts.catalog_bot.scraper import (
     parse_publisher_api_items,
     to_int,
 )
-from .catalog_bot import publisher_key
+from .catalog_bot import lock_catalog_queue, publisher_key
 from .iran_bulk import MAX_CARD_PAGES
 from .iran_engine import (
     PUBLISHER_API_PAGE_SIZE,
@@ -306,9 +307,19 @@ def run_fast(job, delay, *, publisher_budget=None):
             }
             observed_at = timezone.now()
             source = source_by_name.get(publisher_key(names.get(publisher_id, "")))
-            rows = listing_rows(
-                client, source, active=lambda: CatalogBotJob.objects.filter(pk=job.pk, status="running").exists(),
-            ) if source and before else {}
+            try:
+                rows = listing_rows(
+                    client, source, active=lambda: CatalogBotJob.objects.filter(pk=job.pk, status="running").exists(),
+                ) if source and before else {}
+            except (ValueError, OSError, requests.RequestException) as exc:
+                if client.blocked.is_set():
+                    raise
+                rows = {}
+                reason = type(exc).__name__
+                log_event("publisher_skipped", job_id=job.pk, publisher_id=publisher_id, reason=reason)
+                summary.setdefault("skipped_publishers", {})[str(publisher_id)] = {
+                    "name": names.get(publisher_id, ""), "reason": reason,
+                }
             last_pk = max(before, default=0)
             while before:
                 batch = list(scope.filter(pk__lte=last_pk)[:profile.batch_size])
@@ -381,16 +392,18 @@ def run_fast(job, delay, *, publisher_budget=None):
         with transaction.atomic():
             active = CatalogBotJob.objects.select_for_update().filter(pk=job.pk, status="running")
             if active.first():
-                stock_job = CatalogBotJob.objects.create(
-                    mode=Mode.LIVE_STOCK,
-                    publisher=job.publisher,
-                    preview=job.preview,
-                    summary={
-                        key: summary[key]
-                        for key in ("codes", "limit", "workers", "request_delay", "batch_size")
-                        if summary.get(key)
-                    },
-                )
+                lock_catalog_queue()
+                scope = dict(publisher=job.publisher, preview=job.preview)
+                options = {key: summary[key] for key in ("codes", "limit", "workers", "request_delay", "batch_size")
+                           if summary.get(key)}
+                stock_job = None
+                if not options.get("codes") and not options.get("limit"):
+                    stock_job = CatalogBotJob.objects.filter(
+                        **scope, mode__in=[Mode.LIVE_BOTH, Mode.LIVE_STOCK],
+                        status__in=["queued", "running", "paused"],
+                    ).exclude(summary__has_key="codes").exclude(summary__has_key="limit").first()
+                if not stock_job:
+                    stock_job = CatalogBotJob.objects.create(mode=Mode.LIVE_BOTH, **scope, summary=options)
                 summary["stock_job_id"] = stock_job.pk
                 active.update(summary=summary)
     return summary, True

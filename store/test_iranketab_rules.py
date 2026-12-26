@@ -102,8 +102,16 @@ class LiveRulesTests(TestCase):
     def test_large_unknown_batch_stops_before_writing(self):
         books = [self.make_book(100 + i) for i in range(129)]
         job = self.perform("live_stock", lambda code: html_for(code, "?" if int(code) < 140 else "no"))
+        self.assertEqual(job.status, "queued")
+        self.assertEqual(job.summary["quarantined"], 16)
+        with patch.object(Fetcher, "get", side_effect=lambda url, limit: html_for(url.split("/")[-1], "?")):
+            call_command("run_catalog_bot_job")
+            call_command("run_catalog_bot_job")
+        job.refresh_from_db()
         self.assertEqual(job.status, "failed")
-        self.assertEqual(job.summary["brakes"], 1)
+        self.assertEqual(job.summary["brakes"], 3)
+        self.assertEqual(job.summary["quarantined"], 48)
+        self.assertEqual(len(set(job.summary["failed_codes"])), 48)
         self.assertEqual(job.summary["checked"], 0)
         for index in (0, 127, 128):
             books[index].refresh_from_db()
@@ -120,9 +128,9 @@ class LiveRulesTests(TestCase):
         cold.save()
         call_command("run_daily_sync", "--nightly", "--apply")
         call_command("run_daily_sync", "--nightly", "--apply")
-        # Production scheduler now deduplicates discovery and fast refresh separately.
+        # Production scheduler now deduplicates discovery and nightly refresh separately.
         self.assertEqual(Job.objects.count(), 2)
-        self.assertEqual(set(Job.objects.values_list("mode", flat=True)), {"live_rebuild", "live_fast"})
+        self.assertEqual(set(Job.objects.values_list("mode", flat=True)), {"live_rebuild", "live_both"})
         self.assertEqual(Job.objects.filter(summary__discovery_only=True).count(), 1)
         # Exercise the retained per-edition nightly policy without hitting external listings.
         Job.objects.all().delete()

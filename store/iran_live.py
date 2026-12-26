@@ -109,6 +109,7 @@ class Fetcher:
             self.sessions.append(self.local.session)
         if ajax and not headers:
             headers = {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json, text/html"}
+        retried = False
         original_path = urlsplit(url).path
         for _ in range(5):
             validate_allowed_url(url, image=image)
@@ -124,6 +125,14 @@ class Fetcher:
                 ) as response:
                     status = response.status_code
                     if status in {403, 429, 503}:
+                        retry = response.headers.get("Retry-After", "")
+                        if status == 503 and not retried and (not retry or (retry.isdigit() and int(retry) <= 60)):
+                            retried = True
+                            pause = self.rate_limiter.record_throttle()
+                            self.concurrency.on_throttle()
+                            with Fetcher.rate_lock:
+                                Fetcher.next_request = max(Fetcher.next_request, time.monotonic() + max(pause, int(retry or 0)))
+                            continue
                         self.stop_statuses.append(status)
                         self.blocked.set()
                         self.breaker.record_failure(f"HTTP {status}", force_open=True)
@@ -208,7 +217,7 @@ class Fetcher:
         try:
             if mode == Mode.LIVE_PRICE:
                 card = self.cache.card(book.publisher_id, book.code)
-                if card and publisher_key(book.title) == publisher_key(card.title):
+                if card and card.stock_status == "موجود" and publisher_key(book.title) == publisher_key(card.title):
                     with self.counter_lock:
                         self.card_hits += 1
                     return card, None, ""
@@ -218,7 +227,7 @@ class Fetcher:
                 return row, None, ""
             if not row.image_url:
                 raise ValueError("جلد در منبع پیدا نشد")
-            raw = self.get(urljoin(BASE_URL, row.image_url), MAX_IMAGE_BYTES)
+            raw = self.get(urljoin(BASE_URL, row.image_url), MAX_IMAGE_BYTES, image=True)
             return row, clean_cover(raw), ""
         except (
             ValueError,
@@ -301,7 +310,7 @@ def changes(book, row, image, mode):
         warnings.append("شناسه اثر معتبر در صفحه پیدا نشد")
     if mode in {Mode.LIVE_DESC, Mode.LIVE_GROUP}:
         return values, warnings
-    if mode in {Mode.LIVE_PRICE, Mode.LIVE_BOTH}:
+    if mode in {Mode.LIVE_PRICE, Mode.LIVE_BOTH} and row.stock_status == "موجود":
         price = int(row.price) if re.fullmatch(r"[0-9]{1,10}", row.price) else 0
         if not 0 < price <= 2147483647:
             warnings.append("قیمت نامشخص")
@@ -359,7 +368,7 @@ def selection(job, summary):
             if publisher_key(name) == publisher_key(job.publisher)
         ]
         qs = qs.filter(publisher_id__in=ids)
-    if job.mode == Mode.REPAIR:
+    if job.mode in {Mode.REPAIR, Mode.LIVE_COVERS}:
         qs = qs.filter(cover_url="")
     elif job.mode == Mode.LIVE_DESC:
         qs = qs.filter(description="")
@@ -421,6 +430,26 @@ def nightly_selection(qs, started):
     )
 
 
+def quarantine_live(job, summary, books, client, started):
+    summary["requests"] += client.request_count
+    summary["cursor"] = books[-1].pk
+    if started:
+        summary.setdefault("quarantined_ids", []).extend(b.pk for b in books)
+    quarantine_batch(job, summary, [b.code for b in books])
+
+
+def quarantine_batch(job, summary, codes):
+    summary["bad_streak"] = summary.get("bad_streak", 0) + 1
+    summary["quarantined"] = summary.get("quarantined", 0) + len(codes)
+    summary["skipped"] = summary.get("skipped", 0) + len(codes)
+    summary["failed_codes"] = list(dict.fromkeys(summary.get("failed_codes", []) + codes))[:1000]
+    message = "ترمز ایمنی منبع، دسته بدون تغییر کنار گذاشته شد"
+    summary["issues"] = [f"{message} ({len(codes)})"] + summary.get("issues", [])[:29]
+    CatalogBotJob.objects.filter(pk=job.pk, status="running").update(summary=summary)
+    if summary["bad_streak"] >= 3 or summary.get("quarantined", 0) >= summary.get("total", float("inf")):
+        raise ValueError(message)
+
+
 def run_live(job, workers=3, delay=1, one_batch=False):
     if job.mode == Mode.LIVE_IMPORT:
         from .iran_import import run_live_import
@@ -455,7 +484,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
     started = datetime.fromisoformat(s["nightly_started"]) if s.get("nightly_started") else None
     qs = selection(job, {} if started else s)
     if started:
-        qs = nightly_selection(qs, started)
+        qs = nightly_selection(qs, started).exclude(pk__in=s.get("quarantined_ids", []))
     if "total" not in s:
         s["last_pk"] = qs.order_by("-pk").values_list("pk", flat=True).first() or 0
         s["total"] = min(qs.count(), s.get("limit") or 10**12)
@@ -547,11 +576,12 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                     CatalogBotJob.objects.filter(pk=job.pk, status="running").update(summary=s)
                     raise ValueError("محدودیت یا تایم‌اوت ایران‌کتاب؛ توقف تا روز بعد و افزایش فاصله درخواست‌ها.")
                 failed = [error for _row, _image, error in results.values() if error]
-                if len(results) >= 8 and len(failed) * 4 > len(results) and any(error != "HTTP 404" for error in failed):
+                unreliable = [e for e in failed if job.mode != Mode.REPAIR or e != "جلد در منبع پیدا نشد"]
+                if len(results) >= 8 and len(unreliable) * 4 > len(results):
                     s["source_error_batch"] = dict(Counter(failed))
                     _JOB_CACHES.pop((job.pk, job.created_at, job.mode), None)
-                    CatalogBotJob.objects.filter(pk=job.pk, status="running").update(summary=s)
-                    raise ValueError("خطای فراگیر منبع یا تغییر ساختار؛ دسته بدون تغییر متوقف شد و قابل ادامه است.")
+                    quarantine_live(job, s, books, client, started)
+                    return s, False
                 stock_brake = False
                 if job.mode in {Mode.LIVE_STOCK, Mode.LIVE_BOTH}:
                     observations = [
@@ -568,9 +598,10 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                         s["stock_window"] = []
                         s["unknown_stopped_batch"] = sum(observations)
                         _JOB_CACHES.pop((job.pk, job.created_at, job.mode), None)
-                        CatalogBotJob.objects.filter(pk=job.pk, status="running").update(summary=s)
-                        raise ValueError("ترمز ایمنی: موجودی بیش از ۲۵٪ نتایج اخیر نامشخص است؛ این دسته بدون تغییر متوقف شد.")
+                        quarantine_live(job, s, books, client, started)
+                        return s, False
                     s["stock_window"] = window
+                s["bad_streak"] = 0
                 before_changed, before_errors = s["changed"], s["errors"]
                 for book in books:
                     row, image, error = (
@@ -620,7 +651,8 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                         elif not notes:
                             s["unchanged"] += 1
                     if not error and not job.preview:
-                        _record_seen(book)
+                        if book.consecutive_missed_runs or fields:
+                            _record_seen(book)
                         if job.mode == Mode.REPAIR and image is not None:
                             _record_cover_attempt(book, True)
                     elif error == "HTTP 404" and not job.preview and job.mode != Mode.REPAIR:

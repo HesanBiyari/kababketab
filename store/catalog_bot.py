@@ -1,6 +1,7 @@
 import csv
 import io
 import re
+import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -41,12 +42,29 @@ def lock_catalog_queue():
             cursor.execute("SELECT pg_advisory_xact_lock(2815539302)")
 
 
+def catalog_services():
+    """Only fixed, read-only systemd queries. Local development may not use systemd."""
+    try:
+        worker = subprocess.run(
+            ["systemctl", "is-active", "kababoketab-catalog.service"],
+            capture_output=True, text=True, timeout=1,
+        ).stdout.strip()
+        timer = subprocess.run(
+            ["systemctl", "show", "kababoketab-refresh.timer", "-p", "NextElapseUSecRealtime", "--value"],
+            capture_output=True, text=True, timeout=1,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "نامشخص", ""
+    status = {"active": "فعال", "failed": "خطا", "inactive": "متوقف", "activating": "در حال شروع"}
+    return status.get(worker, "نامشخص"), timer
+
+
 class CatalogBotForm(forms.ModelForm):
     AVAILABLE_MODES = {
         CatalogBotJob.Mode.FAST, CatalogBotJob.Mode.LIVE_PRICE, CatalogBotJob.Mode.LIVE_STOCK,
         CatalogBotJob.Mode.LIVE_IMPORT, CatalogBotJob.Mode.LIVE_BOTH, CatalogBotJob.Mode.LIVE_DESC,
         CatalogBotJob.Mode.LIVE_GROUP, CatalogBotJob.Mode.LIVE_META, CatalogBotJob.Mode.LIVE_COVERS,
-        CatalogBotJob.Mode.REBUILD,
+        CatalogBotJob.Mode.REBUILD, CatalogBotJob.Mode.REPAIR,
     }
 
     def __init__(self, *args, **kwargs):
@@ -68,9 +86,9 @@ class CatalogBotForm(forms.ModelForm):
         help_text="بین ۱ تا ۶ (پیش‌فرض امن برای سرور مشترک: ۳).",
     )
     request_delay = forms.FloatField(
-        required=False, min_value=0.25, max_value=5.0, initial=1.0,
+        required=False, min_value=0.25, max_value=5.0, initial=0.5,
         label="فاصله درخواست‌ها (ثانیه)",
-        help_text="بین ۰٫۲۵ تا ۵ ثانیه (پیش‌فرض امن: ۱).",
+        help_text="بین ۰٫۲۵ تا ۵ ثانیه (پیش‌فرض: ۰٫۵).",
     )
     batch_size = forms.IntegerField(
         required=False, min_value=16, max_value=200, initial=48,

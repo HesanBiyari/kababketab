@@ -116,7 +116,7 @@ class SyncStockPriceTests(FakeSite):
         self.sync("--apply")
         self.assertEqual(self.values(available), (1, 200000))
         self.assertEqual(self.values(gone), (0, 100000))
-        self.assertEqual(self.values(unclear), (1, 100000))
+        self.assertEqual(self.values(unclear), (0, 100000))
 
     def test_book_back_in_stock_gets_new_price(self):
         book = self.book(1, stock=0)

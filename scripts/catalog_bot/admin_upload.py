@@ -1,5 +1,6 @@
 import csv
 import getpass
+import re
 import hashlib
 import json
 from contextlib import ExitStack
@@ -12,7 +13,7 @@ from bs4 import BeautifulSoup
 from edition_filter import is_signed_edition
 
 import os
-BASE = os.environ.get("KABAB_STORE_URL", "https://kababoketab.com").rstrip("/")
+BASE = os.environ.get("KABAB_STORE_URL", "https://kababoketab.ir").rstrip("/")
 if not BASE.startswith("https://"):
     raise ValueError("نشانی پنل باید HTTPS باشد.")
 IMPORT = BASE + "/ehsan/store/books/import-csv/"
@@ -127,8 +128,10 @@ def upload(directory, *, only_check=False, mode="full"):
             response.raise_for_status()
             messages = BeautifulSoup(response.content, "html.parser").select(".messagelist li")
             success = any("ورود CSV انجام شد" in m.get_text(" ", strip=True) for m in messages)
-            cover_ok = not covers or any(f"{count} جلد به کتاب" in m.get_text(" ", strip=True)
-                                        and "0 عکس کد منطبق نداشت" in m.get_text(" ", strip=True) for m in messages)
+            cover_ok = not covers or any(
+                re.search(r"\d+ جلد به کتاب‌ها وصل شد[.]\s*\d+ عکس ثبت نشد", m.get_text(" ", strip=True))
+                for m in messages
+            )
             if not success or not cover_ok or any("error" in m.get("class", []) for m in messages):
                 raise ValueError(f"ثبت کامل {path.name} تأیید نشد. پیش از تلاش مجدد نتیجه را در پنل بررسی کنید.")
             with ledger.open("a", encoding="utf-8") as log:

@@ -24,7 +24,7 @@ from .book_cover_import import MAX_IMAGE_BYTES
 from .book_csv_import import _named_object, _unique_slug
 from .catalog_bot import publisher_key
 from .iran_fast import PUBLISHERS, parse_cards
-from .iran_live import Fetcher, Mode, clean_cover, job_cache, selection
+from .iran_live import quarantine_batch, Fetcher, Mode, clean_cover, job_cache, selection
 from .iran_engine import ResourceProfile
 from .models import Author, Book, CatalogBotJob, Category, Publisher
 from .templatetags.book_media import generate_thumbnail
@@ -148,8 +148,9 @@ def read_edition(client, code, path, mode, listing_price=""):
         return row, "", None, "نشانی جلد بیش از اندازه بلند است"
     try:
         image = clean_cover(client.get(cover_source, MAX_IMAGE_BYTES, image=True))
-    except FETCH_ERRORS:
-        return row, cover_source, None, "جلد خوانده نشد"
+    except FETCH_ERRORS as exc:
+        reason = str(exc)[:120] if type(exc) is ValueError else type(exc).__name__
+        return row, cover_source, None, f"خطای جلد ({reason})"
     return row, cover_source, image, ""
 
 
@@ -211,7 +212,7 @@ def save_edition(code, row, image, job, *, allow_create, before=None, observed_a
         values["source_work_code"] = row.source_work_code
     if row.description and not book.description.strip() and mode != Mode.LIVE_COVERS:
         values["description"] = row.description
-    price = positive(row.price, 2_147_483_647) if row.stock_status == "موجود" or mode == Mode.LIVE_PRICE else None
+    price = positive(row.price, 2_147_483_647) if new or row.stock_status == "موجود" else None
     if sync_price and price is not None:
         values["price"] = price
         if book.sale_price is not None and book.sale_price > price:
@@ -236,7 +237,7 @@ def save_edition(code, row, image, job, *, allow_create, before=None, observed_a
     categories = {name.strip()[:120] for name in re.split(r"[,،]", row.genres) if name.strip()} if metadata else set()
     if categories and (new or set(book.categories.values_list("name", flat=True)) != categories):
         diffs.add("categories")
-    if image is not None:
+    if image is not None and not book.cover_url:
         digest = hashlib.sha256(image).hexdigest()
         cover_url = default_storage.url(f"book-covers/{digest}.jpg")
         if book.cover_url != cover_url:
@@ -338,10 +339,11 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
     limit = summary.get("limit")
     discovery_only = summary.get("discovery_only", False)
     quick = job.mode in QUICK_MODES
-    via_cards = quick and not summary.get("codes") and (job.publisher or not limit)
     if "phase" not in summary:
         summary["discovery_first"] = bool(job.mode == Mode.REBUILD and job.publisher and not limit and not summary.get("codes"))
-        summary["phase"] = "discovery" if via_cards or summary["discovery_first"] else "existing"
+        summary["phase"] = "discovery" if summary["discovery_first"] else "existing"
+    if quick and summary["phase"] == "discovery":
+        summary["phase"] = "existing"
     phase = summary["phase"]
     profile = ResourceProfile.from_summary(summary, workers=workers, delay=delay)
     workers = min(profile.workers, 4)
@@ -390,10 +392,28 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
                 page = summary.get("publisher_page", 1)
                 publisher = known[position]
                 publisher_name = publisher["name"]
-                cards, market_rows, last_page = listing_page(client, publisher, page)
-                fingerprint = hashlib.sha256(",".join(card["code"] for card in cards).encode()).hexdigest()
-                if page > 1 and fingerprint == summary.get("page_fingerprint"):
-                    raise ValueError("ایران‌کتاب صفحهٔ تکراری برگرداند.")
+                try:
+                    cards, _, last_page = listing_page(client, publisher, page)
+                    fingerprint = hashlib.sha256(",".join(card["code"] for card in cards).encode()).hexdigest()
+                    if page > 1 and fingerprint == summary.get("page_fingerprint"):
+                        raise ValueError("ایران‌کتاب صفحهٔ تکراری برگرداند.")
+                except FETCH_ERRORS as exc:
+                    if client.blocked.is_set():
+                        raise
+                    reason = str(exc)[:120] if type(exc) is ValueError else type(exc).__name__
+                    summary.setdefault("skipped_publishers", {})[str(position)] = {
+                        "name": publisher_name, "reason": reason,
+                    }
+                    log.warning("Skipped publisher %s page %s: %s", position, page, reason)
+                    summary.update(publisher_pos=position + 1, publisher_page=1,
+                                   requests=summary["requests"] + client.request_count)
+                    summary["publisher_failures"] = summary.get("publisher_failures", 0) + 1
+                    active.update(summary=summary)
+                    if summary["publisher_failures"] >= 3:
+                        saved = summary
+                        raise ValueError("سه ناشر متوالی خوانده نشدند. ساختار فهرست را بررسی کنید.")
+                    return summary, False
+                summary["publisher_failures"] = 0
                 existing = {
                     b.code: b for b in Book.objects.filter(code__in=[card["code"] for card in cards])
                     .only("code", "title", "isbn", "price", "sale_price", "stock")
@@ -404,18 +424,8 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
                     if limit and summary["checked"] + len(targets) + len(results) >= limit:
                         break
                     code = card["code"]
-                    if not quick and code not in existing:
+                    if code not in existing:
                         targets.append((code, card["url"]))
-                    elif quick and code in existing:
-                        market = market_rows.get(code)
-                        listed_price = market.price if market and same_edition(existing[code], market) else ""
-                        if market and same_edition(existing[code], market) and (
-                            (job.mode == Mode.LIVE_PRICE and bool(positive(market.price, 2_147_483_647))) or (job.mode != Mode.LIVE_PRICE and (market.stock_status == "ناموجود" or market.stock_status == "موجود"
-                            and (job.mode == Mode.LIVE_STOCK or bool(positive(market.price, 2_147_483_647)))))
-                        ):
-                            results.append((code, (market, "", None, "")))
-                        else:
-                            targets.append((code, card["url"], listed_price))
                 results.extend(fetch_editions(client, workers, targets, job.mode))
                 summary["page_fingerprint"] = fingerprint
                 if limit and summary["checked"] + len(results) >= limit:
@@ -430,13 +440,18 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
         else:
             raise ValueError("مرحلهٔ بازسازی نامعتبر است.")
 
-        # Brake before writing a batch whose source is unreliable. Preserve cursor.
+        # Persist only the cursor and diagnostics when a batch is unreliable.
         if len(results) >= 8:
             errors = sum(row is None for _code, (row, _, _, _) in results)
             unknown = sum(row is not None and row.stock_status not in STOCKS for _code, (row, _, _, _) in results)
             if errors * 4 > len(results) or (job.mode in {Mode.REBUILD, Mode.FAST, Mode.LIVE_STOCK} and unknown * 4 > len(results)):
-                saved["source_error_batch"] = {"errors": errors, "unknown": unknown}
-                raise ValueError("ترمز ایمنی: بیش از ۲۵٪ دسته نامطمئن است؛ هیچ محصولی از این دسته تغییر نکرد.")
+                summary["source_error_batch"] = {"errors": errors, "unknown": unknown}
+                summary["requests"] += client.request_count
+                saved = summary
+                quarantine_batch(job, summary, [code for code, _ in results])
+                return summary, False
+        if results:
+            summary["bad_streak"] = 0
         with transaction.atomic():
             if not active.select_for_update().first():
                 return saved, True
@@ -451,7 +466,8 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
         log.info("IranKetab rebuild job=%s phase=%s checked=%s verified=%s", job.pk, phase, summary["checked"], summary["verified"])
         return summary, done
     except Exception:
-        saved["requests"] += client.request_count
+        if saved is not summary:
+            saved["requests"] += client.request_count
         saved["seconds"] = round(saved["seconds"] + time.monotonic() - started, 2)
         if client.blocked.is_set():
             saved["backoff_on"] = timezone.localdate().isoformat()

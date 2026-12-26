@@ -117,6 +117,8 @@ class Command(BaseCommand):
         self.prices_only = options["prices_only"]
         self.deadline = time.monotonic() + options["max_hours"] * 3600 if options["max_hours"] else None
         self.total = Counter()
+        self.quarantine_error = None
+        self.bad_streak = 0
         self.examples = []
         self.client = Fetcher(options["delay"])
         books = Book.objects.filter(code__regex=r"^[0-9]{1,40}$")
@@ -131,6 +133,8 @@ class Command(BaseCommand):
                 else:
                     rows = due_books(books, options).values_list("pk", "code", "source_work_code")
                     self.check_books(rows[:options["limit"]])
+                if self.quarantine_error:
+                    raise CommandError(self.quarantine_error)
         finally:
             self.client.close()
             self.report()
@@ -212,6 +216,13 @@ class Command(BaseCommand):
                 break
             self.check_pages(batch)
 
+    def quarantine(self, batch, reason):
+        self.bad_streak += 1
+        self.quarantine_error = reason
+        self.stderr.write(f"{reason} | {list(batch)}")
+        if self.bad_streak >= 3:
+            raise CommandError(reason)
+
     def read_page(self, code):
         return self.fetch(
             f"{BASE_URL}/book/{code}", lambda text: parse_book_page(text, include_description=False)
@@ -230,7 +241,7 @@ class Command(BaseCommand):
         broken = sum(error != "HTTP 404" and (bool(error) or not rows) for rows, error in pages.values())
         gone = sum(error == "HTTP 404" for _, error in pages.values())
         if len(pages) >= 8 and (broken * 4 > len(pages) or gone * 2 > len(pages)):
-            raise CommandError("خطای گسترده در صفحه‌های کتاب؛ تغییرهای این دسته ثبت نشد.")
+            return self.quarantine(batch, "خطای گسترده در صفحه‌های کتاب؛ تغییرهای این دسته ثبت نشد.")
 
         pending, missing = [], []
         unknown = checked = 0
@@ -266,12 +277,12 @@ class Command(BaseCommand):
                     if row.stock_status not in {"موجود", "ناموجود"}:
                         unknown += 1
                         self.total["unknown"] += 1
-                        continue
                     fields = self.book_changes(book, row, observed_at)
                     if fields:
                         pending.append(PendingBookChange(book, fields))
         if checked >= 8 and unknown * 4 > checked:
-            raise CommandError("موجودی بیش از ۲۵٪ نسخه‌ها نامشخص بود؛ این دسته ذخیره نشد.")
+            return self.quarantine(batch, "موجودی بیش از ۲۵٪ نسخه‌ها نامشخص بود؛ این دسته ذخیره نشد.")
+        self.bad_streak = 0
 
         if self.apply:
             applied = apply_current_book_changes(Book, pending, touch_checked_at=False)
@@ -291,6 +302,8 @@ class Command(BaseCommand):
             fields.update(stock=1, last_stock_status_reason="explicit")
         elif row.stock_status == "ناموجود" and book.stock:
             fields.update(stock=0, last_stock_status_reason="explicit")
+        elif row.stock_status not in {"موجود", "ناموجود"} and book.stock:
+            fields.update(stock=0, last_stock_status_reason="unknown")
         fields.update(
             last_iranketab_check_at=observed_at, last_seen_on_iranketab_at=observed_at, consecutive_missed_runs=0
         )

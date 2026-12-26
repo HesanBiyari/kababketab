@@ -11,6 +11,17 @@
     <div><strong id="kb-active-count" data-count="{{ active_jobs }}">{{ active_jobs|fa_num }}</strong> در صف یا در حال اجرا</div>
     <div><strong id="kb-paused-count">{{ paused_jobs|fa_num }}</strong> توقف موقت</div>
   </div>
+  <section class="kb-bot-panel" aria-label="وضعیت کاتالوگ" dir="rtl">
+    <p>پردازشگر <strong>{{ worker }}</strong> · آخرین اجرای موفق {% if last_success %}{{ last_success|jalali }}{% else %}ثبت نشده{% endif %}</p>
+    <p>اجرای بعدی به وقت سرور <bdi>{{ next_run|default:"زمان مشخص نیست" }}</bdi></p>
+    <p>بدون جلد {{ gaps.covers|fa_num }} · بدون معرفی {{ gaps.descriptions|fa_num }} · بدون شناسهٔ اثر {{ gaps.works|fa_num }}</p>
+    <nav class="kb-bot-fields" aria-label="انتخاب عملیات">
+      <a href="?mode=live_both#job-form-title">قیمت و موجودی <small>وضعیت فروش و قیمت کتاب‌های موجود را بررسی کنید.</small></a>
+      <a href="?mode=live_import#job-form-title">افزودن کتاب <small>کد یا پیوند اثر را برای دریافت نسخه‌ها وارد کنید.</small></a>
+      <a href="?mode=repair#job-form-title">ترمیم جلد <small>فقط جلدهای خالی را دریافت کنید.</small></a>
+      <a href="?mode=live_desc#job-form-title">تکمیل معرفی <small>معرفی‌های خالی را از ایران‌کتاب بگیرید.</small></a>
+    </nav>
+  </section>
   <section class="kb-bot-panel" aria-labelledby="job-form-title">
     <h2 id="job-form-title">درخواست جدید</h2>
     <form method="post" class="kb-catalog-form" id="catalog-form-ready">
