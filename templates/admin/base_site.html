@@ -1,12 +1,32 @@
 {% extends "admin/base.html" %}
 {% load static %}
 {% block title %}{{ title }} | کباب و کتاب{% endblock %}
-{% block branding %}<h1 id="site-name"><a href="{% url 'admin:index' %}"><small>پنل ادمین کباب کتاب</small><strong>کباب و کتاب</strong></a></h1>{% endblock %}
-{% block nav-global %}{% if has_permission %}<div class="kb-admin-mobile-links"><details><summary>منوی مدیریت</summary>{% include "admin/_grouped_navigation.html" %}</details></div>{% endif %}{% endblock %}
+{% block header %}
+<header class="kb-workspace-header" id="header">
+  <a class="kb-workspace-brand" href="{% url 'admin:index' %}" aria-label="پیشخوان کباب و کتاب">
+    <img src="{% static 'store/kababoketab-logo.webp' %}" alt="" width="58" height="44">
+    <span><strong>کباب و کتاب</strong><small>مدیریت فروشگاه</small></span>
+  </a>
+  {% if has_permission %}
+    <div class="kb-workspace-tools">
+      <a href="{% url 'home' %}">مشاهده فروشگاه</a>
+      {% if user.has_usable_password %}<a href="{% url 'admin:password_change' %}">تغییر گذرواژه</a>{% endif %}
+      <span class="kb-workspace-user"><span aria-hidden="true">●</span> {% firstof user.get_short_name user.get_username %}</span>
+      <form method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button type="submit">خروج</button></form>
+    </div>
+    <details class="kb-workspace-mobile">
+      <summary>منوی مدیریت</summary>
+      {% include "admin/_grouped_navigation.html" %}
+    </details>
+  {% endif %}
+</header>
+{% endblock %}
 {% block responsive %}
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'admin/kabab-admin.css' %}?v=20261210a">
   <link rel="stylesheet" href="{% static 'admin/wp-admin.css' %}?v=20261220catalog">
+  <link rel="stylesheet" href="{% static 'admin/workspace.css' %}">
+  <script defer src="{% static 'admin/workspace.js' %}"></script>
 {% endblock %}
 {% block messages %}
   {% if maintenance_notice and has_permission %}
