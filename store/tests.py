@@ -3,7 +3,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, Client
+from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from datetime import timedelta
@@ -11,7 +11,7 @@ from datetime import timedelta
 from .models import (
     Book, Category, Order, OrderItem, Publisher, Review, ShippingRate, StoreSetting,
     KebabAccount, KebabLedger, WalletAccount, WalletTransaction, Coupon,
-    Author, VerifiedMobile,
+    Author, SepPayment, VerifiedMobile,
 )
 
 User = get_user_model()
@@ -245,6 +245,24 @@ class PublicPagesTests(SetupMixin, TestCase):
 
 
 class CartTests(SetupMixin, TestCase):
+    def test_quantity_buttons_update_line_and_total(self):
+        add_url = reverse("cart_add", args=[self.book.pk])
+        update_url = reverse("cart_update", args=[self.book.pk])
+        self.client.post(add_url)
+        cart = self.client.get(reverse("cart"))
+        self.assertContains(cart, 'value="decrease"')
+        self.assertContains(cart, 'value="increase"')
+        self.assertNotContains(cart, "header-logout")
+        for action, expected in (("increase", 2), ("decrease", 1), ("decrease", 1)):
+            cart = self.client.post(update_url, {"adjust": action}, follow=True)
+            self.assertEqual(self.client.session["cart"][str(self.book.pk)], expected)
+            self.assertEqual(cart.context["total"], expected * self.book.current_price)
+        self.book.stock = 1
+        self.book.save(update_fields=["stock"])
+        cart = self.client.post(update_url, {"adjust": "increase"}, follow=True)
+        self.assertEqual(cart.context["lines"][0]["quantity"], 1)
+        self.assertContains(cart, "۱ نسخه موجود")
+
     def test_add_update_remove(self):
         r = self.client.post(reverse("cart_add", args=[self.book.pk]), {"quantity": 2})
         self.assertEqual(self.client.session["cart"][str(self.book.pk)], 2)
@@ -340,6 +358,69 @@ class CheckoutTests(SetupMixin, TestCase):
         self.assertFalse(KebabLedger.objects.filter(order=order, kind="purchase").exists())
         self.assertEqual(wallet.balance, 500_000 - order.wallet_amount)
         self.assertFalse(WalletTransaction.objects.filter(order=order, kind="postal_credit").exists())
+
+    @override_settings(SEP_TERMINAL_ID="123", SEP_PUBLIC_ORIGIN="https://shop.example")
+    def test_checkout_starts_saman_for_the_remainder_and_retry_reuses_token(self):
+        self._verified_login()
+        self._fill_cart()
+        WalletAccount.objects.filter(user=self.user).update(balance=5000)
+        checkout_url = reverse("checkout")
+        page = self.client.get(checkout_url)
+        self.assertContains(page, 'name="payment_method"', count=2)
+        self.assertLess(page.content.index(b'id="id_shipping_method"'), page.content.index(b'class="checkout-payment"'))
+        data = {
+            "checkout_key": self.client.session["checkout_key"],
+            "customer_name": "مشتری", "province": "تهران", "city": "تهران",
+            "shipping_method": "pickup", "payment_method": "wallet",
+        }
+        with patch("store.sep.post_json", return_value={"status": 1, "token": "test-token"}) as api:
+            response = self.client.post(checkout_url, data)
+            self.assertTemplateUsed(response, "store/sep_redirect.html")
+            self.assertContains(response, 'id="sep-continue"')
+            self.assertContains(response, "test-token")
+            order = Order.objects.get(user=self.user)
+            self.assertEqual(order.status, "pending")
+            self.assertEqual(order.wallet_amount, 5000)
+            self.assertEqual(order.remaining_payment, order.total - 5000)
+            self.assertEqual(api.call_args.args[1]["Amount"], order.remaining_payment * 10)
+            self.assertRedirects(self.client.post(checkout_url, data), reverse("order_confirmation"))
+            self.assertContains(self.client.post(reverse("sep_start")), "test-token")
+            api.assert_called_once()
+        self.assertEqual(SepPayment.objects.count(), 1)
+        self.assertEqual(WalletTransaction.objects.filter(order=order, kind="order_payment").count(), 1)
+        self.assertFalse(self.client.session["cart"])
+
+    @override_settings(SEP_TERMINAL_ID="123", SEP_PUBLIC_ORIGIN="https://shop.example")
+    def test_checkout_full_wallet_skips_gateway_even_when_saman_available(self):
+        self._verified_login()
+        self._fill_cart()
+        with patch("store.sep.post_json") as api:
+            response = self._submit({
+                "customer_name": "مشتری", "province": "تهران", "city": "تهران",
+                "shipping_method": "pickup", "payment_method": "wallet",
+            })
+            self.assertRedirects(response, reverse("order_confirmation"))
+            api.assert_not_called()
+        order = Order.objects.get(user=self.user)
+        self.assertEqual((order.status, order.wallet_amount), ("paid", order.total))
+        self.assertFalse(SepPayment.objects.exists())
+
+    @override_settings(SEP_TERMINAL_ID="123", SEP_PUBLIC_ORIGIN="https://shop.example")
+    def test_saman_selection_keeps_wallet_balance_and_bank_failure_can_be_retried(self):
+        self._verified_login()
+        self._fill_cart()
+        with patch("store.sep.post_json", side_effect=[OSError(), {"status": 1, "token": "test-token"}]) as api:
+            response = self._submit({
+                "customer_name": "مشتری", "province": "تهران", "city": "تهران",
+                "shipping_method": "pickup", "payment_method": "sep", "use_wallet": "on",
+            })
+            self.assertTemplateUsed(response, "store/sep_result.html")
+            order = Order.objects.get(user=self.user)
+            self.assertEqual((order.status, order.wallet_amount), ("pending", 0))
+            self.assertEqual(WalletAccount.objects.get(user=self.user).balance, 500000)
+            self.assertEqual(api.call_args.args[1]["Amount"], order.total * 10)
+            self.assertContains(self.client.post(reverse("sep_start")), "test-token")
+        self.assertEqual(set(order.sep_payments.values_list("state", flat=True)), {"failed", "issued"})
 
     def test_legacy_coupon_is_ignored_at_checkout(self):
         Coupon.objects.create(code="SAVE10", discount_type="percent", value=50, maximum_discount=20_000, per_customer_limit=1)

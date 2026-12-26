@@ -11,7 +11,7 @@ def cart_summary(request):
     if getattr(request, "catalog_mode", False):
         return {"cart_count": 0, "cart_total": 0}
     cart=request.session.get("cart",{}); ids=[int(k) for k in cart if str(k).isdigit()]
-    books={b.id:b for b in Book.objects.select_related("publisher").filter(id__in=ids)} if ids else {}; count=total=0
+    books={b.id:b for b in Book.objects.public().select_related("publisher").filter(id__in=ids)} if ids else {}; count=total=0
     for key,amount in cart.items():
         book=books.get(int(key)) if str(key).isdigit() else None
         if book and book.stock:

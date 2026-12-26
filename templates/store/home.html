@@ -16,7 +16,7 @@
     <div class="showcase-stage">
       {% for book in showcase %}
       <a class="showcase-cover" data-slot="{{ forloop.counter0 }}" data-book-link
-         data-title="{{ book.title }}" {% if not request.catalog_mode %}data-price="{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}"{% endif %}
+         data-title="{{ book|catalog_title }}" {% if not request.catalog_mode %}data-price="{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}"{% endif %}
          href="{{ book.get_absolute_url }}">
         <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" decoding="async">
       </a>
@@ -24,7 +24,7 @@
     </div>
     {% with book=showcase.0 %}
     <div class="showcase-caption">
-      <a data-showcase-title href="{{ book.get_absolute_url }}">{{ book.title }}</a>
+      <a data-showcase-title href="{{ book.get_absolute_url }}">{% include "store/_book_title.html" %}</a>
       {% if request.catalog_mode %}<a data-showcase-more href="{{ book.get_absolute_url }}">اطلاعات بیشتر</a>{% else %}<span data-showcase-price>{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}</span>{% endif %}
       {% if showcase|length > 1 %}
       <span class="showcase-position" data-showcase-position>۱ / {{ showcase|length|fa_num }}</span>

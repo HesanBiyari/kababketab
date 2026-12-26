@@ -2,9 +2,12 @@ from datetime import date
 
 from django import template
 
+from store.book_titles import catalog_title, publisher_display_name
 from store.local_dates import display_jalali
 
 register = template.Library()
+register.filter(catalog_title)
+register.filter(publisher_display_name)
 
 _DIGIT_MAP = str.maketrans("0123456789,", "۰۱۲۳۴۵۶۷۸۹٬")
 
@@ -17,18 +20,6 @@ def fa_num(value):
     except (TypeError, ValueError):
         return value
     return text.translate(_DIGIT_MAP)
-
-
-@register.filter
-def book_display_title(value):
-    title = value.strip()
-    return title if title == "کتاب" or title.startswith("کتاب ") else f"کتاب {title}"
-
-
-@register.filter
-def publisher_display_name(value):
-    name = value.strip()
-    return name if name == "انتشارات" or name.startswith("انتشارات ") else f"انتشارات {name}"
 
 
 @register.inclusion_tag("store/_numbered_pages.html", takes_context=True)

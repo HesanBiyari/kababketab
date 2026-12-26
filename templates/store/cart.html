@@ -1,2 +1,46 @@
-{% extends "store/base.html" %}{% load fa %}{% block title %}سبد خرید | کباب و کتاب{% endblock %}{% block content %}
-<div class="pagehead"><h1>سبد خرید شما</h1><p>قبل از ادامه، تعداد و کتاب‌ها را بررسی کنید.</p></div>{% if lines %}<div class="cartlayout"><div class="cartitems">{% for line in lines %}<div class="cartline"><a href="{{ line.book.get_absolute_url }}">{% if line.book.cover_url %}<img src="{{ line.book.cover_url }}" alt="">{% else %}<span class="mini-cover">{% include 'store/_icon.html' with icon='book' only %}</span>{% endif %}</a><div class="carttitle"><a href="{{ line.book.get_absolute_url }}"><b>{{ line.book.title }}</b></a><small>{{ line.book.current_price }} تومان</small></div><form method="post" action="{% url 'cart_update' line.book.id %}" class="qtyform">{% csrf_token %}<input type="number" min="0" max="{{ line.book.stock }}" name="quantity" value="{{ line.quantity }}"><button>به‌روزرسانی</button></form><strong>{{ line.line_total|fa_num }} تومان</strong><form method="post" action="{% url 'cart_remove' line.book.id %}">{% csrf_token %}<button class="remove">حذف</button></form></div>{% endfor %}</div><aside class="summary"><h3>جمع سفارش</h3><p>جمع کتاب‌ها <b>{{ total|fa_num }} تومان</b></p><small>هزینه ارسال در مرحله بعد بر اساس روش انتخابی محاسبه می‌شود.</small><a class="btn full" href="{% url 'checkout' %}">ادامه و ثبت سفارش</a><a class="subtle" href="{% url 'book_list' %}">ادامه خرید</a></aside></div>{% else %}<div class="empty">سبد خرید شما خالی است.<br><a class="btn" href="{% url 'book_list' %}">رفتن به فروشگاه</a></div>{% endif %}{% endblock %}
+{% extends "store/base.html" %}
+{% load fa %}
+{% block title %}سبد خرید | کباب و کتاب{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>سبد خرید شما</h1><p>قبل از ادامه، تعداد و کتاب‌ها را بررسی کنید.</p></div>
+{% if lines %}
+<div class="cartlayout">
+  <div class="cartitems">
+    {% for line in lines %}
+    <div class="cartline" id="cart-book-{{ line.book.pk }}">
+      <a href="{{ line.book.get_absolute_url }}" aria-label="{{ line.book.title }}">
+        {% if line.book.cover_url %}<img src="{{ line.book.cover_url }}" alt="">
+        {% else %}<span class="mini-cover">{% include 'store/_icon.html' with icon='book' only %}</span>{% endif %}
+      </a>
+      <div class="carttitle">
+        <a href="{{ line.book.get_absolute_url }}"><b>{{ line.book.title }}</b></a>
+        <small>{{ line.book.current_price|fa_num }} تومان</small>
+      </div>
+      <form method="post" action="{% url 'cart_update' line.book.id %}" class="cart-quantity">
+        {% csrf_token %}
+        <div class="cart-quantity-buttons" role="group" aria-label="تعداد {{ line.book.title }}">
+          <button type="submit" name="adjust" value="decrease" aria-label="کاهش تعداد {{ line.book.title }}"{% if line.quantity == 1 %} disabled{% endif %}>−</button>
+          <output aria-label="تعداد فعلی">{{ line.quantity|fa_num }}</output>
+          <button type="submit" name="adjust" value="increase" aria-label="افزایش تعداد {{ line.book.title }}"{% if line.quantity >= line.max_quantity %} disabled{% endif %}>+</button>
+        </div>
+        {% if line.max_quantity == 1 %}<small>۱ نسخه موجود</small>{% endif %}
+      </form>
+      <strong>{{ line.line_total|fa_num }} تومان</strong>
+      <form method="post" action="{% url 'cart_remove' line.book.id %}">
+        {% csrf_token %}<button type="submit" class="remove" aria-label="حذف {{ line.book.title }}">حذف</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  <aside class="summary">
+    <h3>جمع سفارش</h3>
+    <p>جمع کتاب‌ها <b>{{ total|fa_num }} تومان</b></p>
+    <small>هزینه ارسال در مرحله بعد بر اساس روش انتخابی محاسبه می‌شود.</small>
+    <a class="btn full" href="{% url 'checkout' %}">ادامه و ثبت سفارش</a>
+    <a class="subtle" href="{% url 'book_list' %}">ادامه خرید</a>
+  </aside>
+</div>
+{% else %}
+<div class="empty">سبد خرید شما خالی است.<br><a class="btn" href="{% url 'book_list' %}">رفتن به فروشگاه</a></div>
+{% endif %}
+{% endblock %}

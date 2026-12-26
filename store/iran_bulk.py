@@ -102,7 +102,7 @@ def _extract_api_page(raw_text, page):
         api_rows, _cards, total, page_size = parse_publisher_api_items(payload)
         valid = {
             code: row for code, row in api_rows.items()
-            if row.price and not is_signed_edition(row.title)
+            if row.price and not is_signed_edition(row.title, row.code)
         }
         return valid, total, page_size, True
     # Priority 2: HTML fragment inside JSON payload["html"]

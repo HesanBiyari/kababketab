@@ -195,7 +195,7 @@ def listing_rows(client, source, *, active=None):
 def _evaluate_book(book, row, summary, preview):
     """Compute diff without writing DB yet so unchanged rows are skipped and changed rows bulk-updated."""
     fields = {}
-    if row and not is_signed_edition(row.title) and publisher_key(row.title) == publisher_key(book.title):
+    if row and not is_signed_edition(row.title, row.code) and publisher_key(row.title) == publisher_key(book.title):
         unknown = row.stock_status not in {"موجود", "ناموجود"}
         fields, notes = changes(book, row, None, Mode.LIVE_PRICE if unknown else Mode.LIVE_BOTH)
         if unknown:
@@ -228,7 +228,7 @@ def review_book(book, row, summary, preview):
     from .iran_live import save_change
 
     fields = {}
-    if row and not is_signed_edition(row.title) and publisher_key(row.title) == publisher_key(book.title):
+    if row and not is_signed_edition(row.title, row.code) and publisher_key(row.title) == publisher_key(book.title):
         unknown = row.stock_status not in {"موجود", "ناموجود"}
         fields, notes = changes(book, row, None, Mode.LIVE_PRICE if unknown else Mode.LIVE_BOTH)
         if unknown:
@@ -346,7 +346,7 @@ def run_fast(job, delay, *, publisher_budget=None):
                             checkpoint["warnings"] += 1
                             continue
                         fields = _evaluate_book(book, row, checkpoint, job.preview)
-                        if row and row.price and not is_signed_edition(row.title) and publisher_key(row.title) == publisher_key(book.title):
+                        if row and row.price and not is_signed_edition(row.title, row.code) and publisher_key(row.title) == publisher_key(book.title):
                             checkpoint["card_price_hits"] += 1
                         if fields and not job.preview:
                             pending.append(PendingBookChange(book=book, fields=fields))

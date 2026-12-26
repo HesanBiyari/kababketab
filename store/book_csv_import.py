@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils.text import slugify
 from django.core.validators import URLValidator
+from scripts.catalog_bot.edition_filter import is_signed_edition
 
 from .models import Author, Book, Category, Publisher
 
@@ -166,6 +167,9 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
         for line_number, row in rows:
             try:
                 with transaction.atomic():
+                    if is_signed_edition(row.get("title", ""), row.get("code", "")):
+                        skipped += 1
+                        continue
                     if price_stock_only:
                         if not any(row.get(field) for field in ("isbn", "code", "slug")):
                             raise ValueError("برای به‌روزرسانی قیمت و موجودی، شابک یا کد کتاب لازم است.")
@@ -174,6 +178,9 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
                             "source_availability_reason",
                         ) if field in row}
                     book = _find_book(row)
+                    if book and book.is_signed:
+                        skipped += 1
+                        continue
                     is_new = book is None
                     if (is_new and (price_stock_only or existing_only)) or (not is_new and create_only):
                         skipped += 1

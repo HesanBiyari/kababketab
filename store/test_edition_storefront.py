@@ -7,7 +7,7 @@ from django.db import connection
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from .models import Book, Order, ShippingRate, StoreSetting, VerifiedMobile
+from .models import Book, Order, Publisher, ShippingRate, StoreSetting, VerifiedMobile
 
 
 class EditionStorefrontTests(TestCase):
@@ -20,37 +20,44 @@ class EditionStorefrontTests(TestCase):
             title="دفتر یادداشت‌های داستایفسکی: برادران کارامازوف",
             title_latin="The Notebooks for the Brothers Karamazov", slug="دفتر-یادداشت",
             source_work_code="79446", code="143403", isbn="9786228089447", stock=2, price=180000,
+            publisher=Publisher.objects.create(name="نیلوفر", slug="niloufar", show_on_homepage=True),
+            description="معرفی نسخهٔ نیلوفر",
         )
         cls.other = Book.objects.create(
             title="یادداشت‌های برادران کارامازوف", slug="یادداشت-دیگر",
             source_work_code="79446", code="79446", stock=5, price=140000,
         )
 
-    def test_exact_edition_links_and_comparison(self):
+    def test_exact_edition_links_and_page_order(self):
         url = "/books/143403-the-notebooks-for-the-brothers-karamazov/"
         self.assertEqual(self.selected.get_absolute_url(), url)
         search = self.client.get(reverse("book_list"), {"q": "کارامازوف"})
         self.assertContains(search, f'href="{url}"')
+        self.assertContains(search, f"کتاب {self.selected.title} | انتشارات نیلوفر")
+        self.assertContains(self.client.get(reverse("home")), f"کتاب {self.selected.title} | انتشارات نیلوفر")
         self.assertNotContains(search, 'href="/work/79446/"')
         facts = search.content.split(b'<dl class="search-book-facts">', 1)[1]
         self.assertLess(facts.index("کد کتاب".encode()), facts.index("شابک".encode()))
         detail = self.client.get(url)
         self.assertEqual(detail.context["book"], self.selected)
-        self.assertCountEqual(detail.context["editions"], [self.selected, self.other])
+        self.assertEqual(list(detail.context["editions"]), [self.other])
         self.assertContains(detail, f'href="{self.other.get_absolute_url()}"')
-        comparison_url = f"/work/79446/?edition={self.selected.pk}"
-        self.assertContains(detail, f'data-edition-compare href="{comparison_url}"')
-        self.assertContains(detail, "مقایسهٔ ۲ نسخه")
-        comparison = self.client.get(comparison_url)
-        self.assertTemplateUsed(comparison, "store/work_detail.html")
-        self.assertEqual(list(comparison.context["editions"]), [self.selected, self.other])
-        self.assertContains(comparison, "data-selected-edition", count=1)
-        self.assertContains(comparison, "نسخهٔ انتخاب‌شده")
-        self.assertContains(comparison, f'href="{self.other.get_absolute_url()}"')
-        self.assertNotContains(comparison, "data-cart-add")
-        self.assertEqual(comparison.context["canonical_url"], "http://testserver/work/79446/")
+        self.assertNotContains(detail, "data-edition-compare")
+        self.assertNotContains(detail, "محصولات مشابه")
+        self.assertContains(detail, "data-selected-edition", count=1)
+        html = detail.content.decode()
+        positions = [html.index(marker) for marker in (
+            "data-selected-edition", "توضیحات تکمیلی", "معرفی نسخهٔ نیلوفر", "نسخه‌های دیگر این کتاب",
+        )]
+        self.assertEqual(positions, sorted(positions))
+        other_detail = self.client.get(self.other.get_absolute_url())
+        self.assertEqual(other_detail.context["book"], self.other)
+        self.assertEqual(list(other_detail.context["editions"]), [self.selected])
+        self.assertRedirects(self.client.get(f"/work/79446/?edition={self.selected.pk}"), url)
+        self.assertNotContains(detail, "data-cart-add")
+        self.assertEqual(detail.context["canonical_url"], f"http://testserver{url}")
         self.client.force_login(get_user_model().objects.create_user(username="book-comparator", is_staff=True))
-        self.assertContains(self.client.get(comparison_url), "data-cart-add", count=2)
+        self.assertContains(self.client.get(url), "data-cart-add", count=2)
         self.assertRedirects(
             self.client.get(reverse("book_detail", args=[self.selected.slug]) + "?ref=partner"),
             url + "?ref=partner", status_code=301,
@@ -59,17 +66,71 @@ class EditionStorefrontTests(TestCase):
     def test_single_edition_has_no_comparison_button_or_cross_group_selection(self):
         single = Book.objects.create(title="نسخهٔ تکی", slug="single-edition", source_work_code="999", price=1000)
         self.assertNotContains(self.client.get(single.get_absolute_url()), "data-edition-compare")
-        response = self.client.get(reverse("work_detail", args=["79446"]), {"edition": single.pk})
-        self.assertIsNone(response.context["selected_edition"])
-        self.assertNotContains(response, "data-selected-edition")
+        self.assertRedirects(
+            self.client.get(reverse("work_detail", args=["79446"]), {"edition": single.pk}),
+            self.other.get_absolute_url(),
+        )
 
     def test_full_title_matches_punctuation_spaces_and_spelling(self):
         query = {"q": "دفتر یادداشتهای داستایوفسکی：برادران کارامازوف"}
         suggestions = self.client.get(reverse("book_suggestions"), query).json()["books"]
-        self.assertEqual(suggestions[0], {"title": self.selected.title, "url": self.selected.get_absolute_url()})
+        self.assertEqual(suggestions[0], {
+            "title": f"کتاب {self.selected.title} | انتشارات نیلوفر",
+            "url": self.selected.get_absolute_url(),
+        })
         search = self.client.get(reverse("book_list"), query)
         self.assertEqual(search.context["books"][0], self.selected)
         self.assertContains(search, self.selected.title)
+
+    def test_signed_edition_is_hidden_without_hiding_regular_siblings(self):
+        signed = Book.objects.create(
+            title="کارامازوف (نسخهٔ امضاشده)", slug="signed-karamazov",
+            source_work_code=self.selected.source_work_code, code="55555", isbn=self.selected.isbn,
+            publisher=self.selected.publisher, price=120000, stock=5,
+        )
+        self.assertTrue(signed.is_signed)
+        for route, data in (
+            ("home", {}),
+            ("book_list", {"q": "کارامازوف"}),
+            ("publisher_detail", {}),
+        ):
+            args = [self.selected.publisher.slug] if route == "publisher_detail" else []
+            response = self.client.get(reverse(route, args=args), data)
+            self.assertContains(response, self.selected.get_absolute_url())
+            self.assertNotContains(response, signed.get_absolute_url())
+        suggestions = self.client.get(reverse("book_suggestions"), {"q": "کارامازوف"}).json()["books"]
+        self.assertNotIn(signed.get_absolute_url(), {item["url"] for item in suggestions})
+        self.assertEqual(self.client.get(signed.get_absolute_url()).status_code, 404)
+        self.assertEqual(self.client.get(reverse("book_detail", args=[signed.slug])).status_code, 404)
+        detail = self.client.get(self.selected.get_absolute_url())
+        self.assertNotContains(detail, signed.get_absolute_url())
+        self.assertRedirects(
+            self.client.get(reverse("work_detail", args=[signed.source_work_code]), {"edition": signed.pk}),
+            self.other.get_absolute_url(),
+        )
+        self.client.force_login(get_user_model().objects.create_user(username="signed-book-shopper", is_staff=True))
+        self.assertEqual(self.client.post(reverse("cart_add", args=[signed.pk])).status_code, 404)
+        session = self.client.session
+        session["cart"] = {str(signed.pk): 1, str(self.selected.pk): 1}
+        session.save()
+        cart = self.client.get(reverse("cart"))
+        self.assertNotContains(cart, signed.title)
+        self.assertEqual(self.client.session["cart"], {str(self.selected.pk): 1})
+
+    def test_backfill_filters_exact_signed_code_and_title_not_work_or_isbn(self):
+        code = Book(code="213696", title="فهرست نبایدها", slug="old-signed-code", price=1000)
+        normal = Book(code="197361", title=code.title, slug="ordinary-list", price=1000)
+        title = Book(code="99", title="فهرست نبایدها (نسخهٔ امضا‌شده)", slug="old-signed-title", price=1000)
+        for book in (code, normal, title):
+            book.source_work_code = "161800"
+            book.isbn = "9780000000000"
+        Book.objects.bulk_create([code, normal, title])
+        migration = import_module("store.migrations.0055_hide_signed_editions")
+        migration.hide_existing_signed_editions(apps, SimpleNamespace(connection=connection))
+        self.assertEqual(
+            set(Book.objects.filter(source_work_code="161800", is_signed=True).values_list("code", flat=True)),
+            {code.code, title.code},
+        )
 
     def test_catalog_sales_only_for_active_staff(self):
         url = self.selected.get_absolute_url()

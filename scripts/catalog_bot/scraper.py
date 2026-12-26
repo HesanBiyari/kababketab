@@ -1190,7 +1190,7 @@ class Scraper:
             return
         if row.code in self.processed_codes:
             return
-        if is_signed_edition(row.title):
+        if is_signed_edition(row.title, row.code):
             self.log.debug("نسخه امضاشده رد شد: %s", row.code)
             self.processed_codes.add(row.code)
             return

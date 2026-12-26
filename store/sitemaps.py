@@ -9,7 +9,7 @@ class BookSitemap(Sitemap):
     limit = 5000
 
     def items(self):
-        return Book.objects.order_by("pk").only("slug", "public_slug", "code", "title_latin")
+        return Book.objects.public().order_by("pk").only("slug", "public_slug", "code", "title_latin")
 
 
 class PublisherSitemap(Sitemap):

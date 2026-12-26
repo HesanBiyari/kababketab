@@ -43,12 +43,8 @@
           <div>{{ form.batch_size.label_tag }} {{ form.batch_size }} {{ form.batch_size.errors }}<small>{{ form.batch_size.help_text }}</small></div>
         </div>
       </details>
-      <div class="kb-bot-preview">
-        {{ form.preview }} {{ form.preview.label_tag }} {{ form.preview.errors }}
-        <small>پیش‌نمایش، درخواست‌های ایران‌کتاب و نتیجهٔ احتمالی را در صف ثبت می‌کند. کتاب‌ها و موجودی فروشگاه در پیش‌نمایش تغییر نمی‌کنند.</small>
-      </div>
       <div id="catalog-confirm">{{ form.confirm_full }} {{ form.confirm_full.label_tag }} {{ form.confirm_full.errors }}</div>
-      <button type="submit" class="button" id="catalog-submit">ثبت درخواست در صف</button>
+      <button type="submit" class="button kb-live-submit" id="catalog-submit">ثبت اجرای واقعی در صف</button>
     </form>
   </section>
   <section class="kb-bot-panel" aria-labelledby="job-report-title">

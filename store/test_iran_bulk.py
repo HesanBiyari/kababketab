@@ -124,14 +124,12 @@ class LiveBulkTests(TestCase):
         self.book.stock = 0
         self.book.save(update_fields=["source_work_code", "stock"])
         other_publisher = Publisher.objects.create(name="ناشر دوم", slug="other-pub")
-        Book.objects.create(code="300", title="خاطرات", slug="another", source_work_code="2807",
-                            publisher=other_publisher, translator="مترجم دیگر", price=123000, stock=1)
+        other = Book.objects.create(code="300", title="خاطرات", slug="another", source_work_code="2807",
+                                    publisher=other_publisher, translator="مترجم دیگر", price=123000, stock=1)
         response = self.client.get(self.book.get_absolute_url())
-        self.assertContains(response, "نسخه‌های این اثر")
-        grouped = self.client.get(self.book.get_work_url())
-        self.assertEqual(grouped.status_code, 200)
-        self.assertContains(grouped, "نشر چشمه")
-        self.assertContains(grouped, other_publisher.name)
+        self.assertContains(response, "نسخه‌های دیگر این کتاب")
+        self.assertRedirects(self.client.get(self.book.get_work_url()), other.get_absolute_url())
+        self.assertContains(response, "نشر چشمه")
         self.assertContains(response, "ناشر دوم")
         self.assertNotContains(response, 'class="productprice"')
         self.assertNotContains(response, '"offers"')
@@ -147,7 +145,7 @@ class LiveBulkTests(TestCase):
         self.assertRedirects(self.client.get(reverse("work_detail", args=["2807"])), self.book.get_absolute_url())
         response = self.client.get(other.get_absolute_url())
         self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.context["editions"].exists())
+        self.assertFalse(response.context["editions"])
         self.assertEqual(Book.objects.filter(source_work_code="2807").count(), 2)
 
     def test_unavailable_card_hides_price(self):

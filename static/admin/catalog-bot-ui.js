@@ -2,9 +2,7 @@
 
 const wrap = document.querySelector(".kb-bot-wrap");
 const mode = document.getElementById("id_mode");
-const preview = document.getElementById("id_preview");
 const help = document.getElementById("catalog-mode-help");
-const submit = document.getElementById("catalog-submit");
 
 const messages = {
   live_import: "با کد یا لینک هر اثر، نسخه‌های آن در ایران‌کتاب بررسی می‌شوند. نسخه‌های تازهٔ واجد شرایط ثبت و نسخه‌های منطبق به‌روزرسانی می‌شوند.",
@@ -30,19 +28,16 @@ function render() {
   const workImport = mode.value === "live_import";
   fieldVisibility("catalog-publisher", !workImport);
   fieldVisibility("catalog-limit", !workImport);
-  fieldVisibility("catalog-confirm", mode.value === "live_rebuild" && !preview.checked);
+  fieldVisibility("catalog-confirm", mode.value === "live_rebuild");
   help.textContent = messages[mode.value] || "";
-  submit.textContent = preview.checked ? "ثبت پیش‌نمایش در صف" : "ثبت اجرای واقعی در صف";
-  submit.classList.toggle("kb-live-submit", !preview.checked);
 }
 
 mode.addEventListener("change", render);
-preview.addEventListener("change", render);
 render();
 
 wrap.addEventListener("submit", event => {
   const form = event.target;
-  const question = form.id === "catalog-form-ready" && !preview.checked
+  const question = form.id === "catalog-form-ready"
     ? "این اجرا می‌تواند داده‌های فروشگاه را تغییر دهد. درخواست ثبت شود؟"
     : form.dataset.confirm;
   if (form.dataset.submitting || (question && !window.confirm(question))) {

@@ -65,7 +65,7 @@ def job_cache(job):
 
 
 def validate_edition(book, row):
-    if not row.title or is_signed_edition(row.title):
+    if not row.title or is_signed_edition(row.title, row.code):
         raise ValueError("نسخه یکتا پیدا نشد")
 
     def isbn(value):

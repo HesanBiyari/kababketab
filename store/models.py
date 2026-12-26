@@ -8,6 +8,7 @@ from django.db.models import Case, When, F, Value, IntegerField, DecimalField, E
 from django.db.models.functions import Round
 from django.urls import reverse
 from django.utils import timezone
+from scripts.catalog_bot.edition_filter import is_signed_edition
 
 from .local_dates import display_jalali
 from .book_urls import collision_slug, edition_slug
@@ -57,6 +58,11 @@ def validate_book_cover_url(value):
         return
     URLValidator(schemes=("http", "https"))(value)
 
+class BookQuerySet(models.QuerySet):
+    def public(self):
+        return self.filter(is_signed=False)
+
+
 class Book(models.Model):
     title = models.CharField("عنوان", max_length=240)
     title_latin = models.CharField("عنوان لاتین", max_length=240, blank=True)
@@ -64,6 +70,7 @@ class Book(models.Model):
     public_slug = models.SlugField(max_length=160, unique=True, null=True, editable=False)
     code = models.CharField("کد کتاب", max_length=40, blank=True, db_index=True)
     source_work_code = models.CharField("کد اثر ایران‌کتاب", max_length=40, blank=True, db_index=True, validators=[RegexValidator(r"^[0-9]{1,40}$")])
+    is_signed = models.BooleanField("نسخهٔ امضاشده", default=False, db_default=False)
     isbn = models.CharField("شابک", max_length=32, blank=True)
     author = models.ForeignKey(Author, null=True, blank=True, on_delete=models.SET_NULL, related_name="books")
     translator = models.CharField("مترجم", max_length=160, blank=True)
@@ -92,6 +99,7 @@ class Book(models.Model):
     is_featured = models.BooleanField("پیشنهاد ویژه", default=False)
     diamonds_reward = models.PositiveSmallIntegerField("الماس خرید", default=0)
     created_at = models.DateTimeField(auto_now_add=True)
+    objects = BookQuerySet.as_manager()
     class Meta:
         indexes = [
             models.Index(Case(When(stock__gt=0, then=0), default=1), F("created_at").desc(), F("id").desc(), name="book_avail_recent_idx"),
@@ -121,6 +129,11 @@ class Book(models.Model):
             return self.publisher.discount_percent.normalize()
         return round((self.price - self.current_price) * 100 / self.price) if self.price else 0
     def save(self, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if (update_fields is None or {"title", "code", "is_signed"}.intersection(update_fields)) and is_signed_edition(self.title, self.code):
+            self.is_signed = True
+            if update_fields is not None:
+                kwargs["update_fields"] = {*update_fields, "is_signed"}
         if not self._state.adding or self.public_slug:
             return super().save(**kwargs)
         database = kwargs.get("using") or router.db_for_write(type(self), instance=self)

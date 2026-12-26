@@ -1171,7 +1171,7 @@ class KababBookAdminSite(admin.AdminSite):
             initial_mode = CatalogBotJob.Mode.LIVE_IMPORT
         form = CatalogBotForm(
             request.POST if request.method == "POST" else None,
-            initial={"mode": initial_mode, "preview": True, "publisher": request.GET.get("publisher", "")[:160],
+            initial={"mode": initial_mode, "publisher": request.GET.get("publisher", "")[:160],
                      "codes": request.GET.get("codes", "")[:2000]},
         )
         if request.method == "POST" and form.is_valid():

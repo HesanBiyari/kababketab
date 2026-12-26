@@ -131,7 +131,7 @@ def read_edition(client, code, path, mode, listing_price=""):
             matches = [row for row in rows if row.code == code]
             if len(matches) == 1:
                 client.cache.remember_details(rows)
-        if len(matches) != 1 or not matches[0].title or is_signed_edition(matches[0].title):
+        if len(matches) != 1 or not matches[0].title or is_signed_edition(matches[0].title, matches[0].code):
             return None, "", None, "نسخهٔ یکتا پیدا نشد"
     except FETCH_ERRORS as exc:
         return None, "", None, str(exc) if type(exc) is ValueError else type(exc).__name__

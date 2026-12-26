@@ -27,7 +27,7 @@ class PerformanceRegressionTests(TestCase):
                 stock=1 if i % 2 == 0 else 0,
                 description="توضیحات آزمایشی " * 10,
             )
-            for i in range(24)
+            for i in range(25)
         ])
 
     def test_book_detail_with_24_editions_has_bounded_queries_no_n_plus_1(self):
@@ -35,6 +35,7 @@ class PerformanceRegressionTests(TestCase):
             resp = self.client.get(self.books[0].get_absolute_url())
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.context["editions"]), 24)
+        self.assertNotIn(self.books[0], resp.context["editions"])
         # Constant small query count, never proportional to 24 editions!
         self.assertLessEqual(len(ctx.captured_queries), 18)
         # Ensure editions query does NOT select full descriptions.
@@ -56,6 +57,6 @@ class PerformanceRegressionTests(TestCase):
         pending = [PendingBookChange(book=b, fields={"price": b.price + 5000}) for b in self.books]
         with CaptureQueriesContext(connection) as ctx:
             updated = bulk_apply_book_changes(Book, pending, chunk_size=200)
-        self.assertEqual(updated, 24)
+        self.assertEqual(updated, len(pending))
         update_queries = [q["sql"] for q in ctx.captured_queries if q["sql"].lstrip().upper().startswith("UPDATE")]
         self.assertEqual(len(update_queries), 1)

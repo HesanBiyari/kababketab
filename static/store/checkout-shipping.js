@@ -4,6 +4,8 @@
   const method = document.getElementById("id_shipping_method");
   const description = document.getElementById("shipping-description");
   const summary = document.getElementById("checkout-shipping-summary");
+  const payment = document.querySelector(".checkout-payment");
+  const paymentSummary = document.getElementById("checkout-payment-summary");
   const options = JSON.parse(document.getElementById("shipping-options").textContent);
   const number = new Intl.NumberFormat("fa-IR");
 
@@ -19,13 +21,20 @@
     if (!allowed.has(method.value)) method.value = "";
     const selected = options.find(option => option.code === method.value);
     description.textContent = selected ? selected.description : "";
+    const total = selected ? Number(summary.dataset.subtotal) + selected.cost : 0;
     summary.textContent = selected
-      ? `هزینه ارسال ${number.format(selected.cost)} تومان · جمع کل ${number.format(Number(summary.dataset.subtotal) + selected.cost)} تومان`
+      ? `هزینه ارسال ${number.format(selected.cost)} تومان · جمع کل ${number.format(total)} تومان`
       : "";
+    const useWallet = payment.querySelector('input[value="wallet"]').checked;
+    const debit = useWallet ? Math.min(Number(payment.dataset.walletBalance), total) : 0;
+    paymentSummary.hidden = !selected || !useWallet;
+    paymentSummary.textContent = paymentSummary.hidden ? "" :
+      `از کیف پول: ${number.format(debit)} تومان · ماندهٔ پرداخت: ${number.format(total - debit)} تومان`;
   }
 
   province.addEventListener("input", update);
   city.addEventListener("input", update);
   method.addEventListener("change", update);
+  payment.addEventListener("change", update);
   update();
 })();

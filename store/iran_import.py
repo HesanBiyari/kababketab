@@ -104,7 +104,7 @@ def run_live_import(job, delay=1, one_batch=False):
                     break
                 continue
             for row in rows:
-                if row.code in seen or counts[row.code] != 1 or not row.title or not row.publisher or is_signed_edition(row.title):
+                if row.code in seen or counts[row.code] != 1 or not row.title or not row.publisher or is_signed_edition(row.title, row.code):
                     s["skipped"] += 1
                     continue
                 seen.add(row.code)

@@ -152,7 +152,16 @@ class CheckoutForm(DestinationForm):
         labels = {"customer_name":"نام و نام خانوادگی", "phone":"شماره موبایل", "email":"ایمیل (اختیاری)", "address":"نشانی کامل", "postal_code":"کد پستی", "customer_note":"یادداشت مشتری (اختیاری)", "shipping_method":"روش دریافت"}
 
 class CheckoutExtrasForm(forms.Form):
-    use_wallet = forms.BooleanField(label="استفاده از موجودی کیف پول", required=False)
+    payment_method = forms.ChoiceField(
+        choices=(("wallet", "ابتدا استفاده از کیف پول"), ("sep", "پرداخت با درگاه سامان")),
+        widget=forms.RadioSelect, initial="sep", required=False,
+    )
+    # Accept carts opened before the payment options moved into checkout.
+    use_wallet = forms.BooleanField(required=False)
+
+    def clean_use_wallet(self):
+        method = self.cleaned_data.get("payment_method")
+        return method == "wallet" if method else self.cleaned_data["use_wallet"]
 
 class WalletTopUpForm(forms.Form):
     amount = forms.IntegerField(label="مبلغ شارژ (تومان)", min_value=10000, max_value=50000000, widget=forms.NumberInput(attrs={"step": "1", "placeholder": "مثلاً ۳۰۰۰۰۰"}))

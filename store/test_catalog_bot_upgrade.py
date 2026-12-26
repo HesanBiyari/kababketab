@@ -240,18 +240,22 @@ class WorkGroupingAndModesTests(TestCase):
         self.client.force_login(user)
         self.book.source_work_code = "1036"
         self.book.save(update_fields=["source_work_code"])
+        sibling = Book.objects.create(
+            title="چاپ دیگر", slug="another-edition", price=100, source_work_code="1036",
+        )
 
         # Default follows settings (False)
         self.assertFalse(is_work_grouping_enabled())
-        resp = self.client.get(reverse("work_detail", args=["1036"]))
-        self.assertEqual(resp.status_code, 302)
+        resp = self.client.get(self.book.get_absolute_url())
+        self.assertNotContains(resp, sibling.get_absolute_url())
+        self.assertNotContains(self.client.get(reverse("admin:store-catalog-bot")), "id_preview")
 
         # Toggle ON via admin catalog-bot panel
         self.client.post(reverse("admin:store-catalog-bot"), {"toggle_grouping": "on"})
         self.assertTrue(StoreSetting.load().work_grouping_enabled)
         self.assertTrue(is_work_grouping_enabled())
-        resp_on = self.client.get(reverse("work_detail", args=["1036"]))
-        self.assertEqual(resp_on.status_code, 200)
+        resp_on = self.client.get(self.book.get_absolute_url())
+        self.assertContains(resp_on, sibling.get_absolute_url())
 
         # Toggle OFF via admin catalog-bot panel
         self.client.post(reverse("admin:store-catalog-bot"), {"toggle_grouping": "off"})
@@ -348,7 +352,7 @@ class UpgradeRegressionTests(TestCase):
                  source_work_code="40000", price=200, stock=1)
             for i in range(75)
         ])
-        url = reverse("work_detail", args=["40000"])
+        url = books[-1].get_absolute_url()
         seen = []
         for number in range(1, 5):
             with CaptureQueriesContext(connection) as queries:
@@ -356,7 +360,7 @@ class UpgradeRegressionTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertLessEqual(len(queries), 20)
             seen.extend(book.pk for book in response.context["editions"])
-        self.assertEqual(seen, [book.pk for book in books])
+        self.assertEqual(seen, [book.pk for book in books[:-1]])
 
     def test_sibling_editions_share_one_work_request(self):
         from concurrent.futures import ThreadPoolExecutor

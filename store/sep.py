@@ -69,11 +69,15 @@ def session_key(payment):
 def start(request):
     if not request.user.is_authenticated:
         return redirect(reverse("register") + "?" + urlencode({"next": reverse("order_confirmation")}))
+    return start_order_payment(request, request.session.get("last_order_id"))
+
+
+def start_order_payment(request, order_id):
     if not configured():
         return redirect("order_confirmation")
     with transaction.atomic():
         order = Order.objects.select_for_update().filter(
-            pk=request.session.get("last_order_id"), sales_channel="web", status="pending", stock_released=False,
+            pk=order_id, sales_channel="web", status="pending", stock_released=False,
         ).first()
         if not order or order.user_id not in (None, request.user.pk) or not order.remaining_payment:
             return redirect("order_confirmation")
@@ -150,7 +154,10 @@ def log_request_error(operation, payment_id, error):
 
 
 def gateway_page(request, token):
-    response = render(request, "store/sep_redirect.html", {"token": token, "gateway": GATEWAY})
+    response = render(request, "store/sep_redirect.html", {
+        "token": token, "gateway": GATEWAY,
+        "auto_submit": request.resolver_match.url_name == "checkout",
+    })
     response["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
 

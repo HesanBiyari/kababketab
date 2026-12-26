@@ -1,11 +1,14 @@
 {% extends "store/base.html" %}
+{% load static %}
 {% block title %}پرداخت با سامان{% endblock %}
 {% block content %}
 <section class="reading payment-panel">
 <h1>پرداخت با سامان</h1>
-<form action="{{ gateway }}" method="post">
+{% if auto_submit %}<p role="status">در حال انتقال به درگاه سامان…</p>{% endif %}
+<form action="{{ gateway }}" method="post"{% if auto_submit %} id="sep-continue"{% endif %}>
     <input type="hidden" name="Token" value="{{ token }}">
     <button class="btn" type="submit">ورود به درگاه پرداخت</button>
 </form>
+{% if auto_submit %}<script src="{% static 'store/sep-continue.js' %}" defer></script>{% endif %}
 </section>
 {% endblock %}

@@ -14,6 +14,7 @@ from django.core.paginator import Paginator
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
+from .book_titles import catalog_title
 from .forms import AccountProfileForm, DeliveryAddressForm, CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Book, BookShelf, BookShelfItem, Category, DeliveryAddress, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
@@ -38,15 +39,6 @@ SORT_OPTIONS = {
 
 def available_first(books):
     return books.order_by(Case(When(stock__gt=0, then=0), default=1), "-created_at", "-pk")
-
-
-def limited_book_cards(queryset, limit):
-    """Sort/select narrow IDs first; hydrate only the displayed records."""
-    ids = list(queryset.values_list("pk", flat=True)[:limit])
-    if not ids:
-        return []
-    cards = Book.objects.select_related("publisher", "author").in_bulk(ids)
-    return [cards[pk] for pk in ids if pk in cards]
 
 
 def _persian_field(field):
@@ -90,7 +82,7 @@ def publisher_list(request):
 
 def publisher_detail(request, slug):
     publisher = get_object_or_404(Publisher, slug=slug)
-    books = available_first(publisher.books.select_related("author", "publisher"))
+    books = available_first(publisher.books.public().select_related("author", "publisher"))
     page = Paginator(books, 24).get_page(request.GET.get("page"))
     return render(request, "store/publisher_detail.html", {"publisher": publisher, "page_obj": page})
 
@@ -100,34 +92,34 @@ def home(request):
     request.maintenance_settings = store_settings
     showcase = []
     for book in (store_settings.hero_book_1, store_settings.hero_book_2, store_settings.hero_book_3):
-        if book and book.cover_url and book.stock > 0 and book not in showcase:
+        if book and not book.is_signed and book.cover_url and book.stock > 0 and book not in showcase:
             showcase.append(book)
     if len(showcase) < 3:
-        showcase.extend(Book.objects.select_related("publisher").filter(stock__gt=0).exclude(cover_url="")
+        showcase.extend(Book.objects.public().select_related("publisher").filter(stock__gt=0).exclude(cover_url="")
                         .exclude(pk__in=[book.pk for book in showcase])
                         .order_by("-is_featured", "-pk")[:3 - len(showcase)])
 
-    publishers = Publisher.objects.filter(show_on_homepage=True).filter(Exists(Book.objects.filter(publisher_id=OuterRef("pk"))))
+    publishers = Publisher.objects.filter(show_on_homepage=True).filter(Exists(Book.objects.public().filter(publisher_id=OuterRef("pk"))))
     publishers = publishers.order_by(F("homepage_position").asc(nulls_last=True), "name", "pk")
     publisher_rows = Paginator(publishers, 6).get_page(request.GET.get("publishers_page"))
     # A bounded index lookup for each visible publisher avoids a wide window
     # sort across every book owned by those publishers.
     publisher_rows.object_list = list(publisher_rows.object_list)
     ids_by_publisher = {
-        publisher.pk: list(available_first(publisher.books.all()).values_list("pk", flat=True)[:12])
+        publisher.pk: list(available_first(publisher.books.public()).values_list("pk", flat=True)[:12])
         for publisher in publisher_rows.object_list
     }
     # Fetch all visible cards together, preserving the per-publisher ranking.
     ids = [pk for group in ids_by_publisher.values() for pk in group]
-    cards = Book.objects.select_related("publisher", "author").defer("description").in_bulk(ids)
+    cards = Book.objects.public().select_related("publisher", "author").defer("description").in_bulk(ids)
     for publisher in publisher_rows.object_list:
         publisher.homepage_books = [cards[pk] for pk in ids_by_publisher[publisher.pk] if pk in cards]
     custom_shelves = BookShelf.objects.filter(is_active=True).prefetch_related(
-        Prefetch("items", queryset=BookShelfItem.objects.select_related("book", "book__author", "book__publisher").order_by(Case(When(book__stock__gt=0, then=0), default=1), "position", "pk"))
+        Prefetch("items", queryset=BookShelfItem.objects.filter(book__is_signed=False).select_related("book", "book__author", "book__publisher").order_by(Case(When(book__stock__gt=0, then=0), default=1), "position", "pk"))
     )
     return render(request, "store/home.html", {
         "showcase": showcase,
-        "promo_books": Book.objects.only("cover_url").filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
+        "promo_books": Book.objects.public().only("cover_url").filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
         "custom_shelves": custom_shelves,
         "publisher_rows": publisher_rows,
         "settings": store_settings,
@@ -135,7 +127,7 @@ def home(request):
 
 def store_page_detail(request, slug):
     page = get_object_or_404(StorePage, slug=slug, is_published=True)
-    books = page.books.select_related("author", "publisher").filter(stock__gt=0).order_by("-created_at", "-pk")
+    books = page.books.public().select_related("author", "publisher").filter(stock__gt=0).order_by("-created_at", "-pk")
     results = Paginator(books, 24).get_page(request.GET.get("page"))
     return render(request, "store/custom_page.html", {
         "store_page": page, "page_books": results.object_list, "page_obj": results,
@@ -152,7 +144,9 @@ def book_suggestions(request):
     if len(query) < 2:
         return JsonResponse({"books": []})
     books, fields = _catalog_search(
-        Book.objects.only("title", "slug", "public_slug", "code", "title_latin"), query, {"title": "title"},
+        Book.objects.public().select_related("publisher").only(
+            "title", "slug", "public_slug", "code", "title_latin", "publisher__name",
+        ), query, {"title": "title"},
     )
     title = fields["title"]
     words = _title_words(title, query)
@@ -165,12 +159,12 @@ def book_suggestions(request):
         )
     ).order_by("rank", "title", "pk")[:8]
     return JsonResponse({"books": [
-        {"title": book.title, "url": book.get_absolute_url()} for book in books
+        {"title": catalog_title(book), "url": book.get_absolute_url()} for book in books
     ]})
 
 
 def book_list(request):
-    books = Book.objects.select_related("author", "publisher").all()
+    books = Book.objects.public().select_related("author", "publisher")
     query = _search_text(request.GET.get("q", ""), limit=240)
     category = request.GET.get("category", "").replace("\x00", "")
     publisher = request.GET.get("publisher", "").replace("\x00", "")
@@ -299,7 +293,7 @@ def _request_grouping_enabled(request):
 
 def _edition_books(code):
     return (
-        Book.objects.filter(source_work_code=code).exclude(source_work_code="")
+        Book.objects.public().filter(source_work_code=code)
         .select_related("publisher", "author")
         .only(
             "pk", "title", "title_latin", "slug", "public_slug", "code", "source_work_code",
@@ -317,22 +311,14 @@ def work_detail(request, code):
     if not re.fullmatch(r"[0-9]{1,40}", code):
         raise Http404
     editions = _edition_books(code)
-    book = editions.first()
-    if book is None:
-        raise Http404
-    if not _request_grouping_enabled(request):
-        return redirect(book.get_absolute_url())
     selected_id = request.GET.get("edition", "")
     selected = None
     if re.fullmatch(r"[0-9]{1,18}", selected_id):
         selected = editions.filter(pk=int(selected_id)).first()
-    if selected:
-        editions = editions.order_by(Case(When(pk=selected.pk, then=0), default=1), "-stock", "pk")
-    page = Paginator(editions, EDITION_PAGE_SIZE).get_page(request.GET.get("editions"))
-    return render(request, "store/work_detail.html", {
-        "book": book, "editions": page.object_list, "edition_page": page, "selected_edition": selected,
-        "canonical_url": request.build_absolute_uri(reverse("work_detail", args=[code])),
-    })
+    book = selected or editions.first()
+    if book is None:
+        raise Http404
+    return redirect(book.get_absolute_url())
 
 
 def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_label=None):
@@ -343,12 +329,12 @@ def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_l
     else:
         lookup = {"pk": edition_id}
     if (slug is not None or edition_id is not None) and request.method in {"GET", "HEAD"}:
-        legacy = get_object_or_404(Book.objects.only("slug", "public_slug", "code", "title_latin"), **lookup)
+        legacy = get_object_or_404(Book.objects.public().only("slug", "public_slug", "code", "title_latin"), **lookup)
         destination = legacy.get_absolute_url()
         if destination != request.path:
             query_string = request.GET.urlencode()
             return redirect(destination + (f"?{query_string}" if query_string else ""), permanent=True)
-    book = get_object_or_404(Book.objects.select_related("publisher", "author").prefetch_related("categories", "reviews"), **lookup)
+    book = get_object_or_404(Book.objects.public().select_related("publisher", "author").prefetch_related("categories", "reviews"), **lookup)
     form = ReviewForm()
     if request.method == "POST":
         if not request.user.is_authenticated:
@@ -358,30 +344,21 @@ def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_l
         if form.is_valid():
             Review.objects.update_or_create(book=book, user=request.user, defaults=form.cleaned_data)
             messages.success(request, "دیدگاه شما ثبت شد."); return redirect(book.get_absolute_url())
-    grouping_enabled = _request_grouping_enabled(request)
-    editions = Book.objects.none()
+    editions = ()
     edition_page = None
-    comparison_url = ""
-    if grouping_enabled and book.source_work_code:
-        editions = _edition_books(book.source_work_code)
+    if book.source_work_code and _request_grouping_enabled(request):
+        editions = _edition_books(book.source_work_code).exclude(pk=book.pk)
         edition_page = Paginator(editions, EDITION_PAGE_SIZE).get_page(request.GET.get("editions"))
         editions = edition_page.object_list
-        if edition_page.paginator.count > 1:
-            comparison_url = f"{book.get_work_url(grouping_enabled=True)}?edition={book.pk}"
-    # Do not DISTINCT/sort entire book, author and publisher rows (including
-    # long descriptions) across potentially hundreds of thousands of matches.
-    category_ids = [category.pk for category in book.categories.all()]
-    candidates = Book.objects.filter(stock__gt=0).exclude(pk=book.pk).order_by("-created_at", "-pk")
-    related = []
-    if category_ids:
-        membership = Book.categories.through.objects.filter(book_id=OuterRef("pk"), category_id__in=category_ids)
-        related = limited_book_cards(candidates.filter(Exists(membership)), 4)
-    if not related and book.publisher_id:
-        related = limited_book_cards(candidates.filter(publisher_id=book.publisher_id), 4)
     ratings = [review.rating for review in book.reviews.all()]
     rating_count = len(ratings)
     rating_value = sum(ratings) / rating_count if rating_count else 0
-    return render(request, "store/book_detail.html", {"book": book, "form": form, "related": related, "editions": editions, "edition_page": edition_page, "comparison_url": comparison_url, "work_grouping_enabled": grouping_enabled, "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count, "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "", "canonical_url": request.build_absolute_uri(book.get_absolute_url())})
+    return render(request, "store/book_detail.html", {
+        "book": book, "form": form, "editions": editions, "edition_page": edition_page,
+        "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count,
+        "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "",
+        "canonical_url": request.build_absolute_uri(book.get_absolute_url()),
+    })
 
 def _cart_lines(request):
     cart = request.session.get("cart", {})
@@ -389,7 +366,7 @@ def _cart_lines(request):
         cart = {}
         request.session["cart_notice"] = "سبد خرید نامعتبر بود و پاک شد."
     ids = [int(key) for key in list(cart)[:MAX_CART_LINES] if str(key).isdigit()]
-    books = {book.pk: book for book in Book.objects.filter(pk__in=ids)}
+    books = Book.objects.public().select_related("publisher").in_bulk(ids)
     lines, total, clean_cart = [], 0, {}
     changed = False
     for key, amount in cart.items():
@@ -410,7 +387,10 @@ def _cart_lines(request):
             changed = True
         clean_cart[str(book.pk)] = quantity
         line_total = quantity * book.current_price
-        lines.append({"book": book, "quantity": quantity, "line_total": line_total})
+        lines.append({
+            "book": book, "quantity": quantity, "line_total": line_total,
+            "max_quantity": min(book.stock, MAX_LINE_QUANTITY),
+        })
         total += line_total
     if clean_cart != cart:
         changed = True
@@ -428,7 +408,7 @@ def cart_detail(request):
 
 @require_POST
 def cart_add(request, book_id):
-    book = get_object_or_404(Book, pk=book_id)
+    book = get_object_or_404(Book.objects.public(), pk=book_id)
     cart = request.session.get("cart", {})
     if not isinstance(cart, dict):
         cart = {}
@@ -467,11 +447,19 @@ def cart_update(request, book_id):
     cart = request.session.get("cart", {})
     if not isinstance(cart, dict):
         cart = {}
-    book = get_object_or_404(Book, pk=book_id)
+    book = get_object_or_404(Book.objects.public(), pk=book_id)
+    adjustment = request.POST.get("adjust")
     try:
-        quantity = int(request.POST.get("quantity", 1))
+        if adjustment in {"increase", "decrease"}:
+            current = int(cart.get(str(book_id), 0))
+            if current < 1:
+                return redirect("cart")
+            quantity = current + 1 if adjustment == "increase" else max(1, current - 1)
+        else:
+            quantity = int(request.POST.get("quantity", ""))
     except (TypeError, ValueError):
-        quantity = 1
+        messages.warning(request, "تعداد واردشده معتبر نیست.")
+        return redirect("cart")
     if quantity > 0 and str(book_id) not in cart and len(cart) >= MAX_CART_LINES:
         messages.warning(request, "سبد خرید به سقف تعداد اقلام رسیده است.")
         return redirect("cart")
@@ -498,6 +486,8 @@ def cart_remove(request, book_id):
 @require_http_methods(["GET", "POST"])
 @login_required(login_url="register")
 def checkout(request):
+    from .sep import configured, start_order_payment
+
     mobile = VerifiedMobile.objects.filter(user=request.user).first()
     if not mobile and not (request.user.is_active and request.user.is_staff):
         return redirect(f"{reverse('mobile_login')}?next={reverse('checkout')}")
@@ -570,7 +560,10 @@ def checkout(request):
                 return render_checkout()
             cart = request.session.get("cart", {})
             cart_ids = [int(key) for key in cart if str(key).isdigit()]
-            locked_books = {book.pk: book for book in Book.objects.select_for_update(of=("self",)).select_related("publisher").filter(pk__in=cart_ids).order_by("pk")}
+            locked_books = {
+                book.pk: book for book in Book.objects.public().select_for_update(of=("self",))
+                .select_related("publisher").filter(pk__in=cart_ids).order_by("pk")
+            }
             locked_lines, unavailable = [], []
             for key, raw_quantity in cart.items():
                 if not str(key).isdigit() or int(key) not in locked_books:
@@ -645,6 +638,10 @@ def checkout(request):
         request.session["last_order_id"] = order.id
         if not order.remaining_payment:
             messages.success(request, "سفارش ثبت و تسویه شد.")
+        elif configured():
+            return start_order_payment(request, order.pk)
+        else:
+            messages.warning(request, "درگاه سامان فعلاً در دسترس نیست. پرداخت را از صفحهٔ سفارش پیگیری کنید.")
         return redirect("order_confirmation")
     return render_checkout()
 
