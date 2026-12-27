@@ -50,8 +50,8 @@ from .utils import _PERSIAN_DIGITS
 
 @admin.register(SepPayment)
 class SepPaymentAdmin(JalaliModelAdmin):
-    list_display = ("order", "terminal", "amount", "state", "reference", "rrn", "created_at")
-    list_filter = ("state",)
+    list_display = ("order", "provider", "terminal", "amount", "state", "reference", "rrn", "created_at")
+    list_filter = ("provider", "state")
     search_fields = ("order__tracking_code", "reference", "rrn")
     fields = list_display
     readonly_fields = list_display

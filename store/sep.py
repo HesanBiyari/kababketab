@@ -72,6 +72,12 @@ def start(request):
     return start_order_payment(request, request.session.get("last_order_id"))
 
 
+def active_payment():
+    return Q(state__in=("verifying", "review", "paid")) | Q(
+        state__in=("starting", "issued"), created_at__gt=timezone.now() - PAYMENT_GRACE,
+    )
+
+
 def start_order_payment(request, order_id):
     if not configured():
         return redirect("order_confirmation")
@@ -81,7 +87,9 @@ def start_order_payment(request, order_id):
         ).first()
         if not order or order.user_id not in (None, request.user.pk) or not order.remaining_payment:
             return redirect("order_confirmation")
-        previous = order.sep_payments.order_by("-pk").first()
+        if order.sep_payments.filter(provider="mellat").filter(active_payment()).exists():
+            return result_page(request, "waiting")
+        previous = order.sep_payments.filter(provider="sep").order_by("-pk").first()
         if (
             previous and previous.state == "issued"
             and previous.amount == order.remaining_payment * 10
@@ -168,7 +176,7 @@ def result_page(request, state, rrn="", order_code="", wallet_topup=False):
 
 def verify(payment_id):
     started = timezone.now()
-    claimed = SepPayment.objects.filter(pk=payment_id, state="verifying").filter(
+    claimed = SepPayment.objects.filter(pk=payment_id, provider="sep", state="verifying").filter(
         Q(verification_started_at__isnull=True) | Q(verification_started_at__lt=started - VERIFY_LEASE)
     ).update(verification_started_at=started)
     payment = SepPayment.objects.get(pk=payment_id)
@@ -243,7 +251,7 @@ def callback(request, key):
         return result_page(request, "failed")
     try:
         with transaction.atomic():
-            payment = SepPayment.objects.select_for_update().filter(reservation=key).first()
+            payment = SepPayment.objects.select_for_update().filter(reservation=key, provider="sep").first()
             if not payment:
                 return result_page(request, "failed")
             ref = request.POST.get("RefNum", "")
@@ -260,6 +268,8 @@ def callback(request, key):
                 payment.reference = ref
                 order = Order.objects.select_for_update().get(pk=payment.order_id) if payment.order_id else None
                 eligible = payment.topup_user_id or (order.status == "pending" and not order.stock_released)
+                if order and order.sep_payments.filter(provider="mellat", pk__gt=payment.pk).filter(active_payment()).exists():
+                    eligible = False
                 payment.state = "verifying" if eligible else "review"
                 if not eligible:
                     logger.warning("SEP callback requires review for payment %s (order ineligible).", payment.pk)

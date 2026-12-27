@@ -491,6 +491,7 @@ class MobileChallenge(models.Model):
 
 
 class SepPayment(models.Model):
+    provider = models.CharField(max_length=8, choices=[("sep", "سامان"), ("mellat", "ملت")], default="sep")
     order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="sep_payments", null=True, blank=True)
     topup_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
     reservation = models.CharField(max_length=32, unique=True)

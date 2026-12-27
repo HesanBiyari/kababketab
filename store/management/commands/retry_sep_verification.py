@@ -4,12 +4,13 @@ from django.core.management.base import BaseCommand
 from django.db.models import Q
 from django.utils import timezone
 
+from store import mellat
 from store.models import SepPayment
 from store.sep import VERIFY_LEASE, verify
 
 
 class Command(BaseCommand):
-    help = "Retry SEP verifications that did not receive a response."
+    help = "Retry payment verifications that did not receive a response."
 
     def handle(self, *args, **options):
         cutoff = timezone.now() - timedelta(minutes=51)
@@ -17,5 +18,6 @@ class Command(BaseCommand):
             Q(verification_started_at__isnull=True)
             | Q(verification_started_at__lt=timezone.now() - VERIFY_LEASE)
         ).update(state="review")
-        for payment_id in SepPayment.objects.filter(state="verifying").values_list("pk", flat=True).iterator():
-            verify(payment_id)
+        pending = SepPayment.objects.filter(state="verifying").values_list("pk", "provider")
+        for payment_id, provider in pending.iterator():
+            (mellat.verify if provider == "mellat" else verify)(payment_id)

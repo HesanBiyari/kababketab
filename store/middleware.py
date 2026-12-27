@@ -54,7 +54,7 @@ class MaintenanceMiddleware:
         if not config or not config.maintenance_enabled:
             return storefront_response()
 
-        if path.startswith("/payment/sep/callback/"):
+        if path.startswith(("/payment/sep/callback/", "/payment/mellat/callback/")):
             return self.get_response(request)
         user = request.user
         if user.is_authenticated and user.is_active:
@@ -91,7 +91,7 @@ class MaintenanceMiddleware:
             return None
 
         name = request.resolver_match.url_name
-        if name in {"cart", "cart_add", "cart_update", "checkout", "sep_start"} or (
+        if name in {"cart", "cart_add", "cart_update", "checkout", "sep_start", "mellat_start"} or (
             name == "wallet" and request.method == "POST"
         ):
             response = redirect("book_list")

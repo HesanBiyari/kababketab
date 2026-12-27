@@ -1,3 +1,4 @@
+from . import mellat
 from django.urls import path
 from django.contrib.auth import views as auth_views
 from . import sep, views
@@ -11,6 +12,8 @@ urlpatterns = [
  path("publishers/<str:slug>/", views.publisher_detail, name="publisher_detail"),
  path("tracking/dispatch/<int:pk>/", views.postal_dispatch_image, name="postal_dispatch_image"),
  path("accounts/sms/", mobile_login, name="mobile_login"),
+ path("payment/mellat/start/", mellat.start, name="mellat_start"),
+ path("payment/mellat/callback/<slug:key>/", mellat.callback, name="mellat_callback"),
  path("payment/sep/start/", sep.start, name="sep_start"),
  path("payment/sep/callback/<slug:key>/", sep.callback, name="sep_callback"),
  path("",views.home,name="home"), path("books/",views.book_list,name="book_list"), path("shop/",views.book_list,name="shop"), path("product/<str:slug>/",views.book_detail,name="book_detail"), path("work/<str:code>/",views.work_detail,name="work_detail"), path("page/<str:slug>/",views.store_page_detail,name="store_page_detail"),

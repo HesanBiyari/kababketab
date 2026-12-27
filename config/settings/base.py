@@ -32,6 +32,11 @@ ADMIN_RECAPTCHA_ORIGIN = (
 )
 # Individual product pages remain authoritative unless explicitly enabled.
 BOOK_WORK_GROUPING_ENABLED = env_bool("BOOK_WORK_GROUPING_ENABLED", False)
+MELLAT_ENABLED = env_bool("MELLAT_ENABLED", False)
+MELLAT_TERMINAL_ID = os.environ.get("MELLAT_TERMINAL_ID", "").strip()
+MELLAT_USERNAME = os.environ.get("MELLAT_USERNAME", "")
+MELLAT_PASSWORD = os.environ.get("MELLAT_PASSWORD", "")
+MELLAT_PUBLIC_ORIGIN = os.environ.get("MELLAT_PUBLIC_ORIGIN", "").strip().rstrip("/")
 SEP_TERMINAL_ID = os.environ.get("SEP_TERMINAL_ID", "").strip()
 IPPANEL_ENABLED = env_bool("IPPANEL_ENABLED", False)
 IPPANEL_API_KEY = os.environ.get("IPPANEL_API_KEY", "").strip()
@@ -139,6 +144,8 @@ RATELIMIT_RULES = {
     "book_detail": {"POST": (15, 3600)},
     "book_list": {"GET": (120, 300)},
     "shop": {"GET": (120, 300)},
+    "mellat_start": {"POST": (12, 300)},
+    "mellat_callback": {"POST": (120, 60)},
     "sep_start": {"POST": (12, 300)},
     "sep_callback": {"POST": (120, 60)},
 }

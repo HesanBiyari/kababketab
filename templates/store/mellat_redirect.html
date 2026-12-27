@@ -1,0 +1,11 @@
+{% extends "store/base.html" %}
+{% block title %}پرداخت با ملت{% endblock %}
+{% block content %}
+<section class="reading payment-panel">
+  <h1>پرداخت با ملت</h1>
+  <form action="{{ gateway }}" method="post">
+    <input type="hidden" name="RefId" value="{{ token }}">
+    <button class="btn" type="submit">ورود به درگاه ملت</button>
+  </form>
+</section>
+{% endblock %}

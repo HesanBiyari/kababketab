@@ -486,6 +486,7 @@ def cart_remove(request, book_id):
 @require_http_methods(["GET", "POST"])
 @login_required(login_url="register")
 def checkout(request):
+    from .mellat import configured as mellat_configured
     from .sep import configured, start_order_payment
 
     mobile = VerifiedMobile.objects.filter(user=request.user).first()
@@ -642,6 +643,8 @@ def checkout(request):
         request.session["last_order_id"] = order.id
         if not order.remaining_payment:
             messages.success(request, "سفارش ثبت و تسویه شد.")
+        elif mellat_configured():
+            return redirect("order_confirmation")
         elif configured():
             return start_order_payment(request, order.pk)
         else:
@@ -664,10 +667,11 @@ def wallet_view(request):
 
 @never_cache
 def order_confirmation(request):
+    from .mellat import configured as mellat_configured
     from .sep import configured
     order_id=request.session.get("last_order_id")
     order=Order.objects.filter(pk=order_id).filter(Q(user_id=request.user.pk) | Q(user__isnull=True)).prefetch_related("items").first() if order_id else None
-    return render(request,"store/order_confirmation.html",{"order":order, "sep_enabled": not request.catalog_mode and configured()})
+    return render(request,"store/order_confirmation.html",{"order":order, "sep_enabled": not request.catalog_mode and configured(), "mellat_enabled": not request.catalog_mode and mellat_configured()})
 
 @never_cache
 @require_http_methods(["GET", "HEAD"])
