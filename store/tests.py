@@ -17,6 +17,43 @@ from .models import (
 User = get_user_model()
 
 
+class WalletAdminTests(TestCase):
+    def test_admin_adjusts_balance_with_audit_and_rejects_stale_or_invalid_changes(self):
+        admin_user = User.objects.create_superuser(username="wallet-admin")
+        customer = User.objects.create_user(username="legacy-mobile-9120000000", email="buyer@example.test")
+        wallet = WalletAccount.objects.create(user=customer, balance=10_000)
+        VerifiedMobile.objects.create(user=customer, phone="+989120000000")
+        Order.objects.create(user=customer, customer_name="خریدار نمونه", phone="09120000000",
+                             tracking_code="WALLET-ADMIN", shipping_method="pickup", subtotal=10_000)
+        change = reverse("admin:store_walletaccount_change", args=[wallet.pk])
+        adjust = reverse("admin:store_walletaccount_adjust", args=[wallet.pk])
+        self.client.force_login(User.objects.create_user(username="staff", is_staff=True))
+        self.assertEqual(self.client.post(adjust).status_code, 403)
+        self.client.force_login(admin_user)
+        page = self.client.get(change)
+        for text in ("خریدار نمونه", "09120000000", "buyer@example.test", adjust):
+            self.assertContains(page, text)
+        self.assertNotContains(page, "<summary>مدیران پنل</summary>", html=True)
+        self.assertContains(self.client.get(reverse("admin:store_walletaccount_changelist"), {"q": "خریدار نمونه"}),
+                            "خریدار نمونه")
+        data = {"direction": "credit", "amount": 2_000, "note": "اصلاح نمونه", "version": wallet.updated_at.isoformat()}
+        self.assertRedirects(self.client.post(adjust, data), change)
+        self.assertContains(self.client.post(adjust, data), "موجودی تغییر کرده است.")
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.balance, 12_000)
+        data.update(direction="debit", amount=12_001, version=wallet.updated_at.isoformat())
+        self.assertEqual(self.client.post(adjust, data).status_code, 200)
+        data["amount"] = 12_000
+        self.assertRedirects(self.client.post(adjust, data), change)
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.balance, 0)
+        self.assertEqual(
+            set(WalletTransaction.objects.filter(user=customer, kind="adjustment", status="posted", processed_by=admin_user)
+                .values_list("direction", "amount")),
+            {("credit", 2_000), ("debit", 12_000)},
+        )
+
+
 class MaintenanceModeTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -363,13 +400,15 @@ class CheckoutTests(SetupMixin, TestCase):
         self.assertFalse(WalletTransaction.objects.filter(order=order, kind="postal_credit").exists())
 
     @override_settings(SEP_TERMINAL_ID="123", SEP_PUBLIC_ORIGIN="https://shop.example")
-    def test_checkout_starts_saman_for_the_remainder_and_retry_reuses_token(self):
+    def test_insufficient_wallet_is_rejected_and_saman_charges_the_full_amount(self):
         self._verified_login()
         self._fill_cart()
         WalletAccount.objects.filter(user=self.user).update(balance=5000)
         checkout_url = reverse("checkout")
         page = self.client.get(checkout_url)
-        self.assertContains(page, 'name="payment_method"', count=2)
+        self.assertContains(page, 'type="checkbox" name="use_wallet"')
+        self.assertContains(page, 'id="checkout-wallet-option" hidden')
+        self.assertContains(page, 'id="checkout-shipping-cost"')
         self.assertContains(page, 'type="radio" name="shipping_method"')
         self.assertNotContains(page, '<select name="shipping_method"')
         self.assertNotContains(page, 'name="email"')
@@ -380,23 +419,28 @@ class CheckoutTests(SetupMixin, TestCase):
         data = {
             "checkout_key": self.client.session["checkout_key"],
             "customer_name": "مشتری", "province": "تهران", "city": "تهران",
-            "shipping_method": "pickup", "payment_method": "wallet",
+            "shipping_method": "pickup",
         }
         with patch("store.sep.post_json", return_value={"status": 1, "token": "test-token"}) as api:
+            response = self.client.post(checkout_url, {**data, "use_wallet": "on"})
+            self.assertContains(response, "موجودی کیف پول برای پرداخت کل سفارش کافی نیست.")
+            self.assertFalse(Order.objects.exists())
+            api.assert_not_called()
             response = self.client.post(checkout_url, data)
             self.assertTemplateUsed(response, "store/sep_redirect.html")
             self.assertContains(response, 'id="sep-continue"')
             self.assertContains(response, "test-token")
             order = Order.objects.get(user=self.user)
             self.assertEqual(order.status, "pending")
-            self.assertEqual(order.wallet_amount, 5000)
-            self.assertEqual(order.remaining_payment, order.total - 5000)
-            self.assertEqual(api.call_args.args[1]["Amount"], order.remaining_payment * 10)
+            self.assertEqual(order.wallet_amount, 0)
+            self.assertEqual(order.remaining_payment, order.total)
+            self.assertEqual(api.call_args.args[1]["Amount"], order.total * 10)
             self.assertRedirects(self.client.post(checkout_url, data), reverse("order_confirmation"))
             self.assertContains(self.client.post(reverse("sep_start")), "test-token")
             api.assert_called_once()
         self.assertEqual(SepPayment.objects.count(), 1)
-        self.assertEqual(WalletTransaction.objects.filter(order=order, kind="order_payment").count(), 1)
+        self.assertFalse(WalletTransaction.objects.filter(order=order, kind="order_payment").exists())
+        self.assertEqual(WalletAccount.objects.get(user=self.user).balance, 5000)
         self.assertFalse(self.client.session["cart"])
 
     @override_settings(SEP_TERMINAL_ID="123", SEP_PUBLIC_ORIGIN="https://shop.example")
@@ -406,7 +450,7 @@ class CheckoutTests(SetupMixin, TestCase):
         with patch("store.sep.post_json") as api:
             response = self._submit({
                 "customer_name": "مشتری", "province": "تهران", "city": "تهران",
-                "shipping_method": "pickup", "payment_method": "wallet",
+                "shipping_method": "pickup", "use_wallet": "on",
             })
             self.assertRedirects(response, reverse("order_confirmation"))
             api.assert_not_called()

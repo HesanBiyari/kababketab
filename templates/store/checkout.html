@@ -16,8 +16,8 @@
   <button type="submit" class="btn outline">بارگذاری نشانی</button>
 </form>
 {% endif %}
-<div class="cartlayout">
-  <form method="post" class="formbox">
+<form method="post" class="cartlayout checkout-layout">
+  <div class="formbox">
     {% csrf_token %}
     <input type="hidden" name="checkout_key" value="{{ checkout_key }}">
     {{ form.non_field_errors }}
@@ -29,6 +29,18 @@
       {% endfor %}
     </div>
     <div class="checkout-field">{{ form.customer_note.as_field_group }}</div>
+    {{ form.shipping_options|json_script:"shipping-options" }}
+    <script src="{% static 'store/checkout-shipping.js' %}" defer></script>
+  </div>
+  <aside class="summary">
+    <h3>خلاصه سفارش</h3>
+    {% for line in lines %}<p>{{ line.book.title }} × {{ line.quantity }} <b>{{ line.line_total|fa_num }} تومان</b></p>{% endfor %}
+    <hr>
+    <p>جمع کتاب‌ها <b>{{ subtotal|fa_num }} تومان</b></p>
+    <div id="checkout-shipping-summary" data-subtotal="{{ subtotal|unlocalize }}" aria-live="polite">
+      <p>هزینهٔ ارسال <b id="checkout-shipping-cost">پس از انتخاب روش دریافت</b></p>
+      <p>جمع کل <b id="checkout-total">—</b></p>
+    </div>
     <fieldset class="checkout-shipping">
       <legend>{{ form.shipping_method.label }}</legend>
       {{ form.shipping_method.errors }}
@@ -44,22 +56,14 @@
     </fieldset>
     <fieldset class="checkout-payment" data-wallet-balance="{{ wallet_balance|unlocalize }}">
       <legend>روش پرداخت</legend>
-      {{ extras_form.payment_method.errors }}
-      {{ extras_form.payment_method }}
+      {{ extras_form.use_wallet.errors }}
+      <div id="checkout-wallet-option" hidden>
+        <label for="{{ extras_form.use_wallet.id_for_label }}">{{ extras_form.use_wallet }} استفاده از کیف پول</label>
+      </div>
       <small>موجودی کیف پول: {{ wallet_balance|fa_num }} تومان · <a href="{% url 'wallet' %}">مدیریت کیف پول</a></small>
-      <small>با انتخاب کیف پول، ماندهٔ سفارش از طریق سامان پرداخت می‌شود.</small>
+      <p id="checkout-payment-summary" aria-live="polite">پس از ثبت سفارش، مبلغ از طریق درگاه سامان پرداخت می‌شود.</p>
     </fieldset>
-    {{ form.shipping_options|json_script:"shipping-options" }}
-    <script src="{% static 'store/checkout-shipping.js' %}" defer></script>
-    <button class="btn" type="submit">ثبت سفارش و پرداخت</button>
-  </form>
-  <aside class="summary">
-    <h3>خلاصه سفارش</h3>
-    {% for line in lines %}<p>{{ line.book.title }} × {{ line.quantity }} <b>{{ line.line_total|fa_num }} تومان</b></p>{% endfor %}
-    <hr>
-    <p>جمع کتاب‌ها <b>{{ subtotal|fa_num }} تومان</b></p>
-    <p id="checkout-shipping-summary" data-subtotal="{{ subtotal|unlocalize }}" aria-live="polite"></p>
-    <p id="checkout-payment-summary" aria-live="polite" hidden></p>
+    <button class="btn" id="checkout-submit" type="submit">ثبت سفارش و پرداخت</button>
   </aside>
-</div>
+</form>
 {% endblock %}

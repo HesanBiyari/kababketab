@@ -23,9 +23,9 @@ from .public_topics import PUBLIC_TOPICS, TOPIC_GROUPS, topic_category_ids
 from .shipping import DESCRIPTIONS, METHODS, POSTAL, shipping_available, shipping_cost
 from .sms import notify_order_status
 import secrets
-from datetime import timedelta
 from django.http import HttpResponse, JsonResponse
-from .models import PostalDispatchPage
+from .models import PostalDispatchMonth, PostalDispatchPage
+from .local_dates import display_jalali_month, jalali_month_start, next_jalali_month
 
 MAX_CART_LINES = 40
 
@@ -595,8 +595,10 @@ def checkout(request):
 
             if request.user.is_authenticated and extras_form.cleaned_data["use_wallet"]:
                 wallet = WalletAccount.objects.select_for_update().filter(user=request.user).first()
-            wallet_available = wallet.balance if wallet and extras_form.cleaned_data["use_wallet"] else 0
-            order.wallet_amount = min(wallet_available, order.total)
+                if not wallet or wallet.balance < order.total:
+                    extras_form.add_error("use_wallet", "موجودی کیف پول برای پرداخت کل سفارش کافی نیست. روش پرداخت را دوباره بررسی کنید.")
+                    return render_checkout()
+                order.wallet_amount = order.total
             order.status = "paid" if order.wallet_amount == order.total else "pending"
             order.checkout_key = checkout_key
             try:
@@ -698,14 +700,10 @@ def podcast(request):
     from .models import PodcastEpisode, SummaryTopic
     return render(request, "store/podcast.html", {"topics": SummaryTopic.objects.all(), "episodes": PodcastEpisode.objects.filter(published=True).select_related("topic")})
 
-def recent_dispatch_pages():
-    today = timezone.localdate()
-    return PostalDispatchPage.objects.filter(dispatch_date__range=(today - timedelta(days=6), today))
-
-
 @require_http_methods(["GET", "HEAD"])
 def postal_dispatch_image(request, pk):
-    page = get_object_or_404(recent_dispatch_pages(), pk=pk)
+    pages = PostalDispatchPage.objects.filter(dispatch_date__lte=timezone.localdate()).exclude(image=b"")
+    page = get_object_or_404(pages, pk=pk)
     response = HttpResponse(page.image, content_type="image/jpeg")
     response["Cache-Control"] = "private, no-store"
     response["X-Robots-Tag"] = "noindex, noarchive"
@@ -715,12 +713,28 @@ def postal_dispatch_image(request, pk):
 @never_cache
 @require_http_methods(["GET", "HEAD"])
 def postal_tracking(request):
-    days = list(recent_dispatch_pages().order_by("-dispatch_date").values_list("dispatch_date", flat=True).distinct())
-    selected_day = next((day for day in days if day.isoformat() == request.GET.get("day")), days[0] if days else None)
-    pages = recent_dispatch_pages().filter(dispatch_date=selected_day).values_list("pk", flat=True)
+    archive = PostalDispatchPage.objects.filter(dispatch_date__lte=timezone.localdate())
+    days = list(archive.order_by("-dispatch_date").values_list("dispatch_date", flat=True).distinct())
+    months = sorted(
+        {jalali_month_start(day) for day in days}
+        | set(PostalDispatchMonth.objects.values_list("month_start", flat=True)),
+        reverse=True,
+    )
+    requested_day = next((day for day in days if day.isoformat() == request.GET.get("day")), None)
+    default_month = jalali_month_start(requested_day) if requested_day else (months[0] if months else None)
+    selected_month = next((month for month in months if month.isoformat() == request.GET.get("month")), default_month)
+    if selected_month:
+        end = next_jalali_month(selected_month)
+        days = [day for day in days if selected_month <= day < end]
+    selected_day = requested_day if requested_day in days else (days[0] if days else None)
+    pages = archive.filter(dispatch_date=selected_day).annotate(
+        has_image=Case(When(image=b"", then=Value(False)), default=Value(True)),
+    ).values("pk", "tracking_code", "has_image")
     dispatch_page = Paginator(pages, 1).get_page(request.GET.get("sheet"))
     return render(request, "store/postal_tracking.html", {
-        "days": days, "selected_day": selected_day, "dispatch_page": dispatch_page,
+        "months": [(month, display_jalali_month(month)) for month in months],
+        "selected_month": selected_month, "days": days, "selected_day": selected_day,
+        "dispatch_page": dispatch_page,
     })
 
 

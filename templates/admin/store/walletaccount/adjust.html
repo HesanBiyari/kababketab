@@ -1,0 +1,14 @@
+{% extends "admin/base_site.html" %}
+{% load fa %}
+{% block content %}
+  <p>{{ customer }} · <bdi>{{ phone }}</bdi></p>
+  <p>موجودی فعلی {{ wallet.balance|fa_num }} تومان</p>
+  <form method="post">
+    {% csrf_token %}
+    <fieldset class="module aligned">{{ form.as_div }}</fieldset>
+    <div class="submit-row">
+      <input type="submit" class="default" value="ثبت تغییر موجودی">
+      <a href="{{ change_url }}">بازگشت به کیف پول</a>
+    </div>
+  </form>
+{% endblock %}

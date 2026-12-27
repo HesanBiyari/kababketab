@@ -1,6 +1,7 @@
 <div class="kb-admin-groups">
   <a class="kb-admin-top-link" href="{% url 'admin:index' %}"{% if admin_dashboard_active %} aria-current="page"{% endif %}>پیشخوان</a>
   {% for app in available_apps %}
+    {% if app.app_label != 'auth' %}
     <details class="kb-admin-group"{% if app.active %} open data-current-group{% endif %}>
       <summary{% if app.active and not app.active_model %} aria-current="page"{% endif %}>{{ app.name }}</summary>
       <ul>
@@ -13,6 +14,7 @@
         {% endfor %}
       </ul>
     </details>
+    {% endif %}
   {% endfor %}
   <a class="kb-admin-top-link" href="{% url 'home' %}">مشاهدهٔ فروشگاه</a>
 </div>

@@ -32,6 +32,7 @@
   {% include "store/_catalog_menu.html" %}
   <a href="{% url 'book_list' %}"{% if request.resolver_match.url_name == 'book_list' or request.resolver_match.url_name == 'shop' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='shelves' only %}خرید کتاب</a>
   {% include "store/_about_menu.html" %}
+  <a href="{% url 'postal_tracking' %}"{% if request.resolver_match.url_name == 'postal_tracking' %} aria-current="page"{% endif %}>رهگیری مرسولات پستی</a>
   <a class="nav-wallet" href="{% url 'wallet' %}"{% if request.resolver_match.url_name == 'wallet' %} aria-current="page"{% endif %}>
     <svg class="store-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 9V6H5a2 2 0 0 1 0-4h13v4M3 4v15a2 2 0 0 0 2 2h15v-5"/><rect x="14" y="9" width="8" height="7" rx="2"/><circle cx="17" cy="12.5" r=".6"/></svg>
     کیف پول{% if request.user.is_authenticated %}<span class="nav-balance">{{ request.user.wallet.balance|default:0|fa_num }} تومان</span>{% endif %}

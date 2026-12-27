@@ -6,8 +6,13 @@
   const availability = document.getElementById("shipping-availability");
   const description = document.getElementById("shipping-description");
   const summary = document.getElementById("checkout-shipping-summary");
+  const shippingCost = document.getElementById("checkout-shipping-cost");
+  const totalCost = document.getElementById("checkout-total");
   const payment = document.querySelector(".checkout-payment");
   const paymentSummary = document.getElementById("checkout-payment-summary");
+  const walletOption = document.getElementById("checkout-wallet-option");
+  const wallet = walletOption.querySelector('input[type="checkbox"]');
+  const submit = document.getElementById("checkout-submit");
   const options = JSON.parse(document.getElementById("shipping-options").textContent);
   const number = new Intl.NumberFormat("fa-IR");
 
@@ -29,14 +34,15 @@
     const selected = options.find(option => option.code === selectedCode);
     description.textContent = selected ? selected.description : "";
     const total = selected ? Number(summary.dataset.subtotal) + selected.cost : 0;
-    summary.textContent = selected
-      ? `هزینه ارسال ${number.format(selected.cost)} تومان · جمع کل ${number.format(total)} تومان`
-      : "";
-    const useWallet = payment.querySelector('input[value="wallet"]').checked;
-    const debit = useWallet ? Math.min(Number(payment.dataset.walletBalance), total) : 0;
-    paymentSummary.hidden = !selected || !useWallet;
-    paymentSummary.textContent = paymentSummary.hidden ? "" :
-      `از کیف پول: ${number.format(debit)} تومان · ماندهٔ پرداخت: ${number.format(total - debit)} تومان`;
+    shippingCost.textContent = selected ? `${number.format(selected.cost)} تومان` : "پس از انتخاب روش دریافت";
+    totalCost.textContent = selected ? `${number.format(total)} تومان` : "—";
+    const walletAvailable = Boolean(selected && total > 0 && Number(payment.dataset.walletBalance) >= total);
+    walletOption.hidden = wallet.disabled = !walletAvailable;
+    if (!walletAvailable) wallet.checked = false;
+    paymentSummary.textContent = wallet.checked
+      ? `از کیف پول: ${number.format(total)} تومان · ماندهٔ پرداخت: ۰ تومان`
+      : "پس از ثبت سفارش، مبلغ از طریق درگاه سامان پرداخت می‌شود.";
+    submit.textContent = wallet.checked ? "ثبت سفارش" : "ثبت سفارش و پرداخت";
   }
 
   province.addEventListener("input", update);

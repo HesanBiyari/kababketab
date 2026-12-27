@@ -18,7 +18,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import BigIntegerField, Count, F, Prefetch, Q, Sum, Value
+from django.db.models import BigIntegerField, Count, F, OuterRef, Prefetch, Q, Subquery, Sum, Value
 from django.db.models.functions import Cast, Greatest
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, QueryDict
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -34,10 +34,10 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from .admin_auth import ADMIN_CAPTCHA_SESSION_KEY, CaptchaAdminAuthenticationForm
 from .admin_dates import DispatchDateFilter, JalaliAdminDates, JalaliDateFilter, JalaliModelAdmin
-from .local_dates import JalaliDateField, display_jalali, jalali_calendar_data
+from .local_dates import JalaliDateField, display_jalali, jalali_calendar_data, jalali_month_start, next_jalali_month
 from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction
-from .wallet_services import process_wallet_transaction, settle_order_discounts
-from .models import PostalDispatchPage, SepPayment
+from .wallet_services import adjust_wallet_balance, process_wallet_transaction, settle_order_discounts
+from .models import PostalDispatchMonth, PostalDispatchPage, SepPayment
 from .postal_dispatch import render_dispatch_upload
 from .order_export import build_order_workbook
 from .shipping import DESCRIPTIONS
@@ -45,6 +45,7 @@ from .sep import PAYMENT_GRACE
 from .sms import iranian_mobile, notify_order_status
 from .invoices import invoice_response
 from .forms import AdminOrderForm, EDITABLE_ORDER_STATUSES
+from .utils import _PERSIAN_DIGITS
 
 
 @admin.register(SepPayment)
@@ -828,10 +829,77 @@ admin.site.register(ReturnRequest, ReturnRequestAdmin)
 
 @admin.register(WalletAccount)
 class WalletAccountAdmin(JalaliModelAdmin):
-    list_display = ("user", "balance", "updated_at")
-    search_fields = ("user__username", "user__first_name", "user__last_name", "user__email")
-    readonly_fields = ("user", "balance", "created_at", "updated_at")
+    change_form_template = "admin/store/walletaccount/change_form.html"
+    list_display = ("customer_name", "customer_phone", "customer_email", "balance", "updated_at")
+    search_fields = ("user__username", "user__first_name", "user__last_name", "user__email",
+                     "user__verifiedmobile__phone", "user__orders__customer_name", "user__orders__phone")
+    readonly_fields = ("customer_name", "customer_phone", "customer_email", "user", "balance", "created_at", "updated_at")
+    fields = readonly_fields
+
     def has_add_permission(self, request): return False
+
+    def get_queryset(self, request):
+        orders = Order.objects.filter(user_id=OuterRef("user_id")).order_by("-created_at", "-pk")
+        return super().get_queryset(request).select_related("user", "user__verifiedmobile").annotate(
+            order_name=Subquery(orders.exclude(customer_name="").values("customer_name")[:1]),
+            order_phone=Subquery(orders.exclude(phone="").values("phone")[:1]),
+            order_email=Subquery(orders.exclude(email="").values("email")[:1]),
+        )
+
+    @admin.display(description="نام و نام خانوادگی")
+    def customer_name(self, wallet):
+        return wallet.user.get_full_name() or wallet.order_name or "—"
+
+    @admin.display(description="شماره موبایل")
+    def customer_phone(self, wallet):
+        mobile = getattr(wallet.user, "verifiedmobile", None)
+        if mobile:
+            return "0" + mobile.phone[-10:]
+        legacy = wallet.user.username.removeprefix("legacy-mobile-")
+        return wallet.order_phone or ("0" + legacy if len(legacy) == 10 and legacy.isdecimal() else "—")
+
+    @admin.display(description="ایمیل")
+    def customer_email(self, wallet):
+        return wallet.user.email or wallet.order_email or "—"
+
+    def get_urls(self):
+        return [
+            path("<int:wallet_id>/adjust/", self.admin_site.admin_view(self.adjust),
+                 name="store_walletaccount_adjust"),
+            *super().get_urls(),
+        ]
+
+    def adjust(self, request, wallet_id):
+        wallet = get_object_or_404(self.get_queryset(request), pk=wallet_id)
+        if not self.has_change_permission(request, wallet):
+            raise PermissionDenied
+        change_url = reverse("admin:store_walletaccount_change", args=[wallet.pk])
+        form = WalletAdjustmentForm(request.POST if request.method == "POST" else None,
+                                    initial={"version": wallet.updated_at.isoformat()})
+        if request.method == "POST" and form.is_valid():
+            data = form.cleaned_data
+            try:
+                adjust_wallet_balance(wallet.pk, request.user, data["direction"], data["amount"], data["note"], data["version"])
+            except ValidationError as error:
+                wallet.refresh_from_db(fields=["balance", "updated_at"])
+                form = WalletAdjustmentForm({**data, "version": wallet.updated_at.isoformat()})
+                form.is_valid()
+                form.add_error(None, error)
+            else:
+                self.message_user(request, "تغییر موجودی در گردش کیف پول ثبت شد.")
+                return redirect(change_url)
+        return TemplateResponse(request, "admin/store/walletaccount/adjust.html", {
+            **self.admin_site.each_context(request), "title": "تغییر موجودی کیف پول", "form": form,
+            "customer": self.customer_name(wallet), "phone": self.customer_phone(wallet),
+            "wallet": wallet, "change_url": change_url,
+        })
+
+
+class WalletAdjustmentForm(forms.Form):
+    direction = forms.ChoiceField(label="نوع تغییر", choices=WalletTransaction.DIRECTIONS)
+    amount = forms.IntegerField(label="مبلغ (تومان)", min_value=1, max_value=2_147_483_647)
+    note = forms.CharField(label="دلیل تغییر", max_length=240)
+    version = forms.CharField(widget=forms.HiddenInput, max_length=40)
 
 @admin.action(description="تأیید درخواست شارژ انتخاب‌شده", permissions=["change"])
 def approve_wallet_topups(modeladmin, request, queryset):
@@ -903,27 +971,73 @@ class StoreUserAdmin(JalaliAdminDates, UserAdmin):
     list_filter = ("is_staff", "is_active", "date_joined")
     ordering = ("-date_joined",)
 
+class PostalDispatchMonthForm(forms.ModelForm):
+    def clean_month_start(self):
+        day = self.cleaned_data["month_start"]
+        return jalali_month_start(day)
+
+
+@admin.register(PostalDispatchMonth)
+class PostalDispatchMonthAdmin(JalaliModelAdmin):
+    form = PostalDispatchMonthForm
+    list_display = ("month_name", "archive_links")
+    list_display_links = ("month_name",)
+
+    @admin.display(description="پوشه", ordering="month_start")
+    def month_name(self, month):
+        return str(month)
+
+    @admin.display(description="محتوای پوشه")
+    def archive_links(self, month):
+        filters = urlencode({"dispatch_date__gte": month.month_start, "dispatch_date__lt": next_jalali_month(month.month_start)})
+        today = timezone.localdate()
+        day = today if month.month_start <= today < next_jalali_month(month.month_start) else month.month_start
+        initial = urlencode({"dispatch_date": day})
+        return format_html('<a href="{}?{}">برگه‌ها و کدها</a> · <a href="{}?{}">افزودن به پوشه</a>',
+                           reverse("admin:store_postaldispatchpage_changelist"), filters,
+                           reverse("admin:store_postaldispatchpage_add"), initial)
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("month_start", "archive_links") if obj else ()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 class PostalDispatchUploadForm(forms.ModelForm):
-    upload = forms.FileField(label="عکس یا فایل PDF")
+    upload = forms.FileField(label="عکس یا فایل PDF", required=False)
     public_copy = forms.BooleanField(label="این نسخه برای انتشار عمومی آماده است و اطلاعات شخصی ندارد.")
 
     def clean_upload(self):
-        return render_dispatch_upload(self.cleaned_data["upload"])
+        upload = self.cleaned_data["upload"]
+        return render_dispatch_upload(upload) if upload else []
+
+    def clean_tracking_code(self):
+        code = "".join(self.cleaned_data["tracking_code"].translate(_PERSIAN_DIGITS).split())
+        if code and (not code.isascii() or not code.isdecimal()):
+            raise forms.ValidationError("کد رهگیری را با رقم وارد کنید.")
+        return code
 
     def clean_dispatch_date(self):
         day = self.cleaned_data["dispatch_date"]
-        today = timezone.localdate()
-        if not today - timedelta(days=6) <= day <= today:
-            raise forms.ValidationError("تاریخ ارسال باید در هفت روز اخیر باشد.")
+        if day > timezone.localdate():
+            raise forms.ValidationError("تاریخ ارسال نمی‌تواند بعد از امروز باشد.")
         return day
+
+    def clean(self):
+        cleaned = super().clean()
+        if not self.errors and not (cleaned.get("upload") or cleaned.get("tracking_code")):
+            raise forms.ValidationError("کد رهگیری، عکس یا فایل PDF وارد کنید.")
+        return cleaned
 
 
 @admin.register(PostalDispatchPage)
 class PostalDispatchPageAdmin(JalaliModelAdmin):
     form = PostalDispatchUploadForm
-    fields = ("dispatch_date", "upload", "public_copy")
-    list_display = ("dispatch_date", "id")
+    fields = ("dispatch_date", "tracking_code", "upload", "public_copy")
+    list_display = ("dispatch_date", "tracking_code", "id")
     list_filter = (DispatchDateFilter,)
+    search_fields = ("tracking_code",)
 
     def has_change_permission(self, request, obj=None):
         return False
@@ -933,12 +1047,13 @@ class PostalDispatchPageAdmin(JalaliModelAdmin):
 
     def save_model(self, request, obj, form, change):
         images = form.cleaned_data["upload"]
-        obj.image = images[0]
+        if images:
+            obj.image = images[0]
         super().save_model(request, obj, form, change)
         PostalDispatchPage.objects.bulk_create(
             PostalDispatchPage(dispatch_date=obj.dispatch_date, image=image) for image in images[1:]
         )
-        PostalDispatchPage.objects.filter(dispatch_date__lt=timezone.localdate() - timedelta(days=6)).delete()
+        PostalDispatchMonth.objects.get_or_create(month_start=jalali_month_start(obj.dispatch_date))
 
 
 class KababBookAdminSite(admin.AdminSite):
@@ -975,7 +1090,7 @@ class KababBookAdminSite(admin.AdminSite):
         ("orders", "سفارشات و محصولات", {"Order", "ReturnRequest", "Book"}),
         ("catalog", "کتاب‌ها و صفحهٔ اصلی", {"BookShelf", "Category", "Publisher", "Author", "StorePage"}),
         ("customers", "مشتریان", {"WalletAccount", "WalletTransaction"}),
-        ("content", "محتوا و پشتیبانی", {"Article", "PodcastEpisode", "SummaryTopic", "SupportTicket", "Review", "PostalDispatchPage"}),
+        ("content", "محتوا و پشتیبانی", {"Article", "PodcastEpisode", "SummaryTopic", "SupportTicket", "Review", "PostalDispatchMonth", "PostalDispatchPage"}),
         ("inventory", "انبار و تأمین‌کننده‌ها", {"SupplierSource", "SupplierOffer"}),
         ("settings", "تنظیمات فروشگاه", {"StoreSetting", "ShippingRate", "StoreNavLink"}),
     )

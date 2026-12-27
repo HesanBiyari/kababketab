@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from scripts.catalog_bot.edition_filter import is_signed_edition
 
-from .local_dates import display_jalali
+from .local_dates import display_jalali, display_jalali_month
 from .book_urls import collision_slug, edition_slug
 
 class Category(models.Model):
@@ -562,9 +562,22 @@ class WalletTransaction(models.Model):
         verbose_name_plural = "گردش‌های کیف پول"
     def __str__(self): return f"{self.get_kind_display()} — {self.amount:,} تومان"
 
+class PostalDispatchMonth(models.Model):
+    month_start = models.DateField("ماه ارسال", unique=True, help_text="یک تاریخ از ماه شمسی موردنظر وارد کنید.")
+
+    class Meta:
+        ordering = ["-month_start"]
+        verbose_name = "پوشهٔ ماهانهٔ ارسال پستی"
+        verbose_name_plural = "پوشه‌های ماهانهٔ ارسال پستی"
+
+    def __str__(self):
+        return display_jalali_month(self.month_start)
+
+
 class PostalDispatchPage(models.Model):
     dispatch_date = models.DateField("تاریخ ارسال", default=timezone.localdate, db_index=True)
-    image = models.BinaryField()
+    image = models.BinaryField(blank=True, default=bytes)
+    tracking_code = models.CharField("کد رهگیری پستی", max_length=40, blank=True, db_default="")
 
     class Meta:
         ordering = ["dispatch_date", "pk"]

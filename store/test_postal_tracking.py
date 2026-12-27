@@ -8,7 +8,8 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from .models import Order, PostalDispatchPage, SepPayment, WalletAccount, WalletTransaction
+from .local_dates import display_jalali_month, jalali_month_start, next_jalali_month, parse_jalali_day
+from .models import Order, PostalDispatchMonth, PostalDispatchPage, SepPayment, WalletAccount, WalletTransaction
 from .sep import finish_verification
 
 
@@ -42,7 +43,7 @@ class PostalTrackingTests(TestCase):
         self.assertEqual(self.wallet.balance, 17000)
         self.assertEqual(WalletTransaction.objects.filter(order=order, kind="postal_credit").count(), 1)
 
-    def test_admin_pdf_upload_and_archive_cutoff(self):
+    def test_admin_pdf_upload_and_permanent_archive(self):
         self.user.is_staff = self.user.is_superuser = True
         self.user.save()
         buf = BytesIO()
@@ -62,4 +63,34 @@ class PostalTrackingTests(TestCase):
         self.assertContains(self.client.get(self.url, {"sheet": 2}), reverse("postal_dispatch_image", args=[second.pk]))
         first.dispatch_date = today - timedelta(days=7)
         first.save()
-        self.assertEqual(self.client.get(reverse("postal_dispatch_image", args=[first.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("postal_dispatch_image", args=[first.pk])).status_code, 200)
+        archive = self.client.get(self.url, {"day": first.dispatch_date.isoformat()})
+        self.assertContains(archive, reverse("postal_dispatch_image", args=[first.pk]))
+
+    def test_month_folder_and_code_only_entry(self):
+        self.user.is_staff = self.user.is_superuser = True
+        self.user.save()
+        folder_url = reverse("admin:store_postaldispatchmonth_add")
+        self.assertEqual(self.client.post(folder_url, {"month_start": "۱۴۰۳/۱۲/۱۷"}).status_code, 302)
+        month = PostalDispatchMonth.objects.get()
+        self.assertEqual(month.month_start, parse_jalali_day("1403/12/1"))
+        month_url = reverse("admin:store_postaldispatchmonth_change", args=[month.pk])
+        self.assertContains(self.client.get(month_url), "افزودن به پوشه")
+        page_url = reverse("admin:store_postaldispatchpage_add")
+        for date, code in (("1403/12/17", "۱۲۳۴۵۶"), ("1404/01/01", "654321")):
+            self.assertEqual(self.client.post(page_url, {
+                "dispatch_date": date, "tracking_code": code, "public_copy": "on",
+            }).status_code, 302)
+        end = next_jalali_month(month.month_start)
+        self.assertEqual(end, parse_jalali_day("1404/01/01"))
+        self.assertEqual(PostalDispatchMonth.objects.count(), 2)
+        pages_url = reverse("admin:store_postaldispatchpage_changelist")
+        self.assertContains(self.client.get(pages_url, {
+            "dispatch_date__gte": month.month_start, "dispatch_date__lt": end,
+        }), "123456")
+        archive = self.client.get(self.url, {"month": month.month_start.isoformat()})
+        self.assertContains(archive, display_jalali_month(jalali_month_start(end)))
+        self.assertContains(archive, "123456")
+        self.assertNotContains(archive, "654321")
+        entry = PostalDispatchPage.objects.get(tracking_code="123456")
+        self.assertEqual(self.client.get(reverse("postal_dispatch_image", args=[entry.pk])).status_code, 404)

@@ -165,7 +165,7 @@ class CheckoutExtrasForm(forms.Form):
         choices=(("wallet", "ابتدا استفاده از کیف پول"), ("sep", "پرداخت با درگاه سامان")),
         widget=forms.RadioSelect, initial="sep", required=False,
     )
-    # Accept carts opened before the payment options moved into checkout.
+    # Accept the payment radio used by already-open checkout pages.
     use_wallet = forms.BooleanField(required=False)
 
     def clean_use_wallet(self):

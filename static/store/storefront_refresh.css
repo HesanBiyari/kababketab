@@ -260,7 +260,8 @@
 }
 .checkout-shipping legend, .checkout-payment legend { padding-inline: .4rem; font-weight: bold; }
 .checkout-shipping label, .checkout-payment label { display: flex; align-items: center; gap: .5rem; min-height: 2.25rem; }
-.formbox .checkout-shipping input[type="radio"] { width: auto; flex: none; }
+.checkout-shipping input[type="radio"], .checkout-payment input[type="checkbox"] { flex: none; }
+.checkout-layout .summary .btn { width: 100%; justify-content: center; }
 .checkout-shipping small, .checkout-payment small { display: block; color: var(--muted); }
 .summary p[hidden] { display: none; }
 @media (max-width: 1080px) {

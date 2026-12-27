@@ -11,6 +11,26 @@ from .utils import _PERSIAN_DIGITS
 
 
 FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+JALALI_MONTHS = (
+    "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+    "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
+)
+
+
+def jalali_month_start(value):
+    month = jdatetime.date.fromgregorian(date=value)
+    return month.replace(day=1).togregorian()
+
+
+def next_jalali_month(value):
+    month = jdatetime.date.fromgregorian(date=value)
+    year = month.year + (month.month == 12)
+    return jdatetime.date(year, month.month % 12 + 1, 1).togregorian()
+
+
+def display_jalali_month(value):
+    month = jdatetime.date.fromgregorian(date=value)
+    return f"{JALALI_MONTHS[month.month - 1]} {str(month.year).translate(FA_DIGITS)}"
 
 
 def display_jalali(value, style=None, *, persian_digits=True):

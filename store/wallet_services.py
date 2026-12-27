@@ -1,8 +1,25 @@
 from django.db.models import F
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
 from .models import CouponRedemption, KebabAccount, KebabLedger, Order, WalletAccount, WalletTransaction
+
+
+@transaction.atomic
+def adjust_wallet_balance(wallet_id, actor, direction, amount, note, expected_version):
+    wallet = WalletAccount.objects.select_for_update().get(pk=wallet_id)
+    if wallet.updated_at.isoformat() != expected_version:
+        raise ValidationError("موجودی تغییر کرده است. مقدار جدید را بررسی و دوباره ثبت کنید.")
+    balance = wallet.balance + (amount if direction == "credit" else -amount)
+    if not 0 <= balance <= 2_147_483_647:
+        raise ValidationError("موجودی بعد از تغییر باید بین صفر و ۲٬۱۴۷٬۴۸۳٬۶۴۷ تومان باشد.")
+    wallet.balance = balance
+    wallet.save(update_fields=["balance", "updated_at"])
+    WalletTransaction.objects.create(
+        user_id=wallet.user_id, kind="adjustment", direction=direction, amount=amount,
+        note=note, status="posted", processed_by=actor, processed_at=timezone.now(),
+    )
 
 
 @transaction.atomic

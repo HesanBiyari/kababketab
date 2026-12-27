@@ -9,24 +9,33 @@
   .postal-sheet { display: block; width: 100%; height: auto; }
   @media (max-width: 760px) { .postal-layout { grid-template-columns: 1fr; } }
 </style>
-<header class="pagehead"><h1>بایگانی ارسال‌های پستی</h1><p>برای دیدن برگه‌های ارسال، روز موردنظر را انتخاب کنید.</p></header>
+<header class="pagehead"><h1>بایگانی ارسال‌های پستی</h1><p>برای دیدن کدهای رهگیری و برگه‌های ارسال، ماه و روز موردنظر را انتخاب کنید.</p></header>
 <div class="postal-layout" dir="rtl">
   <section class="reading">
-    <h2>برگه‌های ارسال</h2>
+    {% if months %}
+      <nav class="postal-days" aria-label="پوشه‌های ماهانه">
+        {% for month, label in months %}
+          <a class="btn outline" href="?month={{ month|date:'Y-m-d' }}"{% if month == selected_month %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+    {% endif %}
     {% if days %}
       <nav class="postal-days" aria-label="روزهای ارسال">
         {% for day in days %}
-          <a href="?day={{ day|date:'Y-m-d' }}" {% if day == selected_day %}aria-current="page"{% endif %}>{{ day|jalali:"date" }}</a>
+          <a href="?month={{ selected_month|date:'Y-m-d' }}&amp;day={{ day|date:'Y-m-d' }}" {% if day == selected_day %}aria-current="page"{% endif %}>{{ day|jalali:"date" }}</a>
         {% endfor %}
       </nav>
-      {% for pk in dispatch_page %}
-        <a href="{% url 'postal_dispatch_image' pk %}" target="_blank" rel="noopener">
-          <img class="postal-sheet" src="{% url 'postal_dispatch_image' pk %}" alt="برگهٔ ارسال {{ selected_day|jalali:"date" }}">
-        </a>
+      {% for entry in dispatch_page %}
+        {% if entry.tracking_code %}<p>کد رهگیری پستی <bdi>{{ entry.tracking_code }}</bdi></p>{% endif %}
+        {% if entry.has_image %}
+          <a href="{% url 'postal_dispatch_image' entry.pk %}" target="_blank" rel="noopener">
+            <img class="postal-sheet" src="{% url 'postal_dispatch_image' entry.pk %}" alt="برگهٔ ارسال {{ selected_day|jalali:"date" }}">
+          </a>
+        {% endif %}
       {% endfor %}
       {% numbered_pages dispatch_page "sheet" %}
     {% else %}
-      <p>در هفت روز اخیر برگه‌ای منتشر نشده است.</p>
+      <p>{% if selected_month %}در این پوشه هنوز مرسوله‌ای ثبت نشده است.{% else %}هنوز برگهٔ ارسالی منتشر نشده است.{% endif %}</p>
     {% endif %}
   </section>
 </div>
