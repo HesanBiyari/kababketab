@@ -45,6 +45,8 @@ class EditionStorefrontTests(TestCase):
         self.assertNotContains(detail, "data-edition-compare")
         self.assertNotContains(detail, "محصولات مشابه")
         self.assertContains(detail, "data-selected-edition", count=1)
+        self.assertContains(detail, '<article class="bookcard search-book" data-selected-edition')
+        self.assertContains(detail, '<h1 id="selected-book-title">', count=1)
         html = detail.content.decode()
         positions = [html.index(marker) for marker in (
             "data-selected-edition", "توضیحات تکمیلی", "معرفی نسخهٔ نیلوفر", "نسخه‌های دیگر این کتاب",
@@ -57,7 +59,9 @@ class EditionStorefrontTests(TestCase):
         self.assertNotContains(detail, "data-cart-add")
         self.assertEqual(detail.context["canonical_url"], f"http://testserver{url}")
         self.client.force_login(get_user_model().objects.create_user(username="book-comparator", is_staff=True))
-        self.assertContains(self.client.get(url), "data-cart-add", count=2)
+        staff_detail = self.client.get(url)
+        self.assertContains(staff_detail, "data-cart-add", count=2)
+        self.assertContains(staff_detail, 'id="quantity"', count=1)
         self.assertRedirects(
             self.client.get(reverse("book_detail", args=[self.selected.slug]) + "?ref=partner"),
             url + "?ref=partner", status_code=301,

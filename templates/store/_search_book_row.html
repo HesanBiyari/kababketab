@@ -1,18 +1,25 @@
 {% load fa book_media %}
 {% with book_url=book.get_absolute_url %}
-<article class="bookcard search-book">
-  <a class="cover" data-book-link href="{{ book_url }}" aria-label="{{ book.title }}">
+<article class="bookcard search-book"{% if selected_edition %} data-selected-edition aria-labelledby="selected-book-title"{% endif %}>
+  <a class="cover" {% if selected_edition %}data-product-cover{% if book.cover_url %} href="{{ book.cover_url }}" target="_blank" rel="noopener"{% endif %}{% else %}data-book-link href="{{ book_url }}"{% endif %} aria-label="{% if selected_edition %}جلد {% endif %}{{ book.title }}">
     {% if book.cover_url %}
-      <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" loading="lazy" decoding="async">
+      <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" {% if selected_edition %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
     {% else %}
       <span class="coverplaceholder">{% include 'store/_icon.html' with icon='book' only %}</span>
     {% endif %}
   </a>
   <div class="bookinfo">
-    <h3><a href="{{ book_url }}">{% include "store/_book_title.html" %}</a></h3>
+    {% if selected_edition %}
+      <h1 id="selected-book-title">{% include "store/_book_title.html" %}</h1>
+    {% else %}
+      <h3><a href="{{ book_url }}">{% include "store/_book_title.html" %}</a></h3>
+    {% endif %}
     {% if book.title_latin %}<p class="book-latin-title" dir="ltr">{{ book.title_latin }}</p>{% endif %}
     {% if book.author %}<p>نویسنده <b>{{ book.author.name }}</b></p>{% endif %}
     {% if book.translator %}<p>مترجم <b>{{ book.translator }}</b></p>{% endif %}
+    {% if selected_edition and rating_count %}
+      <p><span class="stars" aria-label="امتیاز {{ rating_avg|floatformat:1 }} از ۵">{% for _ in '12345' %}{% if forloop.counter <= rating_floor %}★{% else %}☆{% endif %}{% endfor %}</span> <b>{{ rating_avg|floatformat:1 }}</b> از ۵ <span class="muted">({{ rating_count }} دیدگاه)</span></p>
+    {% endif %}
   </div>
   <dl class="search-book-facts">
     {% if book.code %}<div><dt>کد کتاب</dt><dd><bdi>{{ book.code }}</bdi></dd></div>{% endif %}
@@ -28,15 +35,27 @@
     {% if book.stock and not request.catalog_mode %}
       <div class="price">
         {% if book.discount_amount %}<del>{{ book.price|fa_num }} تومان</del>{% endif %}
-        <strong>{{ book.current_price|fa_num }} <small>تومان</small></strong>
+        <strong>{% if selected_edition %}قیمت فعلی: {% endif %}{{ book.current_price|fa_num }} <small>تومان</small></strong>
+        {% if selected_edition and book.discount_amount %}<span class="search-book-availability">{{ book.discount_percent }}٪ تخفیف · {{ book.discount_amount|fa_num }} تومان</span>{% endif %}
       </div>
       <form method="post" data-cart-add action="{% url 'cart_add' book.pk %}">
         {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {% if selected_edition %}
+          {% url 'cart' as cart_url %}
+          <input type="hidden" name="next" value="{{ cart_url }}">
+          <label class="selected-book-quantity" for="quantity">تعداد خرید <input id="quantity" type="number" name="quantity" value="1" min="1" max="100"></label>
+        {% else %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {% endif %}
         <button class="addbtn" aria-label="افزودن {{ book.title }} به سبد خرید">افزودن به سبد خرید</button>
       </form>
+    {% elif selected_edition %}
+      {% if not request.catalog_mode %}<a class="btn outline" href="tel:02166410976" aria-label="استعلام تلفنی موجودی {{ book.title }}">استعلام تلفنی موجودی</a>{% endif %}
     {% else %}
       <a class="btn outline" href="{{ book_url }}">اطلاعات بیشتر</a>
+    {% endif %}
+    {% if selected_edition and not request.catalog_mode %}
+      <p class="product-policy"><a href="{% url 'shipping_info' %}">ارسال و تحویل</a> · <a href="{% url 'return_policy' %}">شرایط مرجوعی</a></p>
     {% endif %}
   </div>
 </article>

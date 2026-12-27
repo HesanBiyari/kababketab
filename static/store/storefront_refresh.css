@@ -187,7 +187,7 @@
   aspect-ratio: 2 / 3;
 }
 .search-book > .bookinfo { grid-area: info; min-width: 0; padding: 0; overflow-wrap: anywhere; }
-.search-results .search-book .bookinfo h3 { display: block; margin: 0 0 .45rem; height: auto; font-size: 1rem; }
+.search-results .search-book .bookinfo :is(h1,h3) { display: block; margin: 0 0 .45rem; height: auto; font-size: 1rem; line-height: 1.7; }
 .search-book .bookinfo p { margin: .25rem 0; }
 .search-book .book-latin-title { text-align: right; }
 .search-book-facts {
@@ -214,6 +214,21 @@
 .search-book-purchase .price { margin: 0; }
 .search-book-purchase .btn { text-align: center; }
 .search-book-purchase .addbtn { min-height: 44px; }
+.selected-book-quantity {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+  margin-block-end: .4rem;
+  font-size: .82rem;
+}
+.selected-book-quantity input {
+  inline-size: 4.25rem;
+  max-inline-size: 100%;
+  padding: .2rem .35rem;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+}
 .product-edition-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem .8rem; margin-block-end: .6rem; }
 .product-edition-heading h1 { margin: 0; }
 .product-edition-heading a { flex-shrink: 0; }
