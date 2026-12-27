@@ -1,0 +1,20 @@
+{% extends 'store/account_layout.html' %}
+{% load fa %}
+{% block title %}پیام پشتیبانی {{ ticket.pk|fa_num }} | کباب و کتاب{% endblock %}
+{% block account_content %}
+  <h1>پیام پشتیبانی شمارهٔ {{ ticket.pk|fa_num }}</h1>
+  <article class="ticket">
+    <h2>{{ ticket.subject }}</h2>
+    <h3>پیام شما</h3>
+    {{ ticket.message|linebreaks }}
+    <h3>پاسخ پشتیبانی</h3>
+    {% if ticket.reply %}
+      {{ ticket.reply|linebreaks }}
+    {% elif ticket.closed %}
+      <p>این گفت‌وگو بسته شده است.</p>
+    {% else %}
+      <p>در انتظار پاسخ پشتیبانی</p>
+    {% endif %}
+  </article>
+  <a class="btn" href="{% url 'home' %}?chat=1" data-open-support>گفت‌وگو با پشتیبانی</a>
+{% endblock %}

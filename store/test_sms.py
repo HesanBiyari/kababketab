@@ -7,7 +7,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import MobileChallenge, Order, VerifiedMobile
+from .models import MobileChallenge, Order, SupportTicket, VerifiedMobile
 from .sms import notify_order_status
 
 
@@ -20,6 +20,22 @@ from .sms import notify_order_status
     IPPANEL_SHIPPED_PATTERN="shipped",
 )
 class SMSTests(TestCase):
+    @override_settings(IPPANEL_NAMED_LOGIN_PATTERN="named-login")
+    def test_existing_named_customer_gets_personalized_sms_and_welcome(self):
+        user = get_user_model().objects.create_user(username="customer-named", first_name="مریم")
+        VerifiedMobile.objects.create(user=user, phone="+989123456789")
+        route = reverse("login")
+        with patch("store.mobile_login.send_pattern") as send:
+            self.client.post(route, {"phone": "09123456789"})
+            pattern, phone, params = send.call_args.args
+            self.assertEqual((pattern, phone, params["name"]), ("named-login", "+989123456789", "مریم"))
+            welcome = self.client.post(route, {"action": "verify", "code": params["code"]}, follow=True)
+            self.assertContains(welcome, "مریم، خوش آمدید.")
+            self.client.logout()
+            self.client.post(route, {"phone": "09351234567"})
+            self.assertEqual(send.call_args.args[:2], ("login", "+989351234567"))
+            self.assertNotIn("name", send.call_args.args[2])
+
     def test_registration_sms_limits_are_shared_across_sessions(self):
         route = reverse("register")
         data = {"phone": "09123456789"}
@@ -145,3 +161,62 @@ class SMSTests(TestCase):
                     notify_order_status(order)
                     send.assert_not_called()
                 send.assert_called_once_with(pattern, "+989123456789", params)
+
+
+@override_settings(
+    IPPANEL_ENABLED=True,
+    IPPANEL_API_KEY="test",
+    IPPANEL_SENDER="+983000505",
+    IPPANEL_LOGIN_PATTERN="login",
+    IPPANEL_SUPPORT_REPLY_PATTERN="reply",
+)
+class SupportSMSTests(TestCase):
+    def setUp(self):
+        self.customer = get_user_model().objects.create_user(username="support-customer")
+        self.staff = get_user_model().objects.create_superuser(username="support-staff")
+
+    @patch("store.sms.send_pattern")
+    def test_creating_ticket_does_not_send_sms_even_with_verified_mobile(self, send):
+        VerifiedMobile.objects.create(user=self.customer, phone="+989123456789")
+        self.client.force_login(self.customer)
+        route = reverse("support_messages")
+        data = {"subject": "موجودی کتاب", "message": "پیام آزمایشی"}
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(route, data)
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(SupportTicket.objects.filter(pk=response.json()["id"], user=self.customer).exists())
+        send.assert_not_called()
+
+    @patch("store.sms.send_pattern")
+    def test_new_and_changed_replies_notify_but_closing_does_not(self, send):
+        self.customer.first_name = "مریم"
+        self.customer.save(update_fields=["first_name"])
+        VerifiedMobile.objects.create(user=self.customer, phone="+989123456789")
+        ticket = SupportTicket.objects.create(user=self.customer, subject="استعلام", message="موجود است؟")
+        self.client.force_login(self.staff)
+        route = reverse("admin:store_supportticket_change", args=[ticket.pk])
+        for reply, count in (("در حال بررسی", 1), ("در حال بررسی", 1), ("موجود است", 2), ("", 2)):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.assertEqual(self.client.post(route, {"reply": reply, "closed": "on"}).status_code, 302)
+            self.assertEqual(send.call_count, count)
+        send.assert_called_with("reply", "+989123456789", {"name": "مریم", "ticket_id": str(ticket.pk)})
+
+    def test_reply_link_preserves_login_destination_and_checks_ticket_owner(self):
+        ticket = SupportTicket.objects.create(
+            user=self.customer, subject="عنوان خصوصی", message="پیام", reply="پاسخ خصوصی",
+        )
+        route = reverse("support_ticket_detail", args=[ticket.pk])
+        self.assertRedirects(self.client.get(route), f"{reverse('login')}?next={route}", fetch_redirect_response=False)
+        other = get_user_model().objects.create_user(username="support-other")
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(route).status_code, 404)
+        self.client.logout()
+        VerifiedMobile.objects.create(user=self.customer, phone="+989123456789")
+        with patch("store.mobile_login.send_pattern") as send:
+            login_url = reverse("login")
+            self.client.post(login_url, {"phone": "09123456789", "next": route})
+            code = send.call_args.args[2]["code"]
+            self.assertRedirects(self.client.post(login_url, {"action": "verify", "code": code, "next": route}), route)
+        response = self.client.get(route)
+        self.assertContains(response, ticket.reply)
+        self.assertIn("no-store", response.headers["Cache-Control"])

@@ -71,7 +71,10 @@ if (supportChat && typeof supportChat.showModal === "function") {
       history.replaceChildren();
       for (const thread of conversations.reverse()) {
         const heading = document.createElement("h3");
-        heading.textContent = thread.subject;
+        const link = document.createElement("a");
+        link.href = thread.url;
+        link.textContent = `${thread.subject} · پیام شمارهٔ ${thread.id.toLocaleString("fa-IR", {useGrouping: false})}`;
+        heading.append(link);
         history.append(heading, makeBubble(thread.message, true));
         if (thread.reply) history.append(makeBubble(`پشتیبانی: ${thread.reply}`));
         else if (!thread.closed) history.append(makeBubble("ربات: پیام ثبت شد. همکاران ما در اولین فرصت پاسخ می‌دهند."));
@@ -127,8 +130,9 @@ if (supportChat && typeof supportChat.showModal === "function") {
     try {
       const response = await fetch(compose.action, {method: "POST", body: new FormData(compose), headers: {Accept: "application/json"}});
       if (!response.ok || response.redirected) throw new Error();
+      const {id} = await response.json();
       compose.elements.message.value = "";
-      status.textContent = "ربات: پیام‌تان ارسال شد. پشتیبان‌های ما به‌زودی پاسخ می‌دهند.";
+      status.textContent = `پیام شمارهٔ ${id.toLocaleString("fa-IR", {useGrouping: false})} ثبت شد.`;
       await refreshHistory();
       status.scrollIntoView({block: "nearest"});
     } catch {

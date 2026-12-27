@@ -42,7 +42,7 @@ from .postal_dispatch import render_dispatch_upload
 from .order_export import build_order_workbook
 from .shipping import DESCRIPTIONS
 from .sep import PAYMENT_GRACE
-from .sms import iranian_mobile, notify_order_status
+from .sms import iranian_mobile, notify_order_status, notify_support_reply
 from .invoices import invoice_response
 from .forms import AdminOrderForm, EDITABLE_ORDER_STATUSES
 from .utils import _PERSIAN_DIGITS
@@ -725,6 +725,14 @@ class SupportTicketAdmin(JalaliModelAdmin):
         "user__first_name", "user__last_name", "user__verifiedmobile__phone",
     )
     fields = ("reply", "closed")
+
+    def save_model(self, request, obj, form, change):
+        # Django admin wraps the change form POST in a transaction.
+        database = obj._state.db
+        previous = SupportTicket.objects.using(database).select_for_update().values_list("reply", flat=True).get(pk=obj.pk)
+        super().save_model(request, obj, form, change)
+        if obj.reply.strip() and obj.reply.strip() != previous.strip():
+            notify_support_reply(obj)
 
     @admin.display(description="نام و شمارهٔ مشتری")
     def customer_identity(self, conversation):

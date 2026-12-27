@@ -19,7 +19,7 @@ from django.views.decorators.http import require_http_methods
 
 from .middleware import client_ip, reserve_quota
 from .models import MobileChallenge, VerifiedMobile
-from .sms import SMSDeliveryError, configured, iranian_mobile, send_pattern
+from .sms import SMSDeliveryError, configured, customer_sms_name, iranian_mobile, send_pattern
 from .utils import normalize_phone
 
 
@@ -78,8 +78,19 @@ def _issue(request, phone, owner, binding):
         challenge.send_attempts = [*recent, now.timestamp()]
         challenge.save(update_fields=["nonce", "digest", "expires_at", "resend_after", "attempts_left", "send_attempts"])
 
+    pattern = settings.IPPANEL_LOGIN_PATTERN
+    params = {"code": code}
+    if configured(settings.IPPANEL_NAMED_LOGIN_PATTERN):
+        mobile = VerifiedMobile.objects.select_related("user").filter(
+            phone=phone, user__is_active=True, user__is_staff=False, user__is_superuser=False,
+        ).first()
+        if mobile and (not binding or mobile.user_id == owner):
+            name = customer_sms_name(mobile.user)
+            if name:
+                pattern = settings.IPPANEL_NAMED_LOGIN_PATTERN
+                params["name"] = name
     try:
-        send_pattern(settings.IPPANEL_LOGIN_PATTERN, phone, {"code": code})
+        send_pattern(pattern, phone, params)
     except SMSDeliveryError:
         MobileChallenge.objects.filter(phone=phone, digest=challenge.digest).update(attempts_left=0)
         return "ارسال پیامک فعلاً ممکن نیست. کمی بعد دوباره تلاش کنید."
@@ -158,7 +169,9 @@ def mobile_login(request):
             if user:
                 if not binding:
                     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
-                messages.success(request, "شماره موبایل تأیید شد.", extra_tags="phone-auth-confirmed")
+                name = customer_sms_name(user)
+                confirmation = f"{name}، خوش آمدید." if name and not binding else "شماره موبایل تأیید شد."
+                messages.success(request, confirmation, extra_tags="phone-auth-confirmed")
                 if url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
                     return redirect(next_url)
                 return redirect("account" if binding else "home")

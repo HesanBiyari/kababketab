@@ -758,10 +758,21 @@ def support_messages(request):
             {"id": message.pk, "subject": message.subject, "message": message.message},
             status=201,
         )
-    conversations = SupportTicket.objects.filter(user=request.user).order_by("-pk")[:50]
-    return JsonResponse({
-        "conversations": list(conversations.values("id", "subject", "message", "reply", "closed")),
-    })
+    conversations = list(
+        SupportTicket.objects.filter(user=request.user).order_by("-pk")
+        .values("id", "subject", "message", "reply", "closed")[:50]
+    )
+    for conversation in conversations:
+        conversation["url"] = reverse("support_ticket_detail", args=[conversation["id"]])
+    return JsonResponse({"conversations": conversations})
+
+
+@never_cache
+@login_required
+@require_safe
+def support_ticket_detail(request, pk):
+    ticket = get_object_or_404(SupportTicket, pk=pk, user=request.user)
+    return render(request, "store/support_ticket_detail.html", {"ticket": ticket})
 
 
 def return_policy(request): return render(request,"store/return_policy.html")

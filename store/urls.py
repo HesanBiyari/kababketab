@@ -22,6 +22,7 @@ urlpatterns = [
  path("faq/",views.faq,name="faq"), path("about-us/",views.about,name="about"), path("contactus/",views.contact,name="contactus"), path("terms-and-conditions/",views.terms,name="terms"), path("podcast/",views.podcast,name="podcast"), path("tracking/",views.postal_tracking,name="postal_tracking"),
  path("orders/<int:order_id>/invoice/", views.order_invoice, name="order_invoice"),
  path("support/messages/", views.support_messages, name="support_messages"),
+ path("support/t/<int:pk>/", views.support_ticket_detail, name="support_ticket_detail"),
  path("support/tickets/", views.legacy_support),
  path("my-account/tickets/", views.legacy_support),
  path("pledge/",views.pledge,name="pledge"), path("bank-accounts/",views.bank_accounts,name="bank_accounts"),

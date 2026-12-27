@@ -19,7 +19,7 @@
   {% numbered_pages orders %}
 {% else %}
   <div class="pagehead">
-    <h1>خوش آمدید، {% firstof user.get_full_name latest.customer_name user.username %}</h1>
+    {% with name=user.get_full_name %}<h1>خوش آمدید{% if name %}، {{ name }}{% endif %}</h1>{% endwith %}
     {% if mobile %}<p>شماره تأییدشده <bdi dir="ltr">{{ mobile.phone }}</bdi></p>{% endif %}
     {% if sms_login_enabled and not mobile and not user.is_staff and not user.is_superuser %}
       <a href="{% url 'mobile_login' %}">تأیید شماره برای ورود پیامکی</a>

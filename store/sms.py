@@ -36,6 +36,11 @@ def configured(pattern):
     return bool(settings.IPPANEL_ENABLED and settings.IPPANEL_API_KEY and settings.IPPANEL_SENDER and pattern)
 
 
+def customer_sms_name(user):
+    name = " ".join(user.first_name.split()) or " ".join(user.last_name.split())
+    return name[:40].rstrip()
+
+
 @sensitive_variables()
 def send_pattern(pattern, phone, params):
     if not configured(pattern) or not phone:
@@ -83,3 +88,22 @@ def notify_order_status(order):
             logger.warning("IPPanel order notification not confirmed for order %s.", order.pk)
 
     transaction.on_commit(send)
+
+
+def notify_support_reply(ticket):
+    pattern = settings.IPPANEL_SUPPORT_REPLY_PATTERN
+    if not configured(pattern):
+        return
+    user = ticket.user
+    phone = iranian_mobile(getattr(getattr(user, "verifiedmobile", None), "phone", ""))
+    if not user.is_active or not phone:
+        return
+    params = {"name": customer_sms_name(user) or "همراه گرامی", "ticket_id": str(ticket.pk)}
+
+    def send():
+        try:
+            send_pattern(pattern, phone, params)
+        except SMSDeliveryError:
+            logger.warning("IPPanel support notification not confirmed for ticket %s.", ticket.pk)
+
+    transaction.on_commit(send, using=ticket._state.db)

@@ -4,7 +4,7 @@
 {% block content %}
 <div class="account-layout">
   <aside class="account-sidebar">
-    <strong>{{ user.get_full_name|default:user.username }}</strong>
+    <strong>{{ user.get_full_name|default:"حساب کاربری" }}</strong>
     <nav aria-label="حساب کاربری">
       {% with route=request.resolver_match.url_name %}
       <a href="{% url 'account' %}"{% if route == 'account' or route == 'my_account' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='user' only %} پیشخوان</a>
