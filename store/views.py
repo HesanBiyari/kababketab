@@ -519,7 +519,6 @@ def checkout(request):
     initial = {
         "phone": "0" + mobile.phone[-10:] if mobile else (latest.phone if latest else ""),
         "customer_name": request.user.get_full_name() or (latest.customer_name if latest else ""),
-        "email": request.user.email or (latest.email if latest else ""),
         "province": destination.province if destination else "",
         "city": destination.city if destination else "",
         "address": destination.address if destination else "",
@@ -695,7 +694,6 @@ def faq(request):
 
 def about(request): return render(request, "store/about.html")
 def terms(request): return render(request, "store/terms.html")
-def privacy(request): return render(request, "store/privacy.html")
 def podcast(request):
     from .models import PodcastEpisode, SummaryTopic
     return render(request, "store/podcast.html", {"topics": SummaryTopic.objects.all(), "episodes": PodcastEpisode.objects.filter(published=True).select_related("topic")})

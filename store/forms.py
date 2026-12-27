@@ -115,6 +115,7 @@ class AccountProfileForm(forms.ModelForm):
 class CheckoutForm(DestinationForm):
     def __init__(self, *args, subtotal, book_count, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["address"].help_text = ""
         rates = {rate.code: rate for rate in ShippingRate.objects.filter(active=True)}
         labels = dict(Order.SHIPPING)
         self.shipping_options = [
@@ -127,7 +128,7 @@ class CheckoutForm(DestinationForm):
             }
             for code in METHODS if code in rates
         ]
-        self.fields["shipping_method"].choices = [("", "روش دریافت را انتخاب کنید")] + [
+        self.fields["shipping_method"].choices = [
             (option["code"], f'{labels[option["code"]]} — {option["cost"]:,} تومان')
             for option in self.shipping_options
         ]
@@ -151,9 +152,13 @@ class CheckoutForm(DestinationForm):
         return cleaned
     class Meta:
         model = Order
-        fields = ("customer_name", "phone", "email", "province", "city", "address", "postal_code", "customer_note", "shipping_method")
-        widgets = {"address": forms.Textarea(attrs={"rows": 3}), "customer_note": forms.Textarea(attrs={"rows": 2, "placeholder": "مثلاً زمان مناسب تحویل یا توضیح برای سفارش"})}
-        labels = {"customer_name":"نام و نام خانوادگی", "phone":"شماره موبایل", "email":"ایمیل (اختیاری)", "address":"نشانی کامل", "postal_code":"کد پستی", "customer_note":"یادداشت مشتری (اختیاری)", "shipping_method":"روش دریافت"}
+        fields = ("customer_name", "phone", "province", "city", "address", "postal_code", "customer_note", "shipping_method")
+        widgets = {
+            "address": forms.Textarea(attrs={"rows": 3}),
+            "customer_note": forms.Textarea(attrs={"rows": 2}),
+            "shipping_method": forms.RadioSelect,
+        }
+        labels = {"customer_name":"نام و نام خانوادگی", "phone":"شماره موبایل", "address":"نشانی کامل", "postal_code":"کد پستی", "customer_note":"یادداشت مشتری (اختیاری)", "shipping_method":"روش دریافت"}
 
 class CheckoutExtrasForm(forms.Form):
     payment_method = forms.ChoiceField(

@@ -234,9 +234,11 @@ class PublicPagesTests(SetupMixin, TestCase):
         self.assertContains(r, "قیمت فعلی")
 
     def test_static_pages_ok(self):
-        for name in ("pledge", "bank_accounts", "faq", "about", "terms", "privacy", "shipping_info", "return_policy", "postal_tracking"):
+        for name in ("pledge", "bank_accounts", "faq", "about", "terms", "shipping_info", "return_policy", "postal_tracking"):
             r = self.client.get(reverse(name))
             self.assertEqual(r.status_code, 200, name)
+        self.assertEqual(self.client.get("/privacy-policy/").status_code, 404)
+        self.assertContains(r, f'<a href="{reverse("terms")}">قوانین و مقررات</a>', html=True)
 
     def test_order_lookup_finds_order(self):
         Order.objects.create(tracking_code="ABC123", customer_name="م", phone="09120000000", shipping_method="pickup", subtotal=10_000)
@@ -368,6 +370,12 @@ class CheckoutTests(SetupMixin, TestCase):
         checkout_url = reverse("checkout")
         page = self.client.get(checkout_url)
         self.assertContains(page, 'name="payment_method"', count=2)
+        self.assertContains(page, 'type="radio" name="shipping_method"')
+        self.assertNotContains(page, '<select name="shipping_method"')
+        self.assertNotContains(page, 'name="email"')
+        self.assertNotContains(page, 'id_address_helptext')
+        self.assertNotContains(page, 'placeholder="مثلاً زمان مناسب تحویل یا توضیح برای سفارش"')
+        self.assertNotContains(page, f'<a href="{reverse("terms")}">شرایط خرید</a>', html=True)
         self.assertLess(page.content.index(b'id="id_shipping_method"'), page.content.index(b'class="checkout-payment"'))
         data = {
             "checkout_key": self.client.session["checkout_key"],
