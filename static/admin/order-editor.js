@@ -18,28 +18,9 @@ if (pencil) {
   const itemFields = document.getElementById("order-item-fields");
   const shippingFields = document.getElementById("order-shipping-fields");
   const cost = document.getElementById("id_shipping_cost");
-  const mirrorContainer = panel.querySelector("[data-order-shipping-select]");
   const currency = new Intl.NumberFormat("fa-IR");
   const toman = (value) => `${currency.format(value)} تومان`;
   let itemsChanged = false;
-
-  if (shippingMethod) {
-    const mirror = shippingMethod.cloneNode(true);
-    mirror.removeAttribute("name");
-    mirror.removeAttribute("required");
-    mirror.id = "order-item-shipping-method";
-    const label = document.createElement("label");
-    label.htmlFor = mirror.id;
-    label.textContent = "روش ارسال";
-    mirror.value = shippingMethod.value;
-    mirrorContainer.append(label, mirror);
-    mirrorContainer.hidden = false;
-    mirror.addEventListener("change", () => {
-      shippingMethod.value = mirror.value;
-      shippingMethod.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    shippingMethod.addEventListener("change", () => { mirror.value = shippingMethod.value; });
-  }
 
   function updateAmounts() {
     const priceFields = itemFields.querySelectorAll('tr:not(.empty-form) input[name$="-unit_price"]');
@@ -58,8 +39,9 @@ if (pencil) {
     }
     if (cost.value === "" || !cost.validity.valid) return;
     const shipping = Number(cost.value);
-    const total = subtotal + shipping + Number(panel.dataset.orderPostalCredit);
-    const amounts = { subtotal, shipping, total, remaining: total };
+    const total = Math.max(0, subtotal - Number(panel.dataset.orderDiscount)) + shipping + Number(panel.dataset.orderPostalCredit);
+    const remaining = Math.max(0, total - Number(panel.dataset.orderWallet));
+    const amounts = { subtotal, shipping, total, remaining };
     panel.querySelectorAll("[data-order-amount]").forEach((amount) => {
       amount.textContent = toman(amounts[amount.dataset.orderAmount]);
     });

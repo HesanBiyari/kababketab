@@ -6,7 +6,7 @@ from .models import DeliveryAddress, Order, ReturnRequest, Review, SupportTicket
 from .sms import iranian_mobile
 from .shipping import DESCRIPTIONS, METHODS, is_tehran_city, shipping_available, shipping_cost
 
-EDITABLE_ORDER_STATUSES = {"pending", "in_review", "paid", "preparing"}
+EDITABLE_ORDER_STATUSES = {code for code, _ in Order.STATUS_CHOICES} - {"delivered"}
 
 class ReviewForm(forms.ModelForm):
     class Meta:
@@ -78,6 +78,8 @@ class AdminOrderForm(DestinationForm):
             if self.is_bound and name not in self.data:
                 self.data = self.data.copy()
                 self.data[name] = self.instance.shipping_cost
+        if "address" in self.fields:
+            self.fields["address"].help_text = ""
         if "province" in self.fields and "city" in self.fields:
             self.fields["province"].required = self.fields["city"].required = False
         current = Order.LEGACY_STATUS.get(order.status) if order else None
@@ -88,8 +90,10 @@ class AdminOrderForm(DestinationForm):
 
     def clean(self):
         data = super().clean()
-        if "shipping_cost" in data and "shipping_cost" in self.changed_data and data.get("status") not in EDITABLE_ORDER_STATUSES:
-            self.add_error("shipping_cost", "هزینهٔ ارسال را پیش از نهایی کردن سفارش ذخیره کنید.")
+        if data.get("status") == "delivered":
+            for field in ("shipping_method", "shipping_cost"):
+                if field in self.changed_data:
+                    self.add_error(field, "تغییرات ارسال را پیش از تکمیل سفارش ذخیره کنید.")
         if data.get("province") and not data.get("city") and "city" not in self.errors and (
             not self.instance.pk or self.instance.city or data["province"] != self.instance.province
         ):

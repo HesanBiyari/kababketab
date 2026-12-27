@@ -23,7 +23,7 @@
           <output aria-label="تعداد فعلی">{{ line.quantity|fa_num }}</output>
           <button type="submit" name="adjust" value="increase" aria-label="افزایش تعداد {{ line.book.title }}"{% if line.quantity >= line.max_quantity %} disabled{% endif %}>+</button>
         </div>
-        {% if line.max_quantity == 1 %}<small>۱ نسخه موجود</small>{% endif %}
+        <small>موجود</small>
       </form>
       <strong>{{ line.line_total|fa_num }} تومان</strong>
       <form method="post" action="{% url 'cart_remove' line.book.id %}">

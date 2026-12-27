@@ -261,7 +261,8 @@ class CartTests(SetupMixin, TestCase):
         self.book.save(update_fields=["stock"])
         cart = self.client.post(update_url, {"adjust": "increase"}, follow=True)
         self.assertEqual(cart.context["lines"][0]["quantity"], 1)
-        self.assertContains(cart, "۱ نسخه موجود")
+        self.assertContains(cart, "<small>موجود</small>")
+        self.assertNotContains(cart, "۱ نسخه موجود")
 
     def test_add_update_remove(self):
         r = self.client.post(reverse("cart_add", args=[self.book.pk]), {"quantity": 2})
@@ -452,6 +453,33 @@ class CheckoutTests(SetupMixin, TestCase):
         self.assertFalse(order.sep_payments.exists())
         wallet.refresh_from_db()
         self.assertEqual(wallet.balance, starting_balance)
+
+    def test_supplier_availability_supports_multiple_copies_through_checkout(self):
+        self._verified_login()
+        Book.objects.filter(pk=self.book.pk).update(stock=1, last_stock_status_reason="explicit")
+        self.client.post(reverse("cart_add", args=[self.book.pk]))
+        cart = self.client.post(
+            reverse("cart_update", args=[self.book.pk]), {"adjust": "increase"}, follow=True,
+        )
+        self.assertEqual(cart.context["lines"][0]["quantity"], 2)
+        self.assertEqual(cart.context["cart_count"], 2)
+        self.assertContains(cart, "<small>موجود</small>")
+
+        response = self._submit({
+            "customer_name": "مشتری", "province": "تهران", "city": "شهریار",
+            "address": "نشانی نمونه", "postal_code": "1234567890", "shipping_method": "post_insured",
+        })
+        self.assertRedirects(response, reverse("order_confirmation"))
+        order = Order.objects.get()
+        self.assertEqual(order.items.get().quantity, 2)
+        self.assertFalse(order.items.get().stock_reserved)
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.stock, 1)
+
+        from .wallet_services import settle_order_discounts
+        settle_order_discounts(order, "cancelled")
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.stock, 1)
 
     def test_pickup_is_rejected_outside_tehran_city(self):
         self._verified_login()

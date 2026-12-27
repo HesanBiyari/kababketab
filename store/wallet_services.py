@@ -88,9 +88,9 @@ def restock_order_items(order):
         return False
     from .models import Book, OrderItem
 
-    items = list(OrderItem.objects.filter(order=locked, book__isnull=False).select_related("book"))
+    items = list(OrderItem.objects.filter(order=locked, book__isnull=False, stock_reserved=True))
     for item in sorted(items, key=lambda item: item.book_id):
-        Book.objects.filter(pk=item.book_id).update(stock=F("stock") + item.quantity)
+        Book.objects.filter(pk=item.book_id).exclude(last_stock_status_reason="explicit").update(stock=F("stock") + item.quantity)
     locked.stock_released = True
     locked.save(update_fields=["stock_released"])
     return True

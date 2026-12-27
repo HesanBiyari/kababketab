@@ -137,16 +137,53 @@ class OrderEditorTests(TestCase):
         self.item.refresh_from_db()
         self.assertEqual((self.item.quantity, self.item.unit_price, self.order.remaining_payment), (1, 10000, 15000))
 
-    def test_captured_payment_keeps_processing_order_amount_locked(self):
+    def test_processing_order_edit_preserves_captured_payment(self):
         self.order.status = "paid"
         self.order.save(update_fields=["status"])
-        SepPayment.objects.create(order=self.order, reservation="2" * 32, terminal=123, amount=150000, state="paid")
-        self.assertNotContains(self.client.get(self.url), "data-order-pencil")
-        payload = {**self.payload, "status": "paid", "shipping_cost": 55000}
+        payment = SepPayment.objects.create(
+            order=self.order, reservation="2" * 32, terminal=123, amount=150000, state="paid",
+        )
+        self.assertContains(self.client.get(self.url), "data-order-pencil")
+        payload = {**self.payload, "status": "paid", "shipping_cost": 490000}
         self.assertRedirects(self.client.post(self.url, payload), self.url)
         self.order.refresh_from_db()
         self.item.refresh_from_db()
-        self.assertEqual((self.order.shipping_cost, self.item.quantity), (5000, 1))
+        payment.refresh_from_db()
+        self.assertEqual((self.order.shipping_cost, self.item.quantity), (490000, 3))
+        self.assertEqual((payment.amount, payment.state), (150000, "paid"))
+
+    def test_editor_layout_and_availability_by_status(self):
+        for status, _ in Order.STATUS:
+            with self.subTest(status=status):
+                Order.objects.filter(pk=self.order.pk).update(status=status)
+                response = self.client.get(self.url)
+                self.assertNotContains(response, "برای روستا، شهرِ مسیر پستی")
+                if status == "delivered":
+                    self.assertNotContains(response, "data-order-pencil")
+                    self.assertNotContains(response, 'name="shipping_method"')
+                else:
+                    self.assertContains(response, "data-order-pencil")
+                    content = response.content.decode()
+                    start = content.index('id="order-shipping-fields"')
+                    self.assertGreater(content.index('name="shipping_method"'), start)
+                    self.assertEqual(content.count('name="shipping_method"'), 1)
+
+    def test_completed_order_ignores_amount_and_shipping_changes(self):
+        Order.objects.filter(pk=self.order.pk).update(status="delivered")
+        payload = {**self.payload, "status": "delivered", "shipping_cost": 490000}
+        self.assertRedirects(self.client.post(self.url, payload), self.url)
+        self.order.refresh_from_db()
+        self.item.refresh_from_db()
+        self.assertEqual((self.order.shipping_method, self.order.shipping_cost, self.item.quantity), ("pickup", 5000, 1))
+
+    def test_cancelled_order_with_released_stock_can_be_edited_without_stock_changes(self):
+        Order.objects.filter(pk=self.order.pk).update(status="cancelled", stock_released=True)
+        payload = {**self.payload, "status": "cancelled", "shipping_cost": 490000}
+        self.assertRedirects(self.client.post(self.url, payload), self.url)
+        self.order.refresh_from_db()
+        self.item.refresh_from_db()
+        self.book.refresh_from_db()
+        self.assertEqual((self.order.shipping_cost, self.item.quantity, self.book.stock), (490000, 3, 5))
 
     def test_calendar_export_accepts_selected_shamsi_range(self):
         url = reverse("admin:store-order-export")

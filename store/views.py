@@ -28,7 +28,6 @@ from django.http import HttpResponse, JsonResponse
 from .models import PostalDispatchPage
 
 MAX_CART_LINES = 40
-MAX_LINE_QUANTITY = 100
 
 SORT_OPTIONS = {
     "newest": ("-created_at", "-pk"),
@@ -382,14 +381,14 @@ def _cart_lines(request):
         if book.stock < 1:
             changed = True
             continue
-        quantity = min(max(1, requested), book.stock, MAX_LINE_QUANTITY)
+        quantity = min(max(1, requested), book.cart_quantity_limit)
         if str(quantity) != str(amount):
             changed = True
         clean_cart[str(book.pk)] = quantity
         line_total = quantity * book.current_price
         lines.append({
             "book": book, "quantity": quantity, "line_total": line_total,
-            "max_quantity": min(book.stock, MAX_LINE_QUANTITY),
+            "max_quantity": book.cart_quantity_limit,
         })
         total += line_total
     if clean_cart != cart:
@@ -428,7 +427,7 @@ def cart_add(request, book_id):
             existing = max(0, int(cart.get(str(book.pk), 0)))
         except (TypeError, ValueError):
             requested, existing = 1, 0
-        cart[str(book.pk)] = min(existing + requested, book.stock, MAX_LINE_QUANTITY)
+        cart[str(book.pk)] = min(existing + requested, book.cart_quantity_limit)
         request.session["cart"] = cart
         if asynchronous:
             from .context_processors import cart_summary
@@ -468,9 +467,10 @@ def cart_update(request, book_id):
         if book.stock < 1 and quantity > 0:
             messages.warning(request, "این کتاب ناموجود شده و از سبد خرید حذف شد.")
     else:
-        cart[str(book_id)] = min(quantity, book.stock, MAX_LINE_QUANTITY)
-        if quantity > book.stock:
-            messages.warning(request, f"تعداد «{book.title}» با موجودی فعلی به {book.stock} کاهش یافت.")
+        limit = book.cart_quantity_limit
+        cart[str(book_id)] = min(quantity, limit)
+        if quantity > limit:
+            messages.warning(request, f"تعداد «{book.title}» به سقف قابل خرید کاهش یافت.")
     request.session["cart"] = cart
     return redirect("cart")
 
@@ -574,8 +574,8 @@ def checkout(request):
                     quantity = int(raw_quantity)
                 except (TypeError, ValueError):
                     quantity = 0
-                if quantity < 1 or quantity > book.stock:
-                    unavailable.append(f"موجودی «{book.title}» تغییر کرده است (موجودی فعلی: {book.stock}).")
+                if not 1 <= quantity <= book.cart_quantity_limit:
+                    unavailable.append(f"تعداد درخواستی «{book.title}» دیگر قابل خرید نیست.")
                     continue
                 locked_lines.append({"book": book, "quantity": quantity})
             if unavailable or not locked_lines:
@@ -614,6 +614,7 @@ def checkout(request):
                 OrderItem.objects.create(
                     order=order, book=book, title_snapshot=book.title,
                     unit_price=book.current_price, quantity=line["quantity"],
+                    stock_reserved=book.has_counted_stock,
                     list_price_snapshot=book.price,
                     discount_snapshot=book.publisher.discount_percent if book.publisher_id else 0,
                     publisher_snapshot=book.publisher.name if book.publisher_id else "",
@@ -626,11 +627,13 @@ def checkout(request):
                     amount=order.wallet_amount, status="posted", note=f"پرداخت سفارش {order.tracking_code}",
                     processed_at=timezone.now(),
                 )
-            # کسر موجودی رزروشدهٔ هر کتاب هنگام ثبت سفارش تا فروش بی‌از رخ ندهد
+            reserved_books = []
             for line in locked_lines:
                 book = line["book"]
-                book.stock = max(0, book.stock - line["quantity"])
-            Book.objects.bulk_update([line["book"] for line in locked_lines], ["stock"], batch_size=100)
+                if book.has_counted_stock:
+                    book.stock -= line["quantity"]
+                    reserved_books.append(book)
+            Book.objects.bulk_update(reserved_books, ["stock"], batch_size=100)
             notify_order_status(order)
 
         request.session["cart"] = {}

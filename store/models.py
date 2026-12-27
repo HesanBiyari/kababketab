@@ -132,6 +132,16 @@ class Book(models.Model):
         verbose_name_plural = "کتاب‌ها"
     def __str__(self): return self.title
     @property
+    def has_counted_stock(self):
+        # Iran Ketab reports availability without a count.
+        return self.last_stock_status_reason != "explicit"
+
+    @property
+    def cart_quantity_limit(self):
+        line_limit = 100
+        return min(self.stock, line_limit) if self.has_counted_stock or not self.stock else line_limit
+
+    @property
     def current_price(self):
         if self.publisher_id and self.publisher.discount_percent > 0:
             rate = self.publisher.discount_percent
@@ -521,6 +531,7 @@ class OrderItem(models.Model):
     discount_snapshot = models.DecimalField("درصد تخفیف هنگام خرید", max_digits=5, decimal_places=2, null=True, blank=True)
     publisher_snapshot = models.CharField("ناشر هنگام خرید", max_length=160, blank=True)
     quantity = models.PositiveSmallIntegerField("تعداد")
+    stock_reserved = models.BooleanField(default=True, editable=False)
     @property
     def line_total(self): return self.unit_price * self.quantity
     def __str__(self): return self.title_snapshot

@@ -22,7 +22,7 @@
       </header>
       <div class="order-editor-details">
         {% for fieldset in adminform %}
-          {% if not forloop.last and fieldset.name != 'هزینهٔ ارسال سفارش' %}
+          {% if not forloop.last and fieldset.name != 'روش و هزینهٔ ارسال' %}
             {% include "admin/includes/fieldset.html" with heading_level=3 prefix="order-details" id_prefix=0 id_suffix=forloop.counter0 %}
           {% endif %}
         {% endfor %}
@@ -30,7 +30,8 @@
     </section>
 
     <section class="order-panel order-items-panel" aria-labelledby="order-items-title"
-             data-order-subtotal="{{ original.subtotal|unlocalize }}" data-order-postal-credit="{{ original.postal_credit|unlocalize }}">
+             data-order-subtotal="{{ original.subtotal|unlocalize }}" data-order-postal-credit="{{ original.postal_credit|unlocalize }}"
+             data-order-discount="{{ original.coupon_discount|unlocalize }}" data-order-wallet="{{ original.wallet_amount|unlocalize }}">
       <header class="order-panel-header order-items-header">
         <h2 id="order-items-title">اقلام و مبالغ سفارش</h2>
         {% if order_items_editable %}
@@ -60,10 +61,15 @@
           {% include inline_admin_formset.opts.template %}
         {% endfor %}
       </div>
-      {% if order_items_locked %}<p class="order-aside-body">امکان ویرایش اقلام و مبالغ به وضعیت سفارش و پرداخت‌های ثبت‌شده بستگی دارد.</p>{% endif %}
+      {% if order_items_locked and original.status != 'delivered' %}<p class="order-aside-body">تا تعیین تکلیف پرداخت، اقلام و مبالغ سفارش قفل است.</p>{% endif %}
+      <div class="order-items-footer">
       {% if order_items_editable %}
         <div id="order-shipping-fields" class="order-shipping-fields">
-          <div data-order-shipping-select hidden></div>
+          <div>
+            {{ adminform.form.shipping_method.label_tag }}
+            {{ adminform.form.shipping_method.errors }}
+            {{ adminform.form.shipping_method }}
+          </div>
           <div>
             {{ adminform.form.shipping_cost.label_tag }}
             {{ adminform.form.shipping_cost.errors }}
@@ -79,9 +85,11 @@
         <dt>حمل و نقل</dt><dd data-order-amount="shipping">{{ original.shipping_cost|fa_num }} تومان</dd>
         {% if original.postal_credit %}<dt>اعتبار رهگیری</dt><dd>{{ original.postal_credit|fa_num }} تومان</dd>{% endif %}
         <dt class="order-grand-total">مجموع سفارش</dt><dd class="order-grand-total" data-order-amount="total" aria-live="polite">{{ original.total|fa_num }} تومان</dd>
+        {% if bank_payment_toman %}<dt>پرداخت ثبت‌شدهٔ بانکی</dt><dd>{{ bank_payment_toman|fa_num }} تومان</dd>{% endif %}
         {% if original.wallet_amount %}<dt>پرداخت از کیف پول</dt><dd>{{ original.wallet_amount|fa_num }} تومان</dd>{% endif %}
         {% if original.status == 'pending' and original.remaining_payment or order_items_editable and original.status == 'pending' %}<dt>ماندهٔ قابل پرداخت</dt><dd data-order-amount="remaining">{{ original.remaining_payment|fa_num }} تومان</dd>{% endif %}
       </dl>
+      </div>
     </section>
   </div>
 

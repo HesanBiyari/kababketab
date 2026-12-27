@@ -106,7 +106,10 @@
 .order-items-panel .inline-heading { display: none; }
 .order-items-readout { overflow: auto; }
 .order-items-readout table { width: 100%; }
-.order-shipping-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; padding: 12px; }
+.order-items-footer { display: flex; flex-wrap: wrap; align-items: start; gap: 0 12px; }
+.order-shipping-fields { flex: 1 1 220px; min-width: 0; display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; padding: 12px; }
+.order-shipping-fields > div { min-width: 0; max-width: 100%; }
+.order-shipping-fields select { max-width: 100%; }
 .order-shipping-fields label { display: block; margin-block-end: 4px; }
 .order-shipping-fields input { box-sizing: border-box; width: 10rem; }
 .order-items-panel .inline-group table { width: 100%; }
@@ -119,6 +122,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 12px;
+  flex: 1 1 260px;
   max-width: 340px;
   margin: 12px 12px 16px;
   margin-inline-start: auto;

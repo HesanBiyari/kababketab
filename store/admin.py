@@ -134,6 +134,11 @@ class BookAdmin(JalaliModelAdmin):
     def product_id(self, obj):
         return obj.pk
 
+    def save_model(self, request, obj, form, change):
+        if "stock" in form.changed_data:
+            obj.last_stock_status_reason = ""
+        super().save_model(request, obj, form, change)
+
     @admin.display(description="موجودی", ordering="stock")
     def stock_status(self, obj):
         return format_html('<span class="kb-stock-status {}">{}</span>',
@@ -278,8 +283,8 @@ class OrderAdmin(JalaliModelAdmin):
     fieldsets = (
         ("اطلاعات سفارش", {"fields": ("tracking_code", "order_created_at", "status", "user")}),
         ("مشخصات خریدار", {"fields": ("customer_name", "phone", "email")}),
-        ("ارسال و تحویل", {"fields": ("shipping_method", "province", "city", "address", "postal_code", "postal_tracking_code")}),
-        ("هزینهٔ ارسال سفارش", {"fields": ("shipping_cost",)}),
+        ("ارسال و تحویل", {"fields": ("province", "city", "address", "postal_code", "postal_tracking_code")}),
+        ("روش و هزینهٔ ارسال", {"fields": ("shipping_method", "shipping_cost")}),
         ("یادداشت مشتری", {"fields": ("customer_note",)}),
     )
     inlines = []
@@ -317,7 +322,7 @@ class OrderAdmin(JalaliModelAdmin):
 
     def get_readonly_fields(self, request, obj=None):
         if obj is not None and not can_edit_order_items(obj):
-            return (*self.readonly_fields, "shipping_cost")
+            return (*self.readonly_fields, "shipping_method", "shipping_cost")
         return self.readonly_fields
 
     def render_change_form(self, request, context, *args, obj=None, **kwargs):
@@ -326,6 +331,8 @@ class OrderAdmin(JalaliModelAdmin):
             if not context["order_items_locked"] and self.has_change_permission(request, obj):
                 context["order_items_editable"] = True
                 context["order_item_rows"] = obj.items.select_related("book").order_by("pk")
+            paid_amount = obj.sep_payments.filter(state="paid").aggregate(amount=Sum("amount"))["amount"]
+            context["bank_payment_toman"] = (paid_amount or 0) // 10
             context["order_history"] = LogEntry.objects.filter(
                 content_type=ContentType.objects.get_for_model(obj),
                 object_id=str(obj.pk),
@@ -514,26 +521,35 @@ class OrderAdmin(JalaliModelAdmin):
             if obj.status == "delivered" and not obj.received_at:
                 obj.received_at = timezone.now()
             super().save_model(request, obj, form, change)
-            if previous != obj.status:
-                settle_order_discounts(obj, obj.status, request.user)
-                if obj.status == "shipped":
-                    notify_order_status(obj)
-            elif obj.status == "shipped" and obj.postal_tracking_code.strip() and (
-                obj.postal_tracking_code.strip() != previous_tracking.strip()
-            ):
-                notify_order_status(obj)
+            form.previous_order_status = previous
+            form.previous_postal_tracking = previous_tracking
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        order = form.instance
+        if form.previous_order_status != order.status:
+            settle_order_discounts(order, order.status, request.user)
+        if order.status == "shipped" and (
+            form.previous_order_status != order.status
+            or order.postal_tracking_code.strip()
+            and order.postal_tracking_code.strip() != form.previous_postal_tracking.strip()
+        ):
+            notify_order_status(order)
 
 
 def can_edit_order_items(order):
-    return bool(
-        order and order.status in EDITABLE_ORDER_STATUSES and not order.stock_released
-        and not (order.coupon_id or order.coupon_discount or order.wallet_amount)
-        and not order.wallet_transactions.exclude(status="rejected").exists()
-        and not order.sep_payments.filter(
-            Q(state__in=("verifying", "review", "paid"))
-            | Q(state__in=("starting", "issued"), created_at__gt=timezone.now() - PAYMENT_GRACE)
-        ).exists()
-    )
+    if not order or order.status not in EDITABLE_ORDER_STATUSES:
+        return False
+    if order.status == "pending" and (
+        order.wallet_amount or order.wallet_transactions.filter(status="pending").exists()
+        or order.sep_payments.filter(state="paid").exists()
+    ):
+        return False
+    return not order.sep_payments.filter(
+        Q(state__in=("verifying", "review"))
+        | Q(state__in=("starting", "issued"), created_at__gt=timezone.now() - PAYMENT_GRACE)
+    ).exists()
+
 
 def can_add_manual_order_items(order):
     return order is None or not order.pk or (
@@ -572,6 +588,7 @@ class OrderItemFormSet(forms.BaseInlineFormSet):
         stored_items = {item.pk: item for item in OrderItem.objects.filter(order=order)} if order.pk else {}
         subtotal = sum(item.line_total for item in stored_items.values())
         stock_delta = Counter()
+        stock_changes = []
         item_ids = [form.instance.pk for form in self.forms if form.instance.pk]
         if len(item_ids) != len(set(item_ids)):
             raise ValidationError("هر قلم سفارش فقط یک بار قابل ویرایش است.")
@@ -583,20 +600,40 @@ class OrderItemFormSet(forms.BaseInlineFormSet):
             if item.quantity < 1:
                 raise ValidationError("تعداد هر کتاب باید دست‌کم یک باشد.")
             subtotal += item.line_total - (previous.line_total if previous else 0)
-            if previous and previous.book_id:
-                stock_delta[previous.book_id] += previous.quantity
-            if item.book_id:
-                stock_delta[item.book_id] -= item.quantity
+            if not order.stock_released and (previous is None or {"book", "quantity"} & set(form.changed_data)):
+                stock_changes.append((item, previous))
 
         if subtotal > 2_147_483_647:
             raise ValidationError("جمع اقلام سفارش از حداکثر مبلغ مجاز بیشتر است.")
+        book_ids = {
+            line.book_id
+            for item, previous in stock_changes
+            for line in (item, previous)
+            if line and line.book_id
+        }
+        books = {
+            book.pk: book
+            for book in Book.objects.select_for_update().filter(pk__in=book_ids).order_by("pk")
+        }
+        for item, previous in stock_changes:
+            if previous and previous.book_id and previous.stock_reserved:
+                stock_delta[previous.book_id] += previous.quantity
+            book = books.get(item.book_id)
+            item.stock_reserved = bool(book and book.has_counted_stock)
+            if item.stock_reserved:
+                stock_delta[book.pk] -= item.quantity
+            elif book and not book.stock and (
+                not previous or previous.book_id != book.pk or item.quantity > previous.quantity
+            ):
+                raise ValidationError("کتاب «%(title)s» ناموجود است.", params={"title": book.title})
+
         stock_updates = []
-        book_ids = [pk for pk, delta in stock_delta.items() if delta]
-        for book in Book.objects.select_for_update().filter(pk__in=book_ids).order_by("pk"):
-            book.stock += stock_delta[book.pk]
-            if book.stock < 0:
-                raise ValidationError("موجودی «%(title)s» برای تعداد درخواستی کافی نیست.", params={"title": book.title})
-            stock_updates.append(book)
+        for book in books.values():
+            if book.has_counted_stock and stock_delta[book.pk]:
+                book.stock += stock_delta[book.pk]
+                if book.stock < 0:
+                    raise ValidationError("موجودی «%(title)s» برای تعداد درخواستی کافی نیست.", params={"title": book.title})
+                stock_updates.append(book)
         self.item_subtotal = subtotal
         self.stock_updates = stock_updates
 
