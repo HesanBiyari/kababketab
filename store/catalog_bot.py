@@ -1,11 +1,10 @@
 import csv
-import json
+from decimal import Decimal
 from functools import lru_cache
 import io
 import re
 import subprocess
 from contextlib import contextmanager
-from pathlib import Path
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
@@ -13,11 +12,12 @@ from django import forms
 from django.core.files.base import ContentFile
 from django.db import connection, transaction
 from django.utils import timezone
+from scripts.catalog_bot.publisher_catalog import DEFAULT_PUBLISHERS, read_publishers
+from scripts.catalog_bot.scraper import fa_to_en_digits
 
 from .book_cover_import import MAX_IMAGE_BYTES, import_book_covers
 from .book_csv_import import BookCSVImportError, HEADER_MAP, _number, import_books_csv
 from .models import Book, CatalogBotJob, Publisher
-from scripts.catalog_bot.scraper import fa_to_en_digits
 
 
 @contextmanager
@@ -150,8 +150,29 @@ def publisher_key(name):
 
 @lru_cache(maxsize=1)
 def approved_publisher_keys():
-    path = Path(__file__).resolve().parents[1] / "scripts/catalog_bot/publishers.json"
-    return frozenset(publisher_key(item["name"]) for item in json.loads(path.read_text(encoding="utf-8-sig"))) - {""}
+    return frozenset(publisher_key(item["name"]) for item in configured_publishers()) - {""}
+
+
+@lru_cache(maxsize=1)
+def configured_publishers():
+    return read_publishers(DEFAULT_PUBLISHERS)
+
+
+@lru_cache(maxsize=1)
+def publisher_discounts():
+    exact, normalized = {}, {}
+    for item in configured_publishers():
+        name = normalize_title(item["name"])
+        rate = Decimal(str(item["discount"]))
+        exact.setdefault(name, set()).add(rate)
+        normalized.setdefault(publisher_key(name), set()).add(rate)
+    return exact, normalized
+
+
+def configured_publisher_discount(name):
+    exact, normalized = publisher_discounts()
+    rates = exact.get(normalize_title(name), normalized.get(publisher_key(name), ()))
+    return next(iter(rates)) if len(rates) == 1 else None
 
 
 def approved_edition(code, publisher):

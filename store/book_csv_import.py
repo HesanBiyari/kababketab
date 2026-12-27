@@ -127,6 +127,12 @@ def _named_object(model, name):
     if existing:
         return existing
     obj = model(name=name, slug=_unique_slug(model, name))
+    if model is Publisher:
+        from .catalog_bot import configured_publisher_discount
+
+        rate = configured_publisher_discount(name)
+        if rate is not None:
+            obj.discount_percent = rate
     obj.save()
     return obj
 

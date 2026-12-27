@@ -521,6 +521,8 @@ def quarantine_batch(job, summary, codes):
 
 
 def run_live(job, workers=3, delay=1, one_batch=False):
+    from .publisher_reports import record_publisher_names
+
     if job.mode == Mode.LIVE_IMPORT:
         from .iran_import import run_live_import
         return run_live_import(job, delay, one_batch)
@@ -629,6 +631,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                     group, candidates = candidates[:width], candidates[width:]
                     futures = {book.pk: pool.submit(client.read, book, job.mode) for book in group}
                     results.update((pk, future.result()) for pk, future in futures.items())
+                record_publisher_names(row for row, _, _ in results.values())
                 metrics = client.network_report()
                 if not job.preview:
                     save_book_paths(client.learned)

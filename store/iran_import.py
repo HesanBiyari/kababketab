@@ -19,6 +19,7 @@ from .book_cover_import import MAX_IMAGE_BYTES
 from .catalog_bot import approved_edition, normalize_title, valid_list_price
 from .iran_live import Fetcher, clean_cover, save_change
 from .models import Book, CatalogBotJob
+from .publisher_reports import record_publisher_names
 
 log = logging.getLogger(__name__)
 
@@ -103,6 +104,7 @@ def run_live_import(job, delay=1, one_batch=False):
                 if one_batch:
                     break
                 continue
+            record_publisher_names(row for row in rows if counts[row.code] == 1)
             for row in rows:
                 if row.code in seen or counts[row.code] != 1 or not row.title or not row.publisher or is_signed_edition(row.title, row.code):
                     s["skipped"] += 1

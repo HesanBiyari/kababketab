@@ -17,6 +17,7 @@ from django.utils import timezone
 from PIL import Image
 
 from scripts.catalog_bot.edition_filter import is_signed_edition
+from scripts.catalog_bot.publisher_catalog import read_publishers
 from scripts.catalog_bot.scraper import (
     BASE_URL, fa_to_en_digits, make_soup, parse_book_page, parse_publisher_api_items, parse_publisher_cards, parse_last_page, to_int,
 )
@@ -27,6 +28,7 @@ from .iran_fast import PUBLISHERS, parse_cards
 from .iran_live import quarantine_batch, Fetcher, Mode, clean_cover, job_cache, selection, save_book_paths
 from .iran_engine import ResourceProfile
 from .models import Author, Book, CatalogBotJob, Category, Publisher
+from .publisher_reports import configured_publisher_names, record_publisher_names
 from .templatetags.book_media import generate_thumbnail
 
 
@@ -231,6 +233,11 @@ def save_edition(code, row, image, job, *, allow_create, before=None, observed_a
         if metadata and name:
             name = name[:160]
             current = getattr(book, model_field)
+            if model is Publisher and current and any(
+                configured_publisher_names().difference(number, observed)
+                for number, observed in row.publisher_links
+            ):
+                continue
             if not current or current.name != name:
                 diffs.add(model_field)
                 if not preview:
@@ -285,6 +292,7 @@ def maybe_log_issue(summary, code, message):
 
 
 def process_editions(results, summary, job, *, allow_create=False, publisher_name="", snapshots=None, observed_at=None):
+    record_publisher_names(row for _, (row, _, _, _) in results)
     summary.setdefault("failed_codes", [])
     summary.setdefault("error_counts", {})
     def failure(code, reason):
@@ -377,7 +385,7 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
             digest = hashlib.sha256(raw_catalog).hexdigest()
             if summary.setdefault("publisher_digest", digest) != digest:
                 raise ValueError("فهرست ناشران از شروع اجرا عوض شده است. اجرای تازه ثبت کنید.")
-            known = json.loads(raw_catalog)
+            known = read_publishers(PUBLISHERS)
             if job.publisher:
                 known = [p for p in known if publisher_key(p["name"]) == publisher_key(job.publisher)]
                 if len(known) != 1:

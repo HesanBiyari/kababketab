@@ -1112,7 +1112,7 @@ class KababBookAdminSite(admin.AdminSite):
     @transaction.atomic
     def catalog_bot_view(self, request):
         from .catalog_bot import CatalogBotForm, catalog_services
-        from .models import CatalogBotJob
+        from .models import CatalogBotJob, PublisherNameReport
 
         if not request.user.is_superuser:
             return self._permission_denied(request)
@@ -1207,6 +1207,9 @@ class KababBookAdminSite(admin.AdminSite):
             "title": "بات کاتالوگ ایران‌کتاب",
             "form": form,
             "jobs": self.catalog_jobs(),
+            "publisher_name_reports": Paginator(PublisherNameReport.objects.all(), 50).get_page(
+                request.GET.get("publisher_reports_page")
+            ),
             "active_jobs": CatalogBotJob.objects.filter(status__in=["queued", "running"]).count(),
             "paused_jobs": CatalogBotJob.objects.filter(status="paused").count(),
             "grouping_enabled": is_work_grouping_enabled(config),

@@ -11,7 +11,6 @@ import requests
 import os
 import re
 import time
-from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from django.db import transaction
@@ -19,6 +18,7 @@ from django.db.models import Count
 from django.utils import timezone
 
 from scripts.catalog_bot.edition_filter import is_signed_edition
+from scripts.catalog_bot.publisher_catalog import DEFAULT_PUBLISHERS, read_publishers
 from scripts.catalog_bot.scraper import (
     BASE_URL,
     BookRow,
@@ -40,7 +40,7 @@ from .iran_engine import (
 from .iran_live import FIELDS, Fetcher, Mode, changes, selection
 from .models import Book, CatalogBotJob, Publisher
 
-PUBLISHERS = Path(__file__).resolve().parents[1] / "scripts/catalog_bot/publishers.json"
+PUBLISHERS = DEFAULT_PUBLISHERS
 PAGE_BYTES = 4_000_000
 
 
@@ -269,7 +269,7 @@ def run_fast(job, delay, *, publisher_budget=None):
     summary.setdefault("examples", [])
 
     source_by_name = {}
-    for source in json.loads(PUBLISHERS.read_text(encoding="utf-8-sig")):
+    for source in read_publishers(PUBLISHERS):
         key = publisher_key(source["name"])
         if key and key in source_by_name:
             source_by_name[key] = None

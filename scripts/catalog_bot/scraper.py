@@ -49,10 +49,10 @@ from tqdm import tqdm
 # ─────────────────────────────────────────────────────────────────────────────
 
 if __package__:
-    from .publisher_catalog import read_publishers
+    from .publisher_catalog import PublisherNames, read_publishers
     from .edition_filter import is_signed_edition
 else:
-    from publisher_catalog import read_publishers
+    from publisher_catalog import PublisherNames, read_publishers
     from edition_filter import is_signed_edition
 
 BASE_URL = "https://www.iranketab.ir"
@@ -442,6 +442,7 @@ class BookRow:
     image_url: str = field(default="", repr=False)
     publish_year_gregorian: str = ""
     volumes: str = ""
+    publisher_links: tuple[tuple[str, str], ...] = ()
 
     def to_csv_row(self) -> dict[str, str]:
         return {
@@ -567,6 +568,25 @@ def label_link_names(container, label: str) -> str:
     return "، ".join(dict.fromkeys(names))
 
 
+def edition_publisher_links(block):
+    label = find_label_span(block, "انتشارات:")
+    if label is None:
+        return ()
+    linked = []
+    for anchor in label.parent.select("a[href]"):
+        try:
+            url = urlsplit(anchor["href"])
+        except ValueError:
+            continue
+        if url.hostname not in {None, "iranketab.ir", "www.iranketab.ir"}:
+            continue
+        match = re.fullmatch(r"/publisher/([0-9]{1,40})(?:-[^/]+)?/?", url.path)
+        name = clean_text(anchor.get_text(" "))
+        if match and name:
+            linked.append((match[1], name))
+    return tuple(dict.fromkeys(linked))
+
+
 def detect_stock_with_reason(block, actions):
     """Return (status, reason): explicit from buttons/phrases, else unknown."""
     if actions is not None:
@@ -638,6 +658,7 @@ def extract_version(block, genres: str) -> BookRow:
         author=label_link_names(block, "نویسنده:"),
         translator=label_link_names(block, "مترجم:"),
         publisher=label_link_names(block, "انتشارات:"),
+        publisher_links=edition_publisher_links(block),
         genres=genres,
         cut=label_value(block, "قطع:"),
         cover_type=label_value(block, "نوع جلد:"),
@@ -1025,6 +1046,8 @@ class Scraper:
 
         self.approved_publishers = {normalize_publisher_name(p["name"]) for p in self.publishers} - {""}
         self.discounts = DiscountIndex(self.publishers)
+        self.publisher_names = PublisherNames(self.publishers)
+        self.reported_publisher_names = set()
         self.csv_store.load()
         self.state_store.load()
 
@@ -1185,6 +1208,11 @@ class Scraper:
         """به‌روزرسانی CSV و دانلود عکس برای یک نسخه."""
         if not row.code:
             return
+        for number, name in row.publisher_links:
+            change = self.publisher_names.difference(number, name)
+            if change and (number, *change) not in self.reported_publisher_names:
+                self.reported_publisher_names.add((number, *change))
+                self.log.warning("تغییر نام ناشر %s · نام فهرست «%s» · نام ایران‌کتاب «%s»", number, *change)
         if normalize_publisher_name(row.publisher) not in self.approved_publishers:
             self.stats["skipped"] += 1
             return

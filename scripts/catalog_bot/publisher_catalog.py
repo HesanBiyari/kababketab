@@ -2,7 +2,11 @@ import csv
 import json
 import re
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from unicodedata import normalize
 from urllib.parse import unquote, urlsplit
+
+DEFAULT_PUBLISHERS = Path(__file__).with_name("publishers.json")
 
 ALIASES = {
     "name": ("name", "نام ناشر", "نام انتشارات", "انتشارات"),
@@ -14,7 +18,12 @@ ALIASES = {
 
 def read_publishers(path):
     if path.suffix.lower() == ".json":
-        return json.loads(path.read_text(encoding="utf-8-sig"))
+        rows = json.loads(path.read_text(encoding="utf-8-sig"))
+        unique = {
+            (row["number"], row["slug"], row["name"], row["discount"]): row
+            for row in rows
+        }
+        return list(unique.values())
     if path.suffix.lower() != ".csv":
         raise ValueError("فهرست ناشران باید CSV یا JSON باشد.")
     with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -52,3 +61,30 @@ def read_publishers(path):
     if not publishers:
         raise ValueError("فهرست ناشران خالی است.")
     return publishers
+
+
+class PublisherNames:
+    def __init__(self, publishers):
+        sources = {}
+        for row in publishers:
+            by_slug = sources.setdefault(str(row["number"]), {})
+            by_slug.setdefault(row["slug"], []).append(self.display_name(row["name"]))
+        self.expected = {}
+        for number, by_slug in sources.items():
+            if len(by_slug) != 1:
+                continue
+            slug, names = next(iter(by_slug.items()))
+            slug_name = slug.removeprefix(number + "-").replace("-", " ")
+            primary = slug_name if slug_name in names else names[0]
+            self.expected[number] = (primary, frozenset(names))
+
+    @staticmethod
+    def display_name(value):
+        return " ".join(normalize("NFC", value).split())
+
+    def difference(self, number, name):
+        expected, aliases = self.expected.get(number, ("", ()))
+        observed = self.display_name(name)
+        if expected and observed and observed not in aliases:
+            return expected, observed
+        return None

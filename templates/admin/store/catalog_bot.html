@@ -20,7 +20,30 @@
       <a href="?mode=live_import#job-form-title">افزودن کتاب <small>کد یا پیوند اثر را برای دریافت نسخه‌ها وارد کنید.</small></a>
       <a href="?mode=repair#job-form-title">ترمیم جلد <small>فقط جلدهای خالی را دریافت کنید.</small></a>
       <a href="?mode=live_desc#job-form-title">تکمیل معرفی <small>معرفی‌های خالی را از ایران‌کتاب بگیرید.</small></a>
+      <a href="#publisher-name-reports">گزارش تغییر نام ناشران</a>
     </nav>
+  </section>
+  <section class="kb-bot-panel" aria-labelledby="publisher-name-reports" dir="rtl">
+    <h2 id="publisher-name-reports">گزارش تغییر نام ناشران</h2>
+    {% if publisher_name_reports.object_list %}
+    <ul>
+      {% for report in publisher_name_reports %}
+      <li>شناسه {{ report.source_number|fa_num }} · نام فهرست «{{ report.configured_name }}» · نام در ایران‌کتاب «{{ report.observed_name }}» · {{ report.detected_at|jalali }}</li>
+      {% endfor %}
+    </ul>
+    {% if publisher_name_reports.has_other_pages %}
+    <nav aria-label="صفحه‌بندی گزارش تغییر نام ناشران">
+      {% if publisher_name_reports.has_previous %}
+      <a href="?publisher_reports_page={{ publisher_name_reports.previous_page_number }}#publisher-name-reports">گزارش‌های جدیدتر</a>
+      {% endif %}
+      {% if publisher_name_reports.has_next %}
+      <a href="?publisher_reports_page={{ publisher_name_reports.next_page_number }}#publisher-name-reports">گزارش‌های قدیمی‌تر</a>
+      {% endif %}
+    </nav>
+    {% endif %}
+    {% else %}
+    <p>هنوز تفاوتی در نام ناشران بررسی‌شده ثبت نشده است.</p>
+    {% endif %}
   </section>
   <section class="kb-bot-panel" aria-labelledby="job-form-title">
     <h2 id="job-form-title">درخواست جدید</h2>

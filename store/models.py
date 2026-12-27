@@ -42,6 +42,22 @@ class Publisher(models.Model):
         verbose_name_plural = "ناشرها"
     def __str__(self): return self.name
 
+class PublisherNameReport(models.Model):
+    source_number = models.CharField(max_length=40)
+    configured_name = models.CharField(max_length=160)
+    observed_name = models.CharField(max_length=160)
+    detected_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-detected_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["source_number", "configured_name", "observed_name"],
+                name="publisher_name_report_unique",
+            )
+        ]
+
+
 class Author(models.Model):
     name = models.CharField("نام نویسنده", max_length=160)
     slug = models.SlugField(unique=True, allow_unicode=True)
