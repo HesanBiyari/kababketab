@@ -20,6 +20,21 @@ from .sms import notify_order_status
     IPPANEL_SHIPPED_PATTERN="shipped",
 )
 class SMSTests(TestCase):
+    def test_domestic_login_number_is_displayed_and_both_forms_share_one_identity(self):
+        route = reverse("login")
+        with patch("store.mobile_login.send_pattern") as send:
+            response = self.client.post(route, {"phone": "\u200e۰۹۱۲-۳۴۵-۶۷۸۹\u200f"})
+            self.assertContains(response, '<bdi dir="ltr">09123456789</bdi>', html=True)
+            send.assert_called_once()
+            pattern, recipient, params = send.call_args.args
+            self.assertEqual((pattern, recipient), ("login", "+989123456789"))
+            duplicate = Client().post(route, {"phone": "+989123456789"})
+            self.assertContains(duplicate, "دو دقیقه")
+            send.assert_called_once()
+
+        self.assertRedirects(self.client.post(route, {"action": "verify", "code": params["code"]}), reverse("home"))
+        self.assertEqual(VerifiedMobile.objects.get().phone, "+989123456789")
+
     @override_settings(IPPANEL_NAMED_LOGIN_PATTERN="named-login")
     def test_existing_named_customer_gets_personalized_sms_and_welcome(self):
         user = get_user_model().objects.create_user(username="customer-named", first_name="مریم")

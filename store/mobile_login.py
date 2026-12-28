@@ -25,6 +25,7 @@ from .utils import normalize_phone
 
 SESSION_KEY = "store_mobile_challenge"
 INVALID_CODE = "کد معتبر نیست یا منقضی شده است. در صورت نیاز کد تازه بگیرید."
+PHONE_DIRECTION_MARKS = str.maketrans("", "", "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 
 class LegacyAccountAuthenticationForm(AuthenticationForm):
@@ -149,6 +150,7 @@ def _verify(request, binding):
 
 
 @sensitive_post_parameters("phone", "code")
+@sensitive_variables("state", "pending_phone", "submitted_phone", "phone")
 @never_cache
 @require_http_methods(["GET", "POST"])
 def mobile_login(request):
@@ -180,7 +182,8 @@ def mobile_login(request):
             request.session.pop(SESSION_KEY, None)
             pending_phone = None
         else:
-            phone = pending_phone if action == "resend" else iranian_mobile(request.POST.get("phone", ""))
+            submitted_phone = request.POST.get("phone", "").translate(PHONE_DIRECTION_MARKS)
+            phone = pending_phone if action == "resend" else iranian_mobile(submitted_phone)
             if not phone:
                 error = "شماره موبایل ایران را وارد کنید."
             elif binding and VerifiedMobile.objects.filter(phone=phone).exclude(user=request.user).exists():
@@ -191,5 +194,6 @@ def mobile_login(request):
                     pending_phone = phone
     return render(request, "registration/mobile_login.html", {
         "available": available, "binding": binding, "pending_phone": pending_phone,
+        "display_phone": pending_phone.replace("+98", "0", 1) if pending_phone else "",
         "error": error, "next": next_url, "action": action,
     })

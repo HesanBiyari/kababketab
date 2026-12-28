@@ -16,7 +16,7 @@
       <p class="phone-auth-error" role="status">ورود پیامکی فعلاً در دسترس نیست.</p>
     {% else %}
       {% if pending_phone %}
-        <p>کد شش‌رقمی ارسال‌شده به <bdi dir="ltr">{{ pending_phone }}</bdi> تا پنج دقیقه اعتبار دارد.</p>
+        <p>کد شش‌رقمی شمارهٔ <bdi dir="ltr">{{ display_phone }}</bdi> پنج دقیقه اعتبار دارد. اگر پیامک نرسید، پس از دو دقیقه دوباره درخواست دهید.</p>
       {% else %}
         <p>شماره موبایل‌تان را وارد کنید تا کد تأیید را پیامک کنیم؛ اگر حساب نداشته باشید، ثبت‌نام خودکار انجام می‌شود.</p>
       {% endif %}
@@ -32,7 +32,7 @@
           </div>
           <button class="phone-auth-submit" type="submit" name="action" value="verify">تأیید و ورود <span aria-hidden="true">←</span></button>
         {% else %}
-          <label for="sms-phone">شماره موبایل</label>
+          <label for="sms-phone">شماره موبایل (با ۰۹)</label>
           <div class="phone-auth-field">
             <input id="sms-phone" name="phone" type="tel" dir="ltr" autocomplete="tel" maxlength="24" placeholder="۰۹۱۲۳۴۵۶۷۸۹" required {% if error %}aria-invalid="true" aria-describedby="phone-auth-error"{% endif %}>
             <div class="phone-auth-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
