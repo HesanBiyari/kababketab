@@ -77,7 +77,6 @@ if (supportChat && typeof supportChat.showModal === "function") {
         heading.append(link);
         history.append(heading, makeBubble(thread.message, true));
         if (thread.reply) history.append(makeBubble(`پشتیبانی: ${thread.reply}`));
-        else if (!thread.closed) history.append(makeBubble("ربات: پیام ثبت شد. همکاران ما در اولین فرصت پاسخ می‌دهند."));
       }
     } catch {
       status.textContent = "خواندن پیام‌ها ممکن نشد. کمی بعد دوباره تلاش کنید.";

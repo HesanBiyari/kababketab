@@ -268,6 +268,29 @@ class PublicPagesTests(SetupMixin, TestCase):
         books = list(r.context["books"])
         self.assertEqual(books[0].pk, self.cheap.pk)
 
+    def test_bestsellers_rank_by_confirmed_quantity(self):
+        for status, book, quantity in (
+            ("paid", self.book, 2),
+            ("delivered", self.book, 3),
+            ("shipped", self.cheap, 4),
+            ("pending", self.cheap, 100),
+            ("cancelled", self.cheap, 100),
+        ):
+            order = Order.objects.create(tracking_code=status, status=status, subtotal=100_000)
+            OrderItem.objects.create(
+                order=order, book=book, title_snapshot=book.title,
+                unit_price=100_000, quantity=quantity,
+            )
+
+        listing = self.client.get(reverse("book_list"))
+        self.assertContains(listing, 'sort=popular"')
+        response = self.client.get(reverse("book_list"), {"sort": "popular"})
+        self.assertContains(response, 'class="active" aria-current="true">پرفروش‌ترین')
+        self.assertEqual(
+            [(book.pk, book.sold_count) for book in list(response.context["books"])[:2]],
+            [(self.book.pk, 5), (self.cheap.pk, 4)],
+        )
+
     def test_book_list_filters(self):
         r = self.client.get(reverse("book_list"), {"category": self.category.slug})
         self.assertContains(r, "کتاب آزمون")

@@ -60,6 +60,7 @@
 <a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=" {% if not filter_sort %}class="active"{% endif %}>{% if query %}مرتبط‌ترین{% else %}موجودها اول{% endif %}</a>
 <a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=cheap" {% if selected_sort == 'cheap' %}class="active"{% endif %}>ارزان‌ترین</a>
 <a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=expensive" {% if selected_sort == 'expensive' %}class="active"{% endif %}>گران‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=popular" {% if selected_sort == 'popular' %}class="active" aria-current="true"{% endif %}>پرفروش‌ترین</a>
 </div>
 <span class="count">{{ page_obj.paginator.count }} کتاب — صفحهٔ {{ page_obj.number }} از {{ page_obj.paginator.num_pages }}</span>
 </div>
