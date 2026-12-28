@@ -2,19 +2,20 @@ import re
 from django.http import Http404
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Case, TextField, Exists, OuterRef, F, Prefetch, Q, Sum, Value, When
-from django.db.models.functions import Replace
+from django.db.models import Case, Exists, OuterRef, F, Prefetch, Q, Sum, Value, When, Window
+from django.db.models.functions import RowNumber
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.core.paginator import Paginator
+from django.core.paginator import InvalidPage, Paginator
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 from .book_titles import catalog_title
+from .catalog_search import persian_field, ranked_books, search_text
 from .forms import AccountProfileForm, DeliveryAddressForm, CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Book, BookShelf, BookShelfItem, Category, DeliveryAddress, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
@@ -40,66 +41,69 @@ def available_first(books):
     return books.order_by(Case(When(stock__gt=0, then=0), default=1), "-created_at", "-pk")
 
 
-def _persian_field(field):
-    value = F(field)
-    for source, target in (("ي", "ی"), ("ى", "ی"), ("ك", "ک")):
-        value = Replace(value, Value(source), Value(target), output_field=TextField())
-    return value
-
-
-def _search_text(value, limit=100):
-    return " ".join(value.replace("\x00", "").split())[:limit].translate(str.maketrans("يىك", "ییک"))
-
-
-def _catalog_search(books, query, fields):
-    if not any(letter in query for letter in "یک"):
-        return books, fields
-    aliases = {f"_fa_{key}": _persian_field(field) for key, field in fields.items()}
-    return books.alias(**aliases), {key: f"_fa_{key}" for key in fields}
-
-
-def _title_words(field, query):
-    words = Q()
-    for word in dict.fromkeys(re.findall(r"[^\W_]+", query)):
-        if word.endswith("های") and len(word) > 3:
-            word = word[:-3]
-        match = Q(**{field + "__icontains": word})
-        if word in {"داستایفسکی", "داستایوفسکی"}:
-            match = Q(**{field + "__icontains": "داستایفسکی"}) | Q(**{field + "__icontains": "داستایوفسکی"})
-        words &= match
-    return words
+def catalog_page(objects, size, requested):
+    paginator = Paginator(objects, size)
+    try:
+        return paginator.page(requested or 1)
+    except (ValueError, InvalidPage):
+        return paginator.page(1)
 
 
 def publisher_list(request):
-    query = _search_text(request.GET.get("q", ""))
+    query = search_text(request.GET.get("q", ""))
     publishers = Publisher.objects.all()
     if query:
-        publishers = publishers.alias(_name=_persian_field("name")).filter(_name__icontains=query)
-    page = Paginator(publishers, 48).get_page(request.GET.get("page"))
+        publishers = publishers.alias(_name=persian_field("name")).filter(_name__icontains=query)
+    page = catalog_page(publishers, 48, request.GET.get("page"))
     return render(request, "store/publisher_list.html", {"page_obj": page, "query": query})
 
 
 def publisher_detail(request, slug):
     publisher = get_object_or_404(Publisher, slug=slug)
     books = available_first(publisher.books.public().select_related("author", "publisher"))
-    page = Paginator(books, 24).get_page(request.GET.get("page"))
+    page = catalog_page(books, 24, request.GET.get("page"))
     return render(request, "store/publisher_detail.html", {"publisher": publisher, "page_obj": page})
+
+
+def homepage_showcase(store_settings, publishers):
+    covers = (
+        Book.objects.public().select_related("publisher").defer("description")
+        .filter(stock__gt=0).exclude(cover_url="").order_by("-is_featured", "-pk")
+    )
+    showcase = []
+    publisher_ids = set()
+    shelves = list(publishers.values_list("pk", flat=True))
+    for book in (store_settings.hero_book_1, store_settings.hero_book_2, store_settings.hero_book_3):
+        if (book and not book.is_signed and book.stock > 0 and book.cover_url
+                and book.publisher_id in shelves and book.publisher_id not in publisher_ids):
+            showcase.append(book)
+            publisher_ids.add(book.publisher_id)
+    for publisher_id in shelves:
+        if len(showcase) == 3:
+            return showcase
+        if publisher_id not in publisher_ids:
+            book = covers.filter(publisher_id=publisher_id).first()
+            if book:
+                showcase.append(book)
+                publisher_ids.add(publisher_id)
+
+    remaining = covers.exclude(publisher_id__in=publisher_ids)
+    while len(showcase) < 3 and (book := remaining.first()):
+        showcase.append(book)
+        remaining = remaining.exclude(publisher_id=book.publisher_id)
+    if len(showcase) < 3:
+        showcase.extend(covers.exclude(pk__in=[book.pk for book in showcase])[:3 - len(showcase)])
+    return showcase
 
 
 def home(request):
     store_settings = getattr(request, "maintenance_settings", None) or StoreSetting.load()
     request.maintenance_settings = store_settings
-    showcase = []
-    for book in (store_settings.hero_book_1, store_settings.hero_book_2, store_settings.hero_book_3):
-        if book and not book.is_signed and book.cover_url and book.stock > 0 and book not in showcase:
-            showcase.append(book)
-    if len(showcase) < 3:
-        showcase.extend(Book.objects.public().select_related("publisher").filter(stock__gt=0).exclude(cover_url="")
-                        .exclude(pk__in=[book.pk for book in showcase])
-                        .order_by("-is_featured", "-pk")[:3 - len(showcase)])
+    publishers = Publisher.objects.filter(show_on_homepage=True).filter(
+        Exists(Book.objects.public().filter(publisher_id=OuterRef("pk")))
+    ).order_by(F("homepage_position").asc(nulls_last=True), "name", "pk")
+    showcase = homepage_showcase(store_settings, publishers)
 
-    publishers = Publisher.objects.filter(show_on_homepage=True).filter(Exists(Book.objects.public().filter(publisher_id=OuterRef("pk"))))
-    publishers = publishers.order_by(F("homepage_position").asc(nulls_last=True), "name", "pk")
     publisher_rows = Paginator(publishers, 6).get_page(request.GET.get("publishers_page"))
     # A bounded index lookup for each visible publisher avoids a wide window
     # sort across every book owned by those publishers.
@@ -128,7 +132,7 @@ def home(request):
 def store_page_detail(request, slug):
     page = get_object_or_404(StorePage, slug=slug, is_published=True)
     books = page.books.public().select_related("author", "publisher").filter(stock__gt=0).order_by("-created_at", "-pk")
-    results = Paginator(books, 24).get_page(request.GET.get("page"))
+    results = catalog_page(books, 24, request.GET.get("page"))
     return render(request, "store/custom_page.html", {
         "store_page": page, "page_books": results.object_list, "page_obj": results,
     })
@@ -140,62 +144,25 @@ def _filter_number(value, max_digits=18):
 
 
 def book_suggestions(request):
-    query = _search_text(request.GET.get("q", ""), limit=240)
+    query = search_text(request.GET.get("q", ""))
     if len(query) < 2:
         return JsonResponse({"books": []})
-    books, fields = _catalog_search(
-        Book.objects.public().select_related("publisher").only(
-            "title", "slug", "public_slug", "code", "title_latin", "publisher__name",
-        ), query, {"title": "title"},
+    books = Book.objects.public().select_related("publisher").only(
+        "title", "slug", "public_slug", "code", "title_latin", "publisher__name",
     )
-    title = fields["title"]
-    words = _title_words(title, query)
-    books = books.filter(words | Q(title_latin__icontains=query) | Q(code__iexact=query)).annotate(
-        rank=Case(
-            When(Q(**{title + "__iexact": query}) | Q(code__iexact=query), then=Value(0)),
-            When(Q(**{title + "__istartswith": query}), then=Value(1)),
-            When(Q(**{title + "__icontains": query}), then=Value(2)),
-            default=Value(3),
-        )
-    ).order_by("rank", "title", "pk")[:8]
+    books = ranked_books(books, query).order_by("search_rank", "-created_at", "-pk")[:8]
     return JsonResponse({"books": [
         {"title": catalog_title(book), "url": book.get_absolute_url()} for book in books
     ]})
 
 
 def book_list(request):
-    books = Book.objects.public().select_related("author", "publisher")
-    query = _search_text(request.GET.get("q", ""), limit=240)
+    books = Book.objects.public().select_related("author", "publisher").defer("description")
+    query = search_text(request.GET.get("q", ""))
     category = request.GET.get("category", "").replace("\x00", "")
     publisher = request.GET.get("publisher", "").replace("\x00", "")
     if query:
-        books, fields = _catalog_search(books, query, {
-            "title": "title", "author": "author__name", "publisher": "publisher__name",
-            "translator": "translator", "description": "description",
-        })
-        title = fields["title"]
-        matching = Q(isbn__icontains=query) | Q(code__iexact=query)
-        for key in ("title", "author", "publisher", "translator"):
-            matching |= Q(**{fields[key] + "__icontains": query})
-        normalized = query.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
-        for separator in ("-", " ", "‐", "–", "‌"):
-            normalized = normalized.replace(separator, "")
-        if len(normalized) in (10, 13) and normalized[:-1].isascii() and normalized[:-1].isdigit() and normalized[-1:].upper() in "0123456789X":
-            normalized_isbn = F("isbn")
-            for separator in ("-", " ", "‐", "–", "‌"):
-                normalized_isbn = Replace(normalized_isbn, Value(separator), Value(""))
-            books = books.alias(_isbn_normalized=normalized_isbn)
-            matching |= Q(_isbn_normalized__iexact=normalized)
-        title_words = _title_words(title, query)
-        books = books.filter(matching | title_words | Q(title_latin__icontains=query) | Q(**{fields["description"] + "__icontains": query}))
-        books = books.annotate(search_rank=Case(
-            When(Q(**{title + "__iexact": query}) | Q(isbn__iexact=query) | Q(code__iexact=query), then=Value(0)),
-            When(Q(**{title + "__istartswith": query}), then=Value(1)),
-            When(Q(**{title + "__icontains": query}), then=Value(2)),
-            When(title_words, then=Value(3)),
-            When(matching | Q(title_latin__icontains=query), then=Value(4)),
-            default=Value(5),
-        ))
+        books = ranked_books(books, query)
     selected_obj = None
     age_categories = {"0", "6", "9", "12", "15", "18"}
     if category in age_categories:
@@ -229,7 +196,7 @@ def book_list(request):
         if parameter == "publisher_name":
             value = value.removeprefix("انتشارات ").removeprefix("نشر ")
         if value:
-            normalized_field = _persian_field(field)
+            normalized_field = persian_field(field)
             books = books.alias(_filter_name=normalized_field)
             for word in value.split():
                 books = books.filter(_filter_name__icontains=word)
@@ -253,13 +220,28 @@ def book_list(request):
     if sort not in SORT_OPTIONS:
         sort = ""
     if sort == "popular":
-        books = books.annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered"))))
+        completed = ("paid", "preparing", "ready", "shipped", "delivered")
+        sales = OrderItem.objects.filter(order__status__in=completed)
+        store_settings = getattr(request, "maintenance_settings", None) or StoreSetting.load()
+        books = books.filter(
+            Q(pk__in=sales.values("book_id")) | Q(pk__in=store_settings.homepage_bestsellers.values("pk"))
+        ).annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=completed)))
     order_by = SORT_OPTIONS.get(sort)
     if query and not order_by:
         books = books.order_by("search_rank", "-created_at", "-pk")
+    elif order_by:
+        books = books.order_by(*order_by)
+    elif not (category or publisher or any(people_filters.values()) or in_stock or needs_current_price):
+        availability = Case(When(stock__gt=0, then=0), default=1)
+        books = books.alias(
+            publisher_slot=Window(
+                RowNumber(), partition_by=F("publisher_id"),
+                order_by=[availability.asc(), F("created_at").desc(), F("pk").desc()],
+            )
+        ).order_by(availability, "publisher_slot", "-created_at", "-pk")
     else:
-        books = books.order_by(*order_by) if order_by else available_first(books)
-    page_obj = Paginator(books, 24).get_page(request.GET.get("page"))
+        books = available_first(books)
+    page_obj = catalog_page(books, 24, request.GET.get("page"))
     query_params = request.GET.copy()
     for parameter in ("page", "discounted"):
         query_params.pop(parameter, None)
