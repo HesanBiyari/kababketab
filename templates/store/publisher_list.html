@@ -1,18 +1,43 @@
 {% extends "store/base.html" %}
+{% load fa %}
 {% block title %}تمام ناشران | کباب و کتاب{% endblock %}
 {% block content %}
-<section class="section">
-  <header class="pagehead"><h1>تمام ناشران</h1></header>
-  <form method="get" role="search" class="lookup formbox">
-    <label for="publisher-search">نام ناشر</label>
-    <input id="publisher-search" name="q" value="{{ query }}" maxlength="100">
-    <button class="btn" type="submit">جست‌وجو</button>
-  </form>
-  <div class="publisher-strip">
-    {% for publisher in page_obj %}
-    <a href="{% url 'publisher_detail' publisher.slug %}">{{ publisher.name }}</a>
-    {% empty %}<p>ناشری پیدا نشد.</p>{% endfor %}
+<section class="publisher-directory" aria-labelledby="publishers-title">
+  <header class="publisher-directory-head promo-publishers">
+    <div>
+      <h1 id="publishers-title">تمام ناشران</h1>
+      <p>ناشر دلخواهت را پیدا کن و کتاب‌هایش را ببین.</p>
+      <form method="get" role="search" class="publisher-directory-search">
+        <label for="publisher-search">نام ناشر</label>
+        <div>
+          <input type="search" id="publisher-search" name="q" value="{{ query }}" maxlength="100">
+          <button type="submit">جست‌وجو</button>
+        </div>
+      </form>
+    </div>
+    {% include 'store/_publisher_art.html' %}
+  </header>
+  <div class="publisher-directory-summary">
+    <span>{{ page_obj.paginator.count|fa_num }} ناشر{% if query %} برای «{{ query }}»{% endif %}</span>
+    {% if query %}<a href="{% url 'publisher_list' %}">نمایش همهٔ ناشران</a>{% endif %}
   </div>
+  {% if page_obj.object_list %}
+  <ul class="publisher-directory-grid" role="list">
+    {% for publisher in page_obj %}
+    <li>
+      <a href="{% url 'publisher_detail' publisher.slug %}">
+        <span class="publisher-directory-logo" aria-hidden="true">
+          {{ publisher.name|first }}
+          {% if publisher.logo_url %}<img src="{{ publisher.logo_url }}" alt="" width="48" height="48" loading="lazy" decoding="async">{% endif %}
+        </span>
+        <span>{{ publisher.name }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">ناشری پیدا نشد.</p>
+  {% endif %}
   {% include "store/_publisher_pagination.html" %}
 </section>
 {% endblock %}
