@@ -1,5 +1,6 @@
 {% extends "store/base.html" %}{% load fa static book_media %}
-{% block title %}کباب و کتاب | جایی برای پیدا کردن کتاب بعدی‌ات{% endblock %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block extra_head %}<meta property="og:title" content="{{ page_title }}">{% endblock %}
 {% block meta_description %}کتاب‌های تازه، پرفروش و پیشنهادهای کباب و کتاب را پیدا کن؛ مشخصات کامل{% if not request.catalog_mode %}، قیمت روز و خرید آنلاین با ارسال به سراسر ایران{% endif %}.{% endblock %}
 {% block content %}
 <section class="home-hero" aria-labelledby="home-title" data-motion-scene>

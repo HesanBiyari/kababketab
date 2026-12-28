@@ -1,3 +1,4 @@
 {% load static %}
+<link rel="stylesheet" href="{% static 'store/destination-fields.css' %}">
 {{ form.destination_choices|json_script:"destination-choices" }}
-<script defer src="{% static 'store/destination-fields.js' %}"></script>
+<script defer src="{% static 'store/destination-fields.js' %}?v=combobox"></script>

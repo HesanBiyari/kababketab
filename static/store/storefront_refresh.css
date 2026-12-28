@@ -139,7 +139,6 @@
 /* Search and account controls follow the storefront's RTL direction. */
 .header .header-user { display: inline-flex; align-items: center; gap: 6px; }
 .header :is(.header-user, .cartbutton) svg { width: 18px; height: 18px; flex: none; }
-.destination-search { margin-block: 4px; }
 .header .search {
   grid-column: 1;
   grid-row: 1;

@@ -117,6 +117,7 @@ def home(request):
         Prefetch("items", queryset=BookShelfItem.objects.filter(book__is_signed=False).select_related("book", "book__author", "book__publisher").order_by(Case(When(book__stock__gt=0, then=0), default=1), "position", "pk"))
     )
     return render(request, "store/home.html", {
+        "page_title": "کتاب فروشی کباب و کتاب | کتاب خوشمزه عین کباب",
         "showcase": showcase,
         "promo_books": Book.objects.public().only("cover_url").filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
         "custom_shelves": custom_shelves,
