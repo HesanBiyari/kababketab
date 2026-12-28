@@ -23,12 +23,12 @@ from scripts.catalog_bot.scraper import (
 )
 from .book_cover_import import MAX_IMAGE_BYTES
 from .book_csv_import import _named_object, _unique_slug
-from .catalog_bot import approved_edition, publisher_key
+from .catalog_bot import publisher_key
 from .iran_fast import PUBLISHERS, parse_cards
 from .iran_live import quarantine_batch, Fetcher, Mode, clean_cover, job_cache, selection, save_book_paths
 from .iran_engine import ResourceProfile
 from .models import Author, Book, CatalogBotJob, Category, Publisher
-from .publisher_reports import configured_publisher_names, record_publisher_names
+from .publisher_reports import approved_edition_publisher, configured_publisher_names, record_publisher_names
 from .templatetags.book_media import generate_thumbnail
 
 
@@ -179,15 +179,23 @@ def store_cover(image):
     return default_storage.url(name)
 
 
-def save_edition(code, row, image, job, *, allow_create, before=None, observed_at=None):
+def save_edition(code, row, image, job, *, allow_create, listing=None, before=None, observed_at=None):
+    if row.code != code:
+        return None, (), "اختلاف کد نسخه"
     matches = list(Book.objects.select_for_update().filter(code=code).order_by("pk")[:2])
     if len(matches) > 1 or (matches and not same_edition(matches[0], row)):
         return None, (), "کد تکراری یا اختلاف شابک/عنوان"
+    if matches and listing:
+        return False, (), ""
     new = not matches
-    if new and not approved_edition(code, row.publisher):
-        return None, (), "نسخه یا ناشر خارج از فهرست مجاز است"
-    if new and not allow_create:
-        return None, (), "کتاب از کاتالوگ فروشگاه حذف شده یا منطبق نیست"
+    publisher_name = row.publisher
+    if new:
+        if not allow_create:
+            return None, (), "کتاب از کاتالوگ فروشگاه حذف شده یا منطبق نیست"
+        publisher_name = approved_edition_publisher(row, listing=listing)
+        if not publisher_name:
+            reason = "اختلاف ناشر نسخه" if listing else "نسخه یا ناشر خارج از فهرست مجاز است"
+            return None, (), reason
     preview = job.preview
     mode = job.mode
     metadata = mode in {Mode.REBUILD, Mode.LIVE_META}
@@ -229,7 +237,7 @@ def save_edition(code, row, image, job, *, allow_create, before=None, observed_a
         values.update(stock=max(1, book.stock), last_stock_status_reason="explicit")
     values = {key: value for key, value in values.items() if getattr(book, key) != value}
     diffs = set(values) - {"last_stock_status_reason"}
-    for model_field, model, name in (("author", Author, row.author), ("publisher", Publisher, row.publisher)):
+    for model_field, model, name in (("author", Author, row.author), ("publisher", Publisher, publisher_name)):
         if metadata and name:
             name = name[:160]
             current = getattr(book, model_field)
@@ -291,7 +299,7 @@ def maybe_log_issue(summary, code, message):
         summary["issues"].append(f"{code} · {message}")
 
 
-def process_editions(results, summary, job, *, allow_create=False, publisher_name="", snapshots=None, observed_at=None):
+def process_editions(results, summary, job, *, allow_create=False, listing=None, snapshots=None, observed_at=None):
     record_publisher_names(row for _, (row, _, _, _) in results)
     summary.setdefault("failed_codes", [])
     summary.setdefault("error_counts", {})
@@ -303,11 +311,11 @@ def process_editions(results, summary, job, *, allow_create=False, publisher_nam
         maybe_log_issue(summary, code, reason)
     for code, (row, _cover_source, image, warning) in results:
         summary["checked"] += 1
-        if not row or (publisher_name and publisher_key(row.publisher) != publisher_key(publisher_name)):
-            failure(code, warning or "اختلاف ناشر نسخه")
+        if not row:
+            failure(code, warning or "نسخهٔ یکتا پیدا نشد")
             continue
         new, diffs, notice = save_edition(
-            code, row, image, job, allow_create=allow_create,
+            code, row, image, job, allow_create=allow_create, listing=listing,
             before=(snapshots or {}).get(code), observed_at=observed_at,
         )
         if new is None:
@@ -363,7 +371,7 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
         results = []
         snapshots = {}
         observed_at = timezone.now()
-        publisher_name = ""
+        publisher = None
         done = False
         if phase == "existing":
             scope = selection(job, summary).only("pk", "code", "price", "sale_price", "stock")
@@ -401,7 +409,6 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
             else:
                 page = summary.get("publisher_page", 1)
                 publisher = known[position]
-                publisher_name = publisher["name"]
                 try:
                     cards, _, last_page = listing_page(client, publisher, page)
                     fingerprint = hashlib.sha256(",".join(card["code"] for card in cards).encode()).hexdigest()
@@ -412,7 +419,7 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
                         raise
                     reason = str(exc)[:120] if type(exc) is ValueError else type(exc).__name__
                     summary.setdefault("skipped_publishers", {})[str(position)] = {
-                        "name": publisher_name, "reason": reason,
+                        "name": publisher["name"], "reason": reason,
                     }
                     log.warning("Skipped publisher %s page %s: %s", position, page, reason)
                     summary.update(publisher_pos=position + 1, publisher_page=1,
@@ -469,7 +476,7 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
                 return saved, True
             process_editions(
                 results, summary, job, allow_create=phase == "discovery" and not quick,
-                publisher_name=publisher_name if not quick else "",
+                listing=publisher if not quick else None,
                 snapshots=snapshots, observed_at=observed_at,
             )
             summary["requests"] += client.request_count

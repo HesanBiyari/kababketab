@@ -34,6 +34,12 @@ class PublisherCatalogTests(TestCase):
         rows = parse_book_page(fixture.read_text(encoding="utf-8"))
         self.assertTrue(any(("32", "جامی") in row.publisher_links for row in rows))
 
+    def test_stationery_manufacturer_is_read_from_the_edition(self):
+        fixture = Path(__file__).with_name("test_fixtures") / "iranketab_book_2807.html"
+        html = fixture.read_text(encoding="utf-8").replace("انتشارات:", "تولید کننده:")
+        rows = parse_book_page(html)
+        self.assertTrue(any(row.publisher == "جامی" and row.publisher_links == (("32", "جامی"),) for row in rows))
+
     def test_rename_reports_use_verified_id_and_are_deduplicated(self):
         rows = [BookRow(code="1", publisher_links=(("9", "انتشارات نشر علم"),)),
                 BookRow(code="2", publisher_links=(("9", "نام کاملاً جدید"), ("99999999", "علم")))]

@@ -5,6 +5,7 @@ import logging
 import os
 import re
 from collections import Counter
+from dataclasses import replace
 from urllib.parse import urljoin
 
 import requests
@@ -16,10 +17,10 @@ from scripts.catalog_bot.edition_filter import is_signed_edition
 from scripts.catalog_bot.scraper import BASE_URL, parse_book_page, fa_to_en_digits
 from .book_csv_import import BookCSVImportError, import_books_csv
 from .book_cover_import import MAX_IMAGE_BYTES
-from .catalog_bot import approved_edition, normalize_title, valid_list_price
+from .catalog_bot import normalize_title, valid_list_price
 from .iran_live import Fetcher, clean_cover, save_change
 from .models import Book, CatalogBotJob
-from .publisher_reports import record_publisher_names
+from .publisher_reports import approved_edition_publisher, record_publisher_names
 
 log = logging.getLogger(__name__)
 
@@ -134,7 +135,8 @@ def run_live_import(job, delay=1, one_batch=False):
                     else:
                         issue(row.code, "تغییر هم‌زمان کتاب", True)
                     continue
-                if not approved_edition(row.code, row.publisher):
+                publisher = approved_edition_publisher(row)
+                if not publisher:
                     issue(row.code, "ناشر نسخه خارج از فهرست مجاز است")
                     s["skipped"] += 1
                     continue
@@ -144,6 +146,7 @@ def run_live_import(job, delay=1, one_batch=False):
                 if row.isbn and Book.objects.filter(isbn=row.isbn).exists():
                     issue(row.code, "شابک از قبل ثبت شده؛ نیازمند تطبیق")
                     continue
+                row = replace(row, publisher=publisher)
                 s["new_candidates"] += 1
                 s["changed"] += 1
                 if len(s["examples"]) < 30:

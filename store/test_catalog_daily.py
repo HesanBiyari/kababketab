@@ -227,6 +227,31 @@ class CatalogDailyTests(TestCase):
         self.assertIsNone(save_edition("124", row, None, job, allow_create=True)[0])
         self.assertFalse(Book.objects.filter(code="124").exists())
 
+    def test_discovery_uses_edition_publisher_identity_without_widening_scope(self):
+        rows = [
+            BookRow(code="124", title="ناشر تغییر نام داده", publisher="نام جدید علم",
+                    publisher_links=(("9", "نام جدید علم"),), price="150", stock_status="موجود"),
+            BookRow(code="125", title="برند دیگر با نام مشابه", publisher="علم",
+                    publisher_links=(("5590", "علم"),), price="150", stock_status="موجود"),
+        ]
+        job = Job.objects.create(mode="live_rebuild", preview=False, status="running",
+                                 summary={"phase": "discovery", "discovery_only": True}, publisher="علم")
+        cards = [{"code": row.code, "url": "/book/" + row.code} for row in rows]
+        with (
+            patch("store.iran_rebuild.listing_page", return_value=(cards, {}, 1)),
+            patch("store.iran_rebuild.fetch_editions", return_value=[
+                (rows[0].code, (rows[0], "", None, "")),
+                (rows[1].code, (rows[1], "", None, "جلد پیدا نشد")),
+            ]),
+            patch("store.iran_rebuild.save_book_paths"),
+        ):
+            summary, _ = run_rebuild(job, 1, 0.5)
+
+        self.assertEqual(summary["error_counts"], {"اختلاف ناشر نسخه": 1})
+        self.assertEqual(summary["created"], 1)
+        self.assertEqual(Book.objects.get(code="124").publisher.name, "علم")
+        self.assertFalse(Book.objects.filter(code="125").exists())
+
     def test_panel_skips_old_feed_and_keeps_iranketab_edition(self):
         data = SimpleUploadedFile("books.csv", (
             "code,title,publisher,price\nCH-123,قدیمی,نشر چشمه,500\n"

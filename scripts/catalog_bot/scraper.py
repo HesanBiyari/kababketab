@@ -568,8 +568,8 @@ def label_link_names(container, label: str) -> str:
     return "، ".join(dict.fromkeys(names))
 
 
-def edition_publisher_links(block):
-    label = find_label_span(block, "انتشارات:")
+def edition_publisher_links(block, publisher_label):
+    label = find_label_span(block, publisher_label)
     if label is None:
         return ()
     linked = []
@@ -650,6 +650,7 @@ def extract_version(block, genres: str) -> BookRow:
         ) if usable(img["src"].strip())), "")
 
     status, stock_reason = detect_stock_with_reason(block, actions)
+    publisher_label = "انتشارات:" if find_label_span(block, "انتشارات:") else "تولید کننده:"
 
     return BookRow(
         code=code,
@@ -657,8 +658,8 @@ def extract_version(block, genres: str) -> BookRow:
         latin_title=latin_title,
         author=label_link_names(block, "نویسنده:"),
         translator=label_link_names(block, "مترجم:"),
-        publisher=label_link_names(block, "انتشارات:"),
-        publisher_links=edition_publisher_links(block),
+        publisher=label_link_names(block, publisher_label),
+        publisher_links=edition_publisher_links(block, publisher_label),
         genres=genres,
         cut=label_value(block, "قطع:"),
         cover_type=label_value(block, "نوع جلد:"),
