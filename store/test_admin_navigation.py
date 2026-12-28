@@ -112,6 +112,8 @@ class OrderListQuickStatusTests(TestCase):
         cls.order = Order.objects.create(
             tracking_code="QUICK1", customer_name="خریدار آزمایشی", phone="09120000000",
             shipping_method="pickup", subtotal=10000, status="paid",
+            email="buyer@example.test", province="تهران", city="ری", address="نشانی آزمایشی محرمانه",
+            postal_code="1234567890", postal_tracking_code="TESTPOST", customer_note="یادداشت آزمایشی",
         )
 
     def test_status_column_has_actions_and_source_column_is_removed(self):
@@ -122,21 +124,48 @@ class OrderListQuickStatusTests(TestCase):
         self.assertNotIn("order_source", list_display)
         self.assertEqual(list_display.index("quick_status"), list_display.index("order_total") + 1)
         self.assertNotContains(response, "kb-order-quick-edit")
-        self.assertNotContains(response, "kb-order-status-select")
-        self.assertNotContains(response, "kb-order-status-apply")
         self.assertNotContains(response, "column-order_source")
         self.assertContains(response, "column-quick_status")
         self.assertContains(response, "تغییر وضعیت سفارش")
-        self.assertContains(response, 'class="kb-order-status-buttons"')
+        self.assertContains(response, 'class="kb-order-status-control"')
+        self.assertContains(response, f'name="status" form="kb-order-status-form-{self.order.pk}"')
         for code, label in Order.STATUS:
-            self.assertContains(response, f'name="status" value="{code}"')
+            self.assertContains(response, f'<option value="{code}"')
             self.assertContains(response, label)
-        self.assertEqual(response.content.decode().count('class="kb-order-status-btn'), len(Order.STATUS))
-        self.assertEqual(response.content.decode().count('class="kb-order-status-btn is-current"'), 1)
+        self.assertContains(response, '<option value="paid" disabled>در حال انجام</option>')
         self.assertContains(response, f'id="kb-order-status-form-{self.order.pk}"')
-        self.assertContains(response, "status__exact%3Dready")
         self.assertContains(response, 'class="kb-order-row-actions"')
         self.assertNotContains(response, "kb-order-quick-links")
+
+    def test_customer_preview_is_between_order_and_date_and_loads_details_on_request(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("admin:store_order_changelist"))
+        columns = response.context["cl"].list_display
+        self.assertEqual(list(columns[1:4]), ["order_label", "customer_preview", "order_created_at"])
+        self.assertNotContains(response, 'id="changelist-filter"')
+        preview_url = reverse("admin:store-order-preview", args=[self.order.pk])
+        self.assertContains(response, f'href="{preview_url}" aria-haspopup="dialog"')
+        preview = self.client.get(preview_url)
+        for value in (
+            self.order.customer_name, self.order.phone, self.order.email, self.order.province,
+            self.order.city, self.order.address, self.order.postal_code,
+            self.order.postal_tracking_code, self.order.customer_note,
+        ):
+            self.assertContains(preview, value)
+        self.assertNotContains(response, self.order.address)
+
+    def test_postal_label_uses_same_output_from_list_and_order_details(self):
+        self.client.force_login(self.manager)
+        label = self.client.get(reverse("admin:store-order-label", args=[self.order.pk]))
+        detail_label = self.client.get(reverse("admin:store-order-print", args=[self.order.pk]))
+        self.assertContains(label, 'class="sheet"')
+        self.assertContains(label, self.order.address)
+        self.assertEqual(label.content, detail_label.content)
+        bulk_label = self.client.post(reverse("admin:store_order_changelist"), {
+            "action": "print_postal_labels", "_selected_action": [self.order.pk], "index": "0",
+        })
+        self.assertContains(bulk_label, 'class="sheet"', count=1)
+        self.assertContains(bulk_label, self.order.address)
 
     def test_status_tabs_filter_orders_and_keep_all_counts(self):
         ready_order = Order.objects.create(
@@ -172,12 +201,12 @@ class OrderListQuickStatusTests(TestCase):
         filtered = self.client.get(next_url)
         self.assertEqual([order.pk for order in filtered.context["cl"].result_list], [self.order.pk])
 
-    def test_quick_status_button_updates_order_and_returns_to_target_tab(self):
+    def test_quick_status_control_updates_order_and_returns_to_target_tab(self):
         self.client.force_login(self.manager)
-        next_url = reverse("admin:store_order_changelist") + "?status__exact=ready"
+        next_url = reverse("admin:store_order_changelist") + "?q=QUICK&status__exact=ready"
         response = self.client.post(
-            reverse("admin:store-order-preview", args=[self.order.pk]) + "?" + urlencode({"next": next_url}),
-            {"manual_status": "1", "status": "ready"},
+            reverse("admin:store-order-preview", args=[self.order.pk]),
+            {"manual_status": "1", "status": "ready", "changelist_query": "q=QUICK&p=2"},
         )
         self.assertRedirects(response, next_url, fetch_redirect_response=False)
         self.order.refresh_from_db()

@@ -27,7 +27,6 @@ from django.template.loader import render_to_string
 from django.template.response import TemplateResponse
 from django.utils import formats, timezone
 from django.utils.html import format_html, format_html_join
-from django.utils.safestring import mark_safe
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import path, reverse
 from django.views.decorators.cache import never_cache
@@ -40,7 +39,6 @@ from .wallet_services import adjust_wallet_balance, process_wallet_transaction, 
 from .models import PostalDispatchMonth, PostalDispatchPage, SepPayment
 from .postal_dispatch import render_dispatch_upload
 from .order_export import build_order_workbook
-from .shipping import DESCRIPTIONS
 from .sep import PAYMENT_GRACE
 from .sms import iranian_mobile, notify_order_status, notify_support_reply
 from .invoices import invoice_response
@@ -255,13 +253,13 @@ def excel_response(orders):
     )
 
 
-def render_postal_labels(request, orders):
+def render_postal_labels(request, orders, single_order=None):
     orders = orders.prefetch_related(
         Prefetch("items", queryset=OrderItem.objects.select_related("book__publisher").order_by("pk"))
     )
-    return TemplateResponse(request, "admin/store/order/postal_labels.html", {
-        "labels": [{"order": order, "shipping_details": DESCRIPTIONS.get(order.shipping_method, "")}
-                   for order in orders],
+    return TemplateResponse(request, "admin/store_order_print.html", {
+        "orders": orders,
+        "single_order": single_order,
     })
 
 
@@ -270,7 +268,7 @@ class OrderAdmin(JalaliModelAdmin):
     form = AdminOrderForm
     change_form_template = "admin/store/order/change_form.html"
     change_list_template = "admin/store/order/change_list.html"
-    list_display = ("order_label", "created_at", "status_badge", "billing", "order_total", "quick_status", "row_actions")
+    list_display = ("order_label", "customer_preview", "order_created_at", "status_badge", "order_total", "quick_status", "row_actions")
     list_display_links = ("order_label",)
     search_fields = ("tracking_code", "postal_tracking_code", "customer_name", "phone", "email")
     search_help_text = "کد سفارش، کد رهگیری پستی، نام، موبایل یا ایمیل"
@@ -302,7 +300,7 @@ class OrderAdmin(JalaliModelAdmin):
             )])
         return queryset
 
-    @admin.display(description="تاریخ ثبت")
+    @admin.display(description="تاریخ ثبت", ordering="created_at")
     def order_created_at(self, order):
         return display_jalali(order.created_at)
 
@@ -365,9 +363,9 @@ class OrderAdmin(JalaliModelAdmin):
                 "current": value == selected,
             })
         context["order_status_tabs"] = tabs
-        base_query = params.urlencode()
+        context["order_changelist_query"] = params.urlencode()
         for order in context["cl"].result_list:
-            order._kb_changelist_base_query = base_query
+            order.quick_status_allowed = self.has_change_permission(request, order)
         return response
 
     @admin.action(description="خروجی اکسل سفارش‌های انتخاب‌شده", permissions=["view"])
@@ -380,16 +378,24 @@ class OrderAdmin(JalaliModelAdmin):
 
     @admin.display(description="سفارش", ordering="tracking_code")
     def order_label(self, order):
-        return f"{order.tracking_code} · {order.customer_name}"
+        return format_html(
+            '<span class="kb-order-customer-name">{}</span><bdi class="kb-order-code">{}</bdi>',
+            order.customer_name, order.tracking_code,
+        )
+
+    @admin.display(description="مشتری")
+    def customer_preview(self, order):
+        return format_html(
+            '<a class="kb-order-action-btn kb-order-preview" href="{}" aria-haspopup="dialog" aria-label="{}" title="پیش‌نمایش اطلاعات مشتری">'
+            '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
+            '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></a>',
+            reverse("admin:store-order-preview", args=[order.pk]),
+            f"پیش‌نمایش اطلاعات مشتری، سفارش {order.tracking_code}",
+        )
 
     @admin.display(description="وضعیت", ordering="status")
     def status_badge(self, order):
         return format_html('<span class="kb-order-badge" data-status="{}">{}</span>', order.status, order.get_status_display())
-
-    @admin.display(description="صورت‌حساب")
-    def billing(self, order):
-        details = "، ".join(part for part in (order.address, order.postal_code) if part)
-        return format_html("{}<br>{}<br>{}", order.customer_name, details or "—", order.phone)
 
     @admin.display(description="مجموع", ordering="display_total")
     def order_total(self, order):
@@ -399,50 +405,31 @@ class OrderAdmin(JalaliModelAdmin):
     def row_actions(self, order):
         return format_html(
             '<div class="kb-order-row-actions">'
-            '<a class="kb-order-action-btn kb-order-preview" href="{}" aria-label="پیش‌نمایش سفارش" title="پیش‌نمایش سفارش">'
-            '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
-            '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>'
-            '<span>پیش‌نمایش</span></a>'
             '<a class="kb-order-action-btn" href="{}">چاپ فاکتور</a>'
-            '<a class="kb-order-action-btn" href="{}">برچسب پستی</a>'
+            '<a class="kb-order-action-btn" href="{}" target="_blank" rel="noopener">برچسب پستی</a>'
             '</div>',
-            reverse("admin:store-order-preview", args=[order.pk]),
             reverse("admin:store-order-invoice", args=[order.pk]),
             reverse("admin:store-order-label", args=[order.pk]),
         )
 
     @admin.display(description="تغییر وضعیت سفارش")
     def quick_status(self, order):
+        if not order.quick_status_allowed:
+            return None
         form_id = f"kb-order-status-form-{order.pk}"
-        base_query = getattr(order, "_kb_changelist_base_query", "")
-        changelist_url = reverse("admin:store_order_changelist")
-        items = []
-        symbols = ("پرد", "برر", "انج", "آما", "ارس", "تک", "لغو", "نام", "ناق", "اخت", "سف")
         displayed_status = Order.LEGACY_STATUS.get(order.status, order.status)
-        for (code, label), symbol in zip(Order.STATUS, symbols, strict=True):
-            query = QueryDict(base_query, mutable=True)
-            query["status__exact"] = code
-            target_url = f"{changelist_url}?{query.urlencode()}"
-            action_url = reverse("admin:store-order-preview", args=[order.pk]) + "?" + urlencode({"next": target_url})
-            items.append((code, label, symbol, action_url, code == displayed_status))
-        buttons = format_html_join(
+        options = format_html_join(
             "",
-            '<button type="submit" class="kb-order-status-btn{}" form="{}" formaction="{}" formmethod="post" name="status" value="{}"{} aria-label="{}" data-label="{}">{}</button>',
-            (
-                (
-                    " is-current" if current else "",
-                    form_id,
-                    action_url,
-                    code,
-                    mark_safe(' aria-current="true" disabled') if current else "",
-                    label,
-                    label,
-                    symbol,
-                )
-                for code, label, symbol, action_url, current in items
-            ),
+            '<option value="{}"{}>{}</option>',
+            ((code, " disabled" if code == displayed_status else "", label) for code, label in Order.STATUS),
         )
-        return format_html('<div class="kb-order-status-buttons">{}</div>', buttons)
+        return format_html(
+            '<div class="kb-order-status-control">'
+            '<select name="status" form="{}" aria-label="{}" required>'
+            '<option value="" selected disabled>انتخاب وضعیت</option>{}</select>'
+            '<button type="submit" form="{}">ثبت</button></div>',
+            form_id, f"وضعیت جدید سفارش {order.tracking_code}", options, form_id,
+        )
 
     def _bulk_fulfilment(self, request, queryset, status, allowed):
         with transaction.atomic():
@@ -1713,7 +1700,7 @@ class KababBookAdminSite(admin.AdminSite):
 
     def preview_order_view(self, request, order_id):
         order_admin = self._registry[Order]
-        order = get_object_or_404(order_admin.get_queryset(request), pk=order_id)
+        order = get_object_or_404(order_admin.get_queryset(request).select_related("user"), pk=order_id)
         if not order_admin.has_view_or_change_permission(request, order):
             raise PermissionDenied
         can_edit = order_admin.has_change_permission(request, order)
@@ -1732,6 +1719,11 @@ class KababBookAdminSite(admin.AdminSite):
                 if status not in dict(Order.STATUS):
                     raise Http404
                 order_admin.set_order_status(request, order, status)
+                if "changelist_query" in request.POST:
+                    query = QueryDict(request.POST["changelist_query"], mutable=True)
+                    query.pop("p", None)
+                    query["status__exact"] = status
+                    return redirect(f'{reverse("admin:store_order_changelist")}?{query.urlencode()}')
             else:
                 action = actions.get(request.POST.get("status", ""))
                 if action is None:
@@ -1753,7 +1745,7 @@ class KababBookAdminSite(admin.AdminSite):
         order = get_object_or_404(queryset)
         if not order_admin.has_view_or_change_permission(request, order):
             raise PermissionDenied
-        return render_postal_labels(request, queryset)
+        return render_postal_labels(request, queryset, single_order=order)
 
     def order_invoice_view(self, request, order_id):
         if not request.user.has_perm("store.view_order"):
@@ -1766,12 +1758,7 @@ class KababBookAdminSite(admin.AdminSite):
     def print_order_view(self, request, order_id):
         if not request.user.has_perm("store.view_order"):
             raise PermissionDenied
-        order = get_object_or_404(Order, pk=order_id)
-        context = {
-            **self.each_context(request), "title": f"چاپ سفارش {order.tracking_code}",
-            "order": order, "items": order.items.select_related("book__publisher").order_by("pk"),
-        }
-        return TemplateResponse(request, "admin/store_order_print.html", context)
+        return self.postal_label_view(request, order_id)
 
     def customer_detail_view(self, request):
         if not request.user.has_perm("store.view_order"):

@@ -1,16 +1,20 @@
 {% extends "admin/change_list.html" %}
 {% load static %}
-{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/order-preview.css' %}">{% endblock %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/order-preview.css' %}?v=order-list">{% endblock %}
 {% block extrahead %}{{ block.super }}<script src="{% static 'admin/order-preview.js' %}" defer></script>{% endblock %}
+{% block filters %}{% endblock %}
 {% block content %}
 {{ block.super }}
 {% for order in cl.result_list %}
-<form id="kb-order-status-form-{{ order.pk }}" class="kb-order-status-form" method="post" action="{% url 'admin:store-order-preview' order.pk %}">
+{% if order.quick_status_allowed %}
+<form id="kb-order-status-form-{{ order.pk }}" method="post" action="{% url 'admin:store-order-preview' order.pk %}" hidden>
   {% csrf_token %}
   <input type="hidden" name="manual_status" value="1">
+  <input type="hidden" name="changelist_query" value="{{ order_changelist_query }}">
 </form>
+{% endif %}
 {% endfor %}
-<dialog id="kb-order-preview" aria-label="پیش‌نمایش سفارش">
+<dialog id="kb-order-preview" aria-label="پیش‌نمایش اطلاعات مشتری و سفارش">
   <form method="dialog"><button type="submit" aria-label="بستن پیش‌نمایش">×</button></form>
   <div class="kb-order-preview-content"></div>
 </dialog>

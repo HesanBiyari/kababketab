@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>برگهٔ سفارش {{ order.tracking_code }}</title>
+  <title>برچسب پستی{% if single_order %} · {{ single_order.tracking_code }}{% endif %}</title>
   <link rel="stylesheet" href="{% static 'fonts/dana.css' %}">
   <style>
     * { box-sizing: border-box; }
@@ -12,7 +12,7 @@
       margin: 0;
       background: #fff;
       color: #171717;
-      font: 15px/1.9 Dana, Tahoma, sans-serif;
+      font: 17px/1.75 Dana, Tahoma, sans-serif;
     }
     strong, .sender h1 { font-weight: 700; color: #111; }
     bdi, time { font-variant-numeric: tabular-nums; }
@@ -45,9 +45,16 @@
     /* Keep the inset inside the sheet so browser print headers and footers have no margin. */
     @page { size: A5 landscape; margin: 0; }
     @media print {
-      body { margin: 5mm; font-size: 10.5pt; line-height: 1.8; }
+      body { margin: 5mm; font-size: 12pt; line-height: 1.35; }
       .toolbar { display: none; }
       .sheet { width: auto; margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+      .sheet + .sheet { break-before: page; }
+      .recipient, .sender { padding-block: 2mm; }
+      .recipient { font-size: 13pt; }
+      .sender img { height: 13mm; }
+      .sender h1 { line-height: 1.35; }
+      .books, .shipping { padding-block: 1mm; }
+      .booklist li { padding-block: .35mm; }
       .top, .booklist li, .shipping { break-inside: avoid; }
     }
   </style>
@@ -55,10 +62,15 @@
 </head>
 <body>
   <nav class="toolbar">
-    <button type="button" id="print-labels">چاپ برچسب پستی</button>
-    <a href="{% url 'admin:store_order_change' order.pk %}">بازگشت به سفارش</a>
+    <button type="button" id="print-labels">{% if single_order %}چاپ برچسب پستی{% else %}چاپ برچسب‌ها{% endif %}</button>
+    {% if single_order %}
+    <a href="{% url 'admin:store_order_change' single_order.pk %}">بازگشت به سفارش</a>
+    {% else %}
+    <a href="{% url 'admin:store_order_changelist' %}">بازگشت به سفارش‌ها</a>
+    {% endif %}
   </nav>
 
+  {% for order in orders %}
   <main class="sheet">
     <section class="top">
       <div class="recipient">
@@ -66,7 +78,7 @@
         <p><strong>نام کامل:</strong> {{ order.customer_name }}</p>
         <p><strong>کد پستی:</strong> <bdi>{{ order.postal_code|default:"—" }}</bdi></p>
         <p><strong>تلفن:</strong> <bdi>{{ order.phone }}</bdi></p>
-        <p><strong>تاریخ سفارش:</strong> <time id="order-date" dir="ltr" datetime="{{ order.created_at|date:'c' }}">{{ order.created_at|jalali }}</time></p>
+        <p><strong>تاریخ سفارش:</strong> <time dir="ltr" datetime="{{ order.created_at|date:'c' }}">{{ order.created_at|jalali }}</time></p>
         {% if order.customer_note %}
           <p><strong>یادداشت مشتری:</strong> {{ order.customer_note|linebreaksbr }}</p>
         {% endif %}
@@ -83,7 +95,7 @@
 
     <section class="books" aria-label="کتاب‌های سفارش">
       <ol class="booklist" role="list">
-        {% for item in items %}
+        {% for item in order.items.all %}
           <li>
             {{ forloop.counter|fa_num }}- {{ item.title_snapshot }}
             {% if item.book.publisher %} | انتشارات {{ item.book.publisher.name }}{% endif %}
@@ -106,5 +118,6 @@
       </div>
     </section>
   </main>
+  {% endfor %}
 </body>
 </html>
