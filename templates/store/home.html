@@ -1,5 +1,9 @@
 {% extends "store/base.html" %}{% load fa static book_media %}
 {% block title %}{{ page_title }}{% endblock %}
+{% block extra_head %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'store/featured-bestseller.css' %}">
+<script defer src="{% static 'store/featured-bestseller.js' %}"></script>
+{% endblock %}
 
 
 {% block content %}
@@ -12,7 +16,9 @@
     <i class="motion-star motion-star-three">{% include 'store/_icon.html' with icon='spark' only %}</i>
   </div>
   <div class="hero-copy"><span class="eyebrow">کتاب بعدی‌ات اینجاست</span><h1 id="home-title">از میان هزاران قصه،<br><em>قصهٔ بعدی‌ات را پیدا کن.</em></h1><p>کتاب‌های تازه، پرفروش و پیشنهادهای ویژه را ببین؛ مشخصاتشان را مقایسه کن و با خیال راحت انتخاب کن.</p><div class="hero-actions"><a class="btn" href="{% url 'book_list' %}">گشت‌وگذار در کتاب‌ها</a><a class="hero-link" href="{% url 'book_list' %}?sort=popular">دیدن پرفروش‌ها ←</a></div></div>
-  {% if showcase %}
+  {% if featured_book %}
+  {% include 'store/_featured_bestseller.html' %}
+  {% elif showcase %}
   <div class="hero-showcase" data-showcase>
     <div class="showcase-stage">
       {% for book in showcase %}

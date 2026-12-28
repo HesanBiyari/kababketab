@@ -31,7 +31,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import path, reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
-from .admin_auth import ADMIN_CAPTCHA_SESSION_KEY, CaptchaAdminAuthenticationForm
+from .admin_auth import ADMIN_CAPTCHA_SESSION_KEY, ADMIN_PANEL_SESSION_KEY, CaptchaAdminAuthenticationForm
 from .admin_dates import DispatchDateFilter, JalaliAdminDates, JalaliDateFilter, JalaliModelAdmin
 from .local_dates import JalaliDateField, display_jalali, jalali_calendar_data, jalali_month_start, next_jalali_month
 from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction
@@ -326,6 +326,7 @@ class OrderAdmin(JalaliModelAdmin):
 
     def render_change_form(self, request, context, *args, obj=None, **kwargs):
         if obj:
+            context["can_change_order_books"] = request.user.has_perm("store.change_book")
             context["order_items_locked"] = not can_edit_order_items(obj)
             if not context["order_items_locked"] and self.has_change_permission(request, obj):
                 context["order_items_editable"] = True
@@ -669,27 +670,26 @@ class OrderItemInline(admin.TabularInline):
         )
 
     def get_fields(self, request, obj=None):
+        product = "product_edit_link" if request.user.has_perm("store.change_book") else "product"
         if obj is not None and not can_edit_order_items(obj):
-            return ("product", "unit_price", "quantity", "line_total")
+            return (product, "unit_price", "quantity", "line_total")
         if not request.user.has_perm("store.view_book") and not request.user.has_perm("store.change_book"):
-            return ("product", "unit_price", "quantity", "line_total")
-        return self.fields
+            return (product, "unit_price", "quantity", "line_total")
+        return (product, *self.fields[1:])
 
     def get_readonly_fields(self, request, obj=None):
+        product = "product_edit_link" if request.user.has_perm("store.change_book") else "product"
         if obj is not None and not can_edit_order_items(obj):
-            return ("product", "unit_price", "quantity", "line_total")
-        return self.readonly_fields
+            return (product, "unit_price", "quantity", "line_total")
+        return (product, "line_total")
 
     @admin.display(description="محصول")
     def product(self, item):
-        if not item or not item.book_id:
-            return item.title_snapshot if item and item.pk else "—"
-        return format_html(
-            '<span class="order-product">{}<span>{}<small>شناسه: {}</small></span></span>',
-            format_html('<img src="{}" alt="" width="34" height="48">', item.book.cover_url)
-            if item.book.cover_url else "",
-            item.title_snapshot, item.book.code or item.book_id,
-        )
+        return render_to_string("admin/store/order/_product.html", {"item": item})
+
+    @admin.display(description="محصول")
+    def product_edit_link(self, item):
+        return render_to_string("admin/store/order/_product.html", {"item": item, "can_change_order_books": True})
 
     @admin.display(description="مجموع")
     def line_total(self, item):
@@ -1092,6 +1092,8 @@ class KababBookAdminSite(admin.AdminSite):
 
     def each_context(self, request):
         context = super().each_context(request)
+        if context["has_permission"] and request.session.get(ADMIN_PANEL_SESSION_KEY) != str(request.user.pk):
+            request.session[ADMIN_PANEL_SESSION_KEY] = str(request.user.pk)
         config = getattr(request, "maintenance_settings", None)
         if config is None:
             config = StoreSetting.objects.filter(pk=1).first()

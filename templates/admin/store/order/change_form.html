@@ -48,7 +48,7 @@
             <tbody>
               {% for item in order_item_rows %}
                 <tr>
-                  <td><span class="order-product">{% if item.book.cover_url %}<img src="{{ item.book.cover_url }}" alt="" width="34" height="48">{% endif %}<span>{{ item.title_snapshot }}{% if item.book_id %}<small>شناسه: {{ item.book.code|default:item.book_id }}</small>{% endif %}</span></span></td>
+                  <td>{% include 'admin/store/order/_product.html' %}</td>
                   <td>{{ item.unit_price|fa_num }}</td><td>{{ item.quantity|fa_num }}</td><td>{{ item.line_total|fa_num }} تومان</td>
                 </tr>
               {% empty %}<tr><td colspan="4">این سفارش هنوز قلمی ندارد.</td></tr>{% endfor %}

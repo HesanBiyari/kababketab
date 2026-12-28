@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib import messages
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import InvalidPage, Paginator
@@ -18,6 +19,8 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from .book_titles import catalog_title
 from .catalog_search import persian_field, ranked_books, search_text
 from .faq_content import faq_content
+from .admin_auth import ADMIN_CAPTCHA_SESSION_KEY, ADMIN_PANEL_SESSION_KEY
+from .featured_bestseller import SALES_STATUSES, featured_bestseller
 from .forms import AccountProfileForm, DeliveryAddressForm, CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Book, BookShelf, BookShelfItem, Category, DeliveryAddress, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
@@ -103,10 +106,15 @@ def homepage_showcase(store_settings, publishers):
 def home(request):
     store_settings = getattr(request, "maintenance_settings", None) or StoreSetting.load()
     request.maintenance_settings = store_settings
+    featured = featured_bestseller(store_settings)
+    if request.GET.get("featured_bestseller") == "1":
+        response = render(request, "store/_featured_bestseller.html", featured)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     publishers = Publisher.objects.filter(show_on_homepage=True).filter(
         Exists(Book.objects.public().filter(publisher_id=OuterRef("pk")))
     ).order_by(F("homepage_position").asc(nulls_last=True), "name", "pk")
-    showcase = homepage_showcase(store_settings, publishers)
+    showcase = [] if featured["featured_book"] else homepage_showcase(store_settings, publishers)
 
     publisher_rows = Paginator(publishers, 6).get_page(request.GET.get("publishers_page"))
     # A bounded index lookup for each visible publisher avoids a wide window
@@ -127,6 +135,7 @@ def home(request):
     return render(request, "store/home.html", {
         "page_title": "کتاب فروشی کباب و کتاب | کتاب خوشمزه عین کباب",
         "showcase": showcase,
+        **featured,
         "promo_books": Book.objects.public().only("cover_url").filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
         "custom_shelves": custom_shelves,
         "publisher_rows": publisher_rows,
@@ -224,7 +233,7 @@ def book_list(request):
     if sort not in SORT_OPTIONS:
         sort = ""
     if sort == "popular":
-        completed = ("paid", "preparing", "ready", "shipped", "delivered")
+        completed = SALES_STATUSES
         sales = OrderItem.objects.filter(order__status__in=completed)
         store_settings = getattr(request, "maintenance_settings", None) or StoreSetting.load()
         books = books.filter(
@@ -345,11 +354,22 @@ def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_l
     ratings = [review.rating for review in book.reviews.all()]
     rating_count = len(ratings)
     rating_value = sum(ratings) / rating_count if rating_count else 0
+    admin_edit_url = ""
+    if (
+        admin.site.has_permission(request)
+        and str(request.user.pk) in (
+            request.session.get(ADMIN_PANEL_SESSION_KEY),
+            request.session.get(ADMIN_CAPTCHA_SESSION_KEY),
+        )
+        and request.user.has_perm("store.change_book")
+    ):
+        admin_edit_url = reverse("admin:store_book_change", args=[book.pk])
     return render(request, "store/book_detail.html", {
         "book": book, "form": form, "has_description": bool(book.description.strip()), "editions": editions, "edition_page": edition_page,
         "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count,
         "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "",
         "canonical_url": request.build_absolute_uri(book.get_absolute_url()),
+        "admin_edit_url": admin_edit_url,
     })
 
 def _cart_lines(request):

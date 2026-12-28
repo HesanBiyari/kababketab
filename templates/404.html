@@ -1,7 +1,10 @@
 {% extends "store/base.html" %}
+{% load static %}
+{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'store/featured-bestseller.css' %}">{% endblock %}
 {% block title %}صفحه پیدا نشد | کباب و کتاب{% endblock %}
 {% block content %}
-<section class="empty-state">
+<section class="empty-state store-error">
+  {% include 'store/_varaq.html' with pose='seek' only %}
   <h1>صفحه پیدا نشد</h1>
   <p>نشانی را بررسی کنید یا نام کتاب را در جست‌وجوی بالای صفحه بنویسید.</p>
   <a class="btn" href="{% url 'book_list' %}">مشاهدهٔ کتاب‌ها</a>

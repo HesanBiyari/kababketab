@@ -1,0 +1,11 @@
+{% extends "store/base.html" %}
+{% load static %}
+{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'store/featured-bestseller.css' %}">{% endblock %}
+{% block title %}درخواست نامعتبر | کباب و کتاب{% endblock %}
+{% block content %}
+<section class="empty-state store-error">
+  {% include 'store/_varaq.html' with pose='seek' only %}
+  <h1>درخواست قابل پردازش نیست</h1>
+  <a class="btn" href="{% url 'home' %}">بازگشت به خانه</a>
+</section>
+{% endblock %}
