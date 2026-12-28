@@ -487,6 +487,8 @@ class MobileChallenge(models.Model):
     expires_at = models.DateTimeField()
     resend_after = models.DateTimeField()
     attempts_left = models.PositiveSmallIntegerField()
+    failed_attempts = models.PositiveSmallIntegerField(default=0, db_default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
     send_attempts = models.JSONField(default=list, blank=True)
 
 

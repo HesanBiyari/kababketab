@@ -1,6 +1,7 @@
 import re
 import secrets
 from datetime import timedelta
+from math import ceil
 
 from django.conf import settings
 from django.contrib import messages
@@ -21,9 +22,15 @@ from .middleware import client_ip, reserve_quota
 from .models import MobileChallenge, VerifiedMobile
 from .sms import SMSDeliveryError, configured, customer_sms_name, iranian_mobile, send_pattern
 from .utils import normalize_phone
+from .templatetags.fa import fa_num
 
 
 SESSION_KEY = "store_mobile_challenge"
+MAX_FAILURES = 5
+LOCK_DURATION = timedelta(minutes=20)
+RESEND_DELAY = timedelta(seconds=60)
+LOCKED = "۵ بار کد اشتباه وارد کردید. تا پایان زمان قفل امکان دریافت یا تأیید کد وجود ندارد."
+COOLDOWN = "پس از پایان شمارش معکوس می‌توانید کد تازه بگیرید."
 INVALID_CODE = "کد معتبر نیست یا منقضی شده است. در صورت نیاز کد تازه بگیرید."
 PHONE_DIRECTION_MARKS = str.maketrans("", "", "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
@@ -46,6 +53,17 @@ def _digest(nonce, code):
     return salted_hmac("store.mobile-login", nonce + code, algorithm="sha256").hexdigest()
 
 
+def _clear_expired_lock(challenge, now):
+    if challenge.locked_until and challenge.locked_until <= now:
+        challenge.failed_attempts = 0
+        challenge.locked_until = None
+        challenge.save(update_fields=["failed_attempts", "locked_until"])
+
+
+def _seconds_remaining(until, now):
+    return max(0, ceil((until - now).total_seconds())) if until else 0
+
+
 @sensitive_variables("phone", "code", "nonce")
 def _issue(request, phone, owner, binding):
     now = timezone.now()
@@ -56,15 +74,16 @@ def _issue(request, phone, owner, binding):
             phone=phone,
             defaults={"nonce": "", "digest": "", "expires_at": now, "resend_after": now, "attempts_left": 0},
         )
+        now = timezone.now()
+        _clear_expired_lock(challenge, now)
+        if challenge.locked_until:
+            return LOCKED
         if challenge.resend_after > now:
-            return "برای دریافت کد تازه حداقل دو دقیقه صبر کنید."
+            return COOLDOWN
         cutoff = (now - timedelta(hours=24)).timestamp()
         recent = [sent for sent in challenge.send_attempts if sent > cutoff]
         if len(recent) >= 10:
             return "سقف ۱۰ درخواست پیامک در ۲۴ ساعت برای این شماره پر شده است."
-        state = request.session.get(SESSION_KEY, {})
-        if challenge.attempts_left and challenge.expires_at > now and state.get("nonce") != challenge.nonce:
-            return "برای دریافت کد تازه حداقل دو دقیقه صبر کنید."
         allowed, _ = reserve_quota("otp-send-ip", client_ip(request), 6, 600)
         if not allowed:
             return "درخواست‌های پیامک از این اتصال زیاد بوده است. چند دقیقه دیگر دوباره تلاش کنید."
@@ -74,8 +93,8 @@ def _issue(request, phone, owner, binding):
         challenge.nonce = nonce
         challenge.digest = _digest(nonce, code)
         challenge.expires_at = now + timedelta(minutes=5)
-        challenge.resend_after = now + timedelta(minutes=2)
-        challenge.attempts_left = 5
+        challenge.resend_after = now + RESEND_DELAY
+        challenge.attempts_left = MAX_FAILURES - challenge.failed_attempts
         challenge.send_attempts = [*recent, now.timestamp()]
         challenge.save(update_fields=["nonce", "digest", "expires_at", "resend_after", "attempts_left", "send_attempts"])
 
@@ -101,52 +120,66 @@ def _issue(request, phone, owner, binding):
 @sensitive_variables("state", "code")
 def _consume_code(request, binding):
     state = request.session.get(SESSION_KEY)
+    if not state or state["binding"] != binding:
+        return None, INVALID_CODE
     code = normalize_phone(request.POST.get("code", ""))
-    if not state or state["binding"] != binding or not re.fullmatch(r"[0-9]{6}", code):
-        return None
-    with transaction.atomic():
-        challenge = MobileChallenge.objects.select_for_update().filter(phone=state["phone"]).first()
-        if not challenge or challenge.nonce != state["nonce"] or not challenge.attempts_left or challenge.expires_at <= timezone.now():
-            return None
-        allowed, _ = reserve_quota("otp-verify-phone", challenge.phone, 12, 3600)
-        if not allowed:
-            return None
-        if not constant_time_compare(challenge.digest, _digest(state["nonce"], code)):
-            challenge.attempts_left -= 1
-            challenge.save(update_fields=["attempts_left"])
-            return None
-        challenge.attempts_left = 0
-        challenge.save(update_fields=["attempts_left"])
-        request.session.pop(SESSION_KEY, None)
-        return state
+    challenge = MobileChallenge.objects.select_for_update().filter(phone=state["phone"]).first()
+    if challenge is None:
+        return None, INVALID_CODE
+    now = timezone.now()
+    _clear_expired_lock(challenge, now)
+    if challenge.locked_until:
+        return None, LOCKED
+    if (challenge.nonce != state["nonce"] or not challenge.attempts_left
+            or challenge.expires_at <= now or not re.fullmatch(r"[0-9]{6}", code)):
+        return None, INVALID_CODE
+    allowed, _ = reserve_quota("otp-verify-ip", client_ip(request), 40, 3600)
+    if not allowed:
+        return None, "تعداد تلاش‌ها از این اتصال زیاد بوده است. بعداً دوباره تلاش کنید."
+    if not constant_time_compare(challenge.digest, _digest(state["nonce"], code)):
+        challenge.failed_attempts += 1
+        challenge.attempts_left = MAX_FAILURES - challenge.failed_attempts
+        if not challenge.attempts_left:
+            challenge.locked_until = now + LOCK_DURATION
+        challenge.save(update_fields=["failed_attempts", "attempts_left", "locked_until"])
+        if challenge.locked_until:
+            return None, LOCKED
+        return None, f"کد اشتباه است. {fa_num(challenge.attempts_left)} تلاش دیگر باقی مانده است."
+
+    challenge.attempts_left = 0
+    challenge.failed_attempts = 0
+    challenge.locked_until = None
+    challenge.save(update_fields=["attempts_left", "failed_attempts", "locked_until"])
+    request.session.pop(SESSION_KEY, None)
+    return state, None
 
 
 @transaction.atomic
 def _verify(request, binding):
-    state = _consume_code(request, binding)
-    if not state:
-        return None
+    state, error = _consume_code(request, binding)
+    if error:
+        return None, error
     if binding:
         if request.user.pk != state["owner"]:
-            return None
+            return None, INVALID_CODE
         try:
             with transaction.atomic():
                 mobile, _ = VerifiedMobile.objects.get_or_create(user=request.user, defaults={"phone": state["phone"]})
         except IntegrityError:
-            return None
-        return request.user if mobile.phone == state["phone"] else None
+            return None, INVALID_CODE
+        return (request.user, None) if mobile.phone == state["phone"] else (None, INVALID_CODE)
     verified = VerifiedMobile.objects.select_related("user").filter(phone=state["phone"]).first()
     if state.get("owner") is not None and (not verified or verified.user_id != state["owner"]):
-        return None
+        return None, INVALID_CODE
     if verified:
         user = verified.user
         if user.is_active and not user.is_staff and not user.is_superuser:
-            return user
-        return None
+            return user, None
+        return None, INVALID_CODE
 
     user = get_user_model().objects.create_user(username=f"customer-{secrets.token_hex(16)}")
     VerifiedMobile.objects.create(user=user, phone=state["phone"])
-    return user
+    return user, None
 
 
 @sensitive_post_parameters("phone", "code")
@@ -165,9 +198,10 @@ def mobile_login(request):
     pending_phone = state.get("phone") if state.get("binding") is binding else None
     action = request.POST.get("action")
     error = None
+    phone = pending_phone
     if available and request.method == "POST":
         if action == "verify":
-            user = _verify(request, binding)
+            user, error = _verify(request, binding)
             if user:
                 if not binding:
                     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
@@ -177,10 +211,9 @@ def mobile_login(request):
                 if url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
                     return redirect(next_url)
                 return redirect("account" if binding else "home")
-            error = INVALID_CODE
         elif action == "restart":
             request.session.pop(SESSION_KEY, None)
-            pending_phone = None
+            phone = pending_phone = None
         else:
             submitted_phone = request.POST.get("phone", "").translate(PHONE_DIRECTION_MARKS)
             phone = pending_phone if action == "resend" else iranian_mobile(submitted_phone)
@@ -192,8 +225,21 @@ def mobile_login(request):
                 error = _issue(request, phone, request.user.pk if binding else None, binding)
                 if not error:
                     pending_phone = phone
+    lock_seconds = resend_seconds = 0
+    if available and phone:
+        challenge = MobileChallenge.objects.filter(phone=phone).only("locked_until", "resend_after").first()
+        if challenge:
+            now = timezone.now()
+            lock_seconds = _seconds_remaining(challenge.locked_until, now)
+            resend_seconds = _seconds_remaining(challenge.resend_after, now)
+    timer_seconds = lock_seconds or resend_seconds
+    minutes, seconds = divmod(timer_seconds, 60)
     return render(request, "registration/mobile_login.html", {
         "available": available, "binding": binding, "pending_phone": pending_phone,
         "display_phone": pending_phone.replace("+98", "0", 1) if pending_phone else "",
+        "input_phone": phone.replace("+98", "0", 1) if phone else "",
         "error": error, "next": next_url, "action": action,
+        "lock_seconds": lock_seconds, "resend_seconds": resend_seconds,
+        "timer_seconds": timer_seconds,
+        "timer_text": f"{minutes:02d}:{seconds:02d}".translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")),
     })

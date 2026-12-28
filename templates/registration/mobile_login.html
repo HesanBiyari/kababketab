@@ -1,4 +1,5 @@
-{% extends 'store/base.html' %}
+{% extends 'store/base.html' %}{% load static %}
+{% block extra_head %}<script defer src="{% static 'store/mobile-login.js' %}"></script>{% endblock %}
 {% block title %}ورود و ثبت‌نام | کباب و کتاب{% endblock %}
 {% block content %}
 <section class="phone-auth" aria-labelledby="phone-auth-title">
@@ -16,11 +17,18 @@
       <p class="phone-auth-error" role="status">ورود پیامکی فعلاً در دسترس نیست.</p>
     {% else %}
       {% if pending_phone %}
-        <p>کد شش‌رقمی شمارهٔ <bdi dir="ltr">{{ display_phone }}</bdi> پنج دقیقه اعتبار دارد. اگر پیامک نرسید، پس از دو دقیقه دوباره درخواست دهید.</p>
+        <p>کد شش‌رقمی شمارهٔ <bdi dir="ltr">{{ display_phone }}</bdi> پنج دقیقه اعتبار دارد. اگر پیامک نرسید، پس از پایان شمارش معکوس کد تازه بگیرید.</p>
       {% else %}
         <p>شماره موبایل‌تان را وارد کنید تا کد تأیید را پیامک کنیم؛ اگر حساب نداشته باشید، ثبت‌نام خودکار انجام می‌شود.</p>
       {% endif %}
       {% if error %}<p class="phone-auth-error" id="phone-auth-error" role="alert">{{ error }}</p>{% endif %}
+      {% if timer_seconds %}
+      <p class="phone-auth-timer" data-otp-seconds="{{ timer_seconds }}" data-otp-state="{% if lock_seconds %}lock{% else %}resend{% endif %}">
+        {% if lock_seconds %}زمان باقی‌مانده تا رفع قفل{% else %}زمان باقی‌مانده تا درخواست کد جدید{% endif %}
+        <time dir="ltr">{{ timer_text }}</time>
+      </p>
+      {% endif %}
+      <p class="sr-only" data-otp-status role="status"></p>
       <form method="post" class="phone-auth-form">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">
@@ -30,14 +38,14 @@
             <input id="sms-code" name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9۰-۹٠-٩]{6}" placeholder="••••••" required {% if error and action == 'verify' %}aria-invalid="true" aria-describedby="phone-auth-error"{% endif %}>
             <div class="phone-auth-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
           </div>
-          <button class="phone-auth-submit" type="submit" name="action" value="verify">تأیید و ورود <span aria-hidden="true">←</span></button>
+          <button class="phone-auth-submit" type="submit" name="action" value="verify"{% if lock_seconds %} disabled data-otp-wait{% endif %}>تأیید و ورود <span aria-hidden="true">←</span></button>
         {% else %}
           <label for="sms-phone">شماره موبایل (با ۰۹)</label>
           <div class="phone-auth-field">
-            <input id="sms-phone" name="phone" type="tel" dir="ltr" autocomplete="tel" maxlength="24" placeholder="۰۹۱۲۳۴۵۶۷۸۹" required {% if error %}aria-invalid="true" aria-describedby="phone-auth-error"{% endif %}>
+            <input id="sms-phone" name="phone" value="{{ input_phone }}" type="tel" dir="ltr" autocomplete="tel" maxlength="24" placeholder="۰۹۱۲۳۴۵۶۷۸۹" required {% if error %}aria-invalid="true" aria-describedby="phone-auth-error"{% endif %}>
             <div class="phone-auth-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
           </div>
-          <button class="phone-auth-submit" type="submit">دریافت کد تأیید <span aria-hidden="true">←</span></button>
+          <button class="phone-auth-submit" type="submit"{% if lock_seconds or resend_seconds %} disabled data-otp-wait{% endif %}>دریافت کد تأیید <span aria-hidden="true">←</span></button>
         {% endif %}
       </form>
       {% if pending_phone %}
@@ -45,7 +53,7 @@
           {% csrf_token %}
           <input type="hidden" name="next" value="{{ next }}">
           <button name="action" value="restart">تغییر شماره</button>
-          <button name="action" value="resend">ارسال دوبارهٔ کد</button>
+          <button name="action" value="resend"{% if lock_seconds or resend_seconds %} disabled data-otp-wait{% endif %}>ارسال دوبارهٔ کد</button>
         </form>
       {% endif %}
     {% endif %}

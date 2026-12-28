@@ -22,14 +22,14 @@ from .sms import notify_order_status
 class SMSTests(TestCase):
     def test_domestic_login_number_is_displayed_and_both_forms_share_one_identity(self):
         route = reverse("login")
-        with patch("store.mobile_login.send_pattern") as send:
+        with patch("store.mobile_login.timezone.now", return_value=timezone.now()), patch("store.mobile_login.send_pattern") as send:
             response = self.client.post(route, {"phone": "\u200e۰۹۱۲-۳۴۵-۶۷۸۹\u200f"})
             self.assertContains(response, '<bdi dir="ltr">09123456789</bdi>', html=True)
             send.assert_called_once()
             pattern, recipient, params = send.call_args.args
             self.assertEqual((pattern, recipient), ("login", "+989123456789"))
             duplicate = Client().post(route, {"phone": "+989123456789"})
-            self.assertContains(duplicate, "دو دقیقه")
+            self.assertContains(duplicate, 'data-otp-seconds="60"')
             send.assert_called_once()
 
         self.assertRedirects(self.client.post(route, {"action": "verify", "code": params["code"]}), reverse("home"))
@@ -60,7 +60,7 @@ class SMSTests(TestCase):
             send.assert_not_called()
             self.client.post(route, data)
             response = Client().post(route, {**data, "phone": "+989123456789"})
-            self.assertContains(response, "دو دقیقه")
+            self.assertContains(response, 'data-otp-state="resend"')
             now = timezone.now()
             MobileChallenge.objects.update(resend_after=now, send_attempts=[
                 (now - timedelta(minutes=3 * i)).timestamp() for i in range(1, 11)
@@ -136,21 +136,48 @@ class SMSTests(TestCase):
         self.assertContains(response, "درخواست‌های پیامک از این اتصال زیاد بوده است")
 
     @override_settings(RATELIMIT_RULES={})
-    def test_verification_limit_applies_across_resends(self):
+    def test_phone_lock_is_shared_across_resends_sessions_and_phone_spellings(self):
         route = reverse("login")
         phone = "09123456789"
-        with patch("store.middleware.time", return_value=1000), patch("store.mobile_login.send_pattern") as send:
+        start = timezone.now()
+        other = Client()
+        with patch("store.mobile_login.timezone.now", return_value=start) as now, patch(
+            "store.mobile_login.send_pattern",
+        ) as send, patch("store.mobile_login.secrets.randbelow", return_value=123456):
             self.client.post(route, {"phone": phone})
-            for attempt in range(12):
-                if attempt in (5, 10):
-                    MobileChallenge.objects.update(resend_after=timezone.now())
-                    self.client.post(route, {"action": "resend"})
-                code = send.call_args.args[2]["code"]
-                wrong = "111111" if code != "111111" else "222222"
-                self.client.post(route, {"action": "verify", "code": wrong})
-            self.client.post(route, {"action": "verify", "code": code})
-        self.assertFalse(VerifiedMobile.objects.exists())
-        self.assertNotIn("_auth_user_id", self.client.session)
+            for attempt in range(1, 5):
+                response = self.client.post(route, {"action": "verify", "code": "111111"})
+                self.assertContains(response, "کد اشتباه است")
+                self.assertNotContains(response, 'data-otp-state="lock"')
+                self.assertEqual(MobileChallenge.objects.get().failed_attempts, attempt)
+
+            now.return_value = start + timedelta(seconds=60)
+            second = other.post(route, {"phone": "۰۰۹۸-۹۱۲-۳۴۵-۶۷۸۹"})
+            self.assertContains(second, 'id="sms-code"')
+            self.assertEqual(send.call_count, 2)
+            fifth = other.post(route, {"action": "verify", "code": "111111"})
+            self.assertContains(fifth, 'data-otp-state="lock"')
+            self.assertContains(fifth, 'data-otp-seconds="1200"')
+            self.assertEqual(MobileChallenge.objects.get().locked_until, now.return_value + timedelta(minutes=20))
+
+            for browser, payload in (
+                (self.client, {"action": "verify", "code": "123456"}),
+                (other, {"action": "resend"}),
+                (Client(), {"phone": "۹۸۹۱۲۳۴۵۶۷۸۹"}),
+            ):
+                self.assertContains(browser.post(route, payload), 'data-otp-state="lock"')
+            self.assertEqual(send.call_count, 2)
+
+            now.return_value += timedelta(minutes=20)
+            available = other.post(route, {"action": "resend"})
+            self.assertNotContains(available, 'data-otp-state="lock"')
+            challenge = MobileChallenge.objects.get()
+            self.assertEqual(challenge.failed_attempts, 0)
+            self.assertIsNone(challenge.locked_until)
+            other.post(route, {"action": "verify", "code": "111111"})
+            self.assertEqual(MobileChallenge.objects.get().failed_attempts, 1)
+            self.assertRedirects(other.post(route, {"action": "verify", "code": "۱۲۳۴۵۶"}), reverse("home"))
+            self.assertEqual(MobileChallenge.objects.get().failed_attempts, 0)
 
     def test_customer_otp_does_not_authenticate_staff(self):
         staff = get_user_model().objects.create_user(username="staff", is_staff=True)
