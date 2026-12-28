@@ -51,10 +51,11 @@
       .top, .booklist li, .shipping { break-inside: avoid; }
     }
   </style>
+  <script src="{% static 'admin/order-postal-label.js' %}?v=isolated-print" defer></script>
 </head>
 <body>
   <nav class="toolbar">
-    <button type="button" onclick="window.print()">چاپ برچسب پستی</button>
+    <button type="button" id="print-labels">چاپ برچسب پستی</button>
     <a href="{% url 'admin:store_order_change' order.pk %}">بازگشت به سفارش</a>
   </nav>
 
