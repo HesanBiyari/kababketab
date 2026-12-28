@@ -6,6 +6,7 @@ import requests
 
 
 ADMIN_CAPTCHA_SESSION_KEY = "admin_captcha_user"
+ADMIN_PANEL_SESSION_KEY = "admin_panel_user"
 
 
 class CaptchaAdminAuthenticationForm(AdminAuthenticationForm):

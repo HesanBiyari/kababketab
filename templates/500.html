@@ -1,0 +1,13 @@
+{% load static %}
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>خطای موقت | کباب و کتاب</title><link rel="stylesheet" href="{% static 'store/featured-bestseller.css' %}"></head>
+<body>
+  <main class="store-error">
+    {% include 'store/_varaq.html' with pose='seek' only %}
+    <h1>مشکلی در بارگذاری صفحه پیش آمد</h1>
+    <p>کمی بعد دوباره امتحان کنید.</p>
+    <a href="/">بازگشت به خانه</a>
+  </main>
+</body>
+</html>

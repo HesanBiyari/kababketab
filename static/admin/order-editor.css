@@ -118,6 +118,7 @@
 .order-items-panel .inline-group input[type="number"] { box-sizing: border-box; width: 7rem; }
 .order-product img { object-fit: contain; }
 .order-product small { display: block; }
+a.order-product { color: #105b53; text-decoration: underline; text-underline-offset: .2em; }
 .order-totals {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

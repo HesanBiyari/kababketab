@@ -1,8 +1,15 @@
-{% extends "store/base.html" %}{% load fa book_media seo %}{% block title %}{{ book|catalog_title }} | کباب و کتاب{% endblock %}{% block meta_description %}{{ book|catalog_title }}{% if book.author %}، نوشتهٔ {{ book.author }}{% endif %}. {% if not request.catalog_mode and book.stock %}قیمت {{ book.current_price|fa_num }} تومان؛ {% endif %}مشاهده مشخصات، موجودی و دیدگاه‌ها.{% endblock %}{% block extra_head %}
+{% extends "store/base.html" %}{% load fa book_media seo static %}{% block title %}{{ book|catalog_title }} | کباب و کتاب{% endblock %}{% block meta_description %}{{ book|catalog_title }}{% if book.author %}، نوشتهٔ {{ book.author }}{% endif %}. {% if not request.catalog_mode and book.stock %}قیمت {{ book.current_price|fa_num }} تومان؛ {% endif %}مشاهده مشخصات، موجودی و دیدگاه‌ها.{% endblock %}{% block extra_head %}
 <meta property="og:type" content="book"><meta property="og:title" content="{{ book|catalog_title }}">
 {% if cover_absolute_url %}<meta property="og:image" content="{{ cover_absolute_url }}">{% endif %}
 <script type="application/ld+json">{% product_data %}</script>
+{% if admin_edit_url %}<link rel="stylesheet" href="{% static 'store/featured-bestseller.css' %}">{% endif %}
 {% endblock %}{% block content %}
+{% if admin_edit_url %}
+<aside class="book-admin-toolbar" aria-label="مدیریت محصول">
+  <strong>مدیریت محصول</strong>
+  <a class="btn outline" href="{{ admin_edit_url }}">ویرایش اطلاعات این کتاب</a>
+</aside>
+{% endif %}
 <nav class="crumb"><a href="{% url 'home' %}">خانه</a> » <a href="{% url 'book_list' %}">فروشگاه</a>{% if book.publisher %} » <a href="{% url 'publisher_detail' book.publisher.slug %}">{{ book.publisher }}</a>{% endif %} » {{ book.title }}</nav>
 <div class="bookgrid search-results">
   {% include "store/_search_book_row.html" with selected_edition=True %}

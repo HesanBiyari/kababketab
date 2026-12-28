@@ -1,0 +1,8 @@
+{% if item.book_id and can_change_order_books %}
+<a class="order-product" href="{% url 'admin:store_book_change' item.book_id %}">
+{% else %}
+<span class="order-product">
+{% endif %}
+  {% if item.book.cover_url %}<img src="{{ item.book.cover_url }}" alt="" width="34" height="48">{% endif %}
+  <span>{{ item.title_snapshot|default:"—" }}{% if item.book_id %}<small>شناسه: {{ item.book.code|default:item.book_id }}</small>{% endif %}</span>
+{% if item.book_id and can_change_order_books %}</a>{% else %}</span>{% endif %}
