@@ -3,6 +3,8 @@ from django.http import HttpResponse
 from django.urls import reverse
 
 from .models import Book, Publisher, StorePage
+from .public_topics import PUBLIC_TOPICS
+from .templatetags.seo import PUBLIC_PAGES
 
 
 class BookSitemap(Sitemap):
@@ -24,18 +26,22 @@ class PageSitemap(Sitemap):
     limit = 5000
 
     def items(self):
-        return StorePage.objects.filter(is_published=True).order_by("pk").only("slug")
+        published = StorePage.objects.filter(is_published=True).order_by("pk").values_list("slug", flat=True)
+        return [*(reverse(name) for name in PUBLIC_PAGES),
+                *(reverse("store_page_detail", args=[slug]) for slug in published)]
 
-    def location(self, page):
-        return reverse("store_page_detail", args=[page.slug])
+    def location(self, path):
+        return path
 
 
 class CatalogSitemap(Sitemap):
     def items(self):
-        return ["home", "book_list", "publisher_list", "about", "contact", "shipping_info", "return_policy"]
+        return [reverse(name) for name in ("home", "book_list", "publisher_list")] + [
+            reverse("book_list", query={"category": slug}) for slug in PUBLIC_TOPICS
+        ]
 
-    def location(self, name):
-        return reverse(name)
+    def location(self, path):
+        return path
 
 
 sitemaps = {"catalog": CatalogSitemap, "books": BookSitemap, "publishers": PublisherSitemap, "pages": PageSitemap}

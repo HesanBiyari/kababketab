@@ -1,7 +1,7 @@
 {% extends "store/base.html" %}{% load fa static book_media %}
 {% block title %}{{ page_title }}{% endblock %}
-{% block extra_head %}<meta property="og:title" content="{{ page_title }}">{% endblock %}
-{% block meta_description %}کتاب‌های تازه، پرفروش و پیشنهادهای کباب و کتاب را پیدا کن؛ مشخصات کامل{% if not request.catalog_mode %}، قیمت روز و خرید آنلاین با ارسال به سراسر ایران{% endif %}.{% endblock %}
+
+
 {% block content %}
 <section class="home-hero" aria-labelledby="home-title" data-motion-scene>
   <div class="motion-scenery" aria-hidden="true">
@@ -19,14 +19,14 @@
       <a class="showcase-cover" data-slot="{{ forloop.counter0 }}" data-book-link
          data-title="{{ book|catalog_title }}" {% if not request.catalog_mode %}data-price="{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}"{% endif %}
          href="{{ book.get_absolute_url }}">
-        <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" decoding="async">
+        <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" width="160" height="240" decoding="async">
       </a>
       {% endfor %}
     </div>
     {% with book=showcase.0 %}
     <div class="showcase-caption">
       <a data-showcase-title href="{{ book.get_absolute_url }}">{% include "store/_book_title.html" %}</a>
-      {% if request.catalog_mode %}<a data-showcase-more href="{{ book.get_absolute_url }}">اطلاعات بیشتر</a>{% else %}<span data-showcase-price>{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}</span>{% endif %}
+      {% if request.catalog_mode %}<a data-showcase-more href="{{ book.get_absolute_url }}">اطلاعات بیشتر<span class="sr-only" data-showcase-more-title> دربارهٔ {{ book|catalog_title }}</span></a>{% else %}<span data-showcase-price>{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}</span>{% endif %}
       {% if showcase|length > 1 %}
       <span class="showcase-position" data-showcase-position>۱ / {{ showcase|length|fa_num }}</span>
       {% endif %}
@@ -49,7 +49,7 @@
   </a>
   <a class="store-benefit benefit-details" href="{% url 'book_list' %}">
     <span class="benefit-icon">{% include 'store/_icon.html' with icon='book' only %}</span>
-    <strong>اطلاعات کامل کتاب</strong><small>مشخصات و قیمت کتاب‌ها</small>
+    <strong>اطلاعات کامل کتاب</strong><small>مشخصات و وضعیت موجودی کتاب‌ها</small>
   </a>
   <a class="store-benefit benefit-selection" href="{% url 'book_list' %}">
     <span class="benefit-icon">{% include 'store/_icon.html' with icon='shelves' only %}</span>

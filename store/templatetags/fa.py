@@ -12,6 +12,11 @@ register.filter(publisher_display_name)
 _DIGIT_MAP = str.maketrans("0123456789,", "۰۱۲۳۴۵۶۷۸۹٬")
 
 
+@register.filter
+def fa_digits(value):
+    return str(value).translate(str.maketrans("0123456789.", "۰۱۲۳۴۵۶۷۸۹٫"))
+
+
 @register.filter(is_safe=True)
 def fa_num(value):
     """قیمت با جداکنندهٔ هزارگان و ارقام فارسی؛ مثل ۵۷۰,۰۰۰."""

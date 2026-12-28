@@ -1,0 +1,113 @@
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sectionhead > a, .main .btn.outline { color: #155e58; }
+.main .btn.outline:is(:hover, :focus-visible) { color: #104c47; }
+.bookinfo .book-latin-title { color: #5a6464; }
+.book-stock {
+  display: inline-flex;
+  width: fit-content;
+  margin-block: .2rem;
+  padding: .08rem .55rem;
+  border-radius: .4rem;
+  background: #f1e7eb;
+  color: #762943;
+  font-size: .78rem;
+  font-weight: 700;
+}
+.book-stock.is-available { color: #185943; background: #e4f2e9; }
+.stock-help a { color: #155e58; text-decoration: underline; }
+.search-results .search-book[data-selected-edition] {
+  grid-template-columns: clamp(95px, 16vw, 155px) minmax(0, 1fr);
+  grid-template-areas: "cover info" "cover facts" "cover purchase";
+  grid-template-rows: auto auto 1fr;
+  align-items: start;
+  gap: .55rem 1rem;
+}
+[data-selected-edition] .search-book-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: .25rem .75rem;
+  padding: .45rem 0 0;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+}
+[data-selected-edition] .search-book-facts:empty,
+[data-selected-edition] .search-book-purchase:empty { display: none; }
+[data-selected-edition] .search-book-purchase { align-self: start; }
+
+.header-account .support-dock {
+  position: static;
+  inset: auto;
+  inline-size: 44px;
+  block-size: 44px;
+  box-sizing: border-box;
+  padding: 0;
+  justify-content: center;
+  flex: none;
+  box-shadow: none;
+}
+body:has(.support-chat[open]) .support-dock { visibility: hidden; }
+
+@media (min-width: 1320px) {
+  .header-account .support-dock {
+    position: fixed;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 620px) {
+  .topbar { padding-block: 0; }
+  .topbar .topbar-stock { display: none; }
+  .topbar-phones a {
+    display: inline-flex;
+    min-block-size: 44px;
+    align-items: center;
+    padding-inline: .4rem;
+  }
+  body > .storefront-sticky { position: sticky; top: 0; }
+  .storefront-sticky .header { padding-block: 2px 6px; gap: 3px 8px; }
+  .header .brand { display: flex; align-items: center; min-block-size: 44px; }
+  .header .brand-logo { width: 120px; }
+  .storefront-sticky .header .search { height: 44px; }
+  .storefront-nav .navlinks { flex-wrap: nowrap; gap: .2rem; padding-block: 0; }
+  .storefront-nav .navlinks > :is(.about-dropdown, a.nav-wallet, a.nav-extra) { display: none; }
+  .storefront-nav .navlinks > :is(a, .catalog-trigger) { min-width: 44px; min-height: 44px; flex: none; }
+  .storefront-nav .navlinks > a { padding-inline: .55rem; font-size: .8rem; }
+  .shopsidebar.filter-panel { padding: .75rem; }
+  .shopsidebar.filter-panel:not([open]) { padding-block: 0; }
+  .filter-panel > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 50px;
+    padding-block: 0;
+    list-style: none;
+  }
+  .filter-panel > summary::-webkit-details-marker { display: none; }
+  .filter-panel > summary::after { content: ""; width: .55rem; height: .55rem; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+  .filter-panel[open] > summary::after { transform: rotate(135deg); }
+  .filter-panel .sidelinks a { min-block-size: 44px; display: flex; align-items: center; }
+}
+@media (max-width: 500px) {
+  .search-results .search-book[data-selected-edition] {
+    grid-template-columns: 90px minmax(0, 1fr);
+    grid-template-areas: "cover info" "facts facts" "purchase purchase";
+  }
+  [data-selected-edition] .search-book-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-height: 440px) {
+  body > .storefront-sticky { position: relative; }
+}
+.phone-auth-timer time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.phone-auth button:disabled { cursor: default; opacity: .65; }
+.reading .faq-list details { margin-block: .35rem; padding: 0; }
+.reading .faq-list summary { min-block-size: 44px; padding: .45rem .8rem; line-height: 1.65; }
+.reading .faq-list details > p { margin: 0; padding: .45rem .85rem .65rem; }

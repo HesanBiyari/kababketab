@@ -1,6 +1,7 @@
 from . import mellat
 from django.urls import path
 from django.contrib.auth import views as auth_views
+from django.views.generic import RedirectView
 from . import sep, views
 from .mobile_login import LegacyAccountLogin, mobile_login
 urlpatterns = [
@@ -22,7 +23,7 @@ urlpatterns = [
  path("books/edition/<int:edition_id>/<slug:edition_label>/", views.book_detail, name="book_permalink_pending"),
  path("cart/",views.cart_detail,name="cart"), path("cart/add/<int:book_id>/",views.cart_add,name="cart_add"), path("cart/update/<int:book_id>/",views.cart_update,name="cart_update"), path("cart/remove/<int:book_id>/",views.cart_remove,name="cart_remove"), path("checkout/",views.checkout,name="checkout"),
  path("orders/track/",views.order_lookup,name="order_lookup"), path("orders/confirmation/",views.order_confirmation,name="order_confirmation"),
- path("faq/",views.faq,name="faq"), path("about-us/",views.about,name="about"), path("contactus/",views.contact,name="contactus"), path("terms-and-conditions/",views.terms,name="terms"), path("podcast/",views.podcast,name="podcast"), path("tracking/",views.postal_tracking,name="postal_tracking"),
+ path("faq/",views.faq,name="faq"), path("about-us/",views.about,name="about"), path("contactus/", RedirectView.as_view(pattern_name="contact", permanent=True, query_string=True), name="contactus"), path("terms-and-conditions/",views.terms,name="terms"), path("podcast/",views.podcast,name="podcast"), path("tracking/",views.postal_tracking,name="postal_tracking"),
  path("orders/<int:order_id>/invoice/", views.order_invoice, name="order_invoice"),
  path("support/messages/", views.support_messages, name="support_messages"),
  path("support/t/<int:pk>/", views.support_ticket_detail, name="support_ticket_detail"),

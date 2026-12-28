@@ -4,6 +4,7 @@ from django.conf import settings
 
 from .models import Book, Category, StoreNavLink, StorePage, StoreSetting
 from .public_topics import TOPIC_GROUPS
+from .return_policy import RETURN_WINDOW_DAYS
 from .sms import configured
 
 
@@ -37,12 +38,17 @@ def site_context(request):
         link for link in StoreNavLink.objects.filter(is_active=True)
         if not (urlsplit(link.url).path.rstrip("/") + "/").startswith(retired_paths)
     ]
+    for link in nav_links:
+        address = urlsplit(link.url)
+        if address.netloc in {"", request.get_host()} and address.path.rstrip("/") == "/contactus":
+            link.url = address._replace(path="/contact/").geturl()
     return {
         "footer_categories": Category.objects.filter(parent__isnull=True).order_by("name")[:8],
         "catalog_menu_groups": TOPIC_GROUPS,
         "main_nav_links": nav_links,
         "main_nav_pages": StorePage.objects.filter(is_published=True, show_in_nav=True),
         "store_settings": settings_obj,
+        "return_window_days": RETURN_WINDOW_DAYS,
         "sms_login_enabled": configured(settings.IPPANEL_LOGIN_PATTERN),
     }
 

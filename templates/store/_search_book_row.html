@@ -3,7 +3,7 @@
 <article class="bookcard search-book"{% if selected_edition %} data-selected-edition aria-labelledby="selected-book-title"{% endif %}>
   <a class="cover" {% if selected_edition %}data-product-cover{% if book.cover_url %} href="{{ book.cover_url }}" target="_blank" rel="noopener"{% endif %}{% else %}data-book-link href="{{ book_url }}"{% endif %} aria-label="{% if selected_edition %}جلد {% endif %}{{ book.title }}">
     {% if book.cover_url %}
-      <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" {% if selected_edition %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
+      <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" width="160" height="240" {% if selected_edition %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
     {% else %}
       <span class="coverplaceholder">{% include 'store/_icon.html' with icon='book' only %}</span>
     {% endif %}
@@ -14,24 +14,26 @@
     {% else %}
       <h3><a href="{{ book_url }}">{% include "store/_book_title.html" %}</a></h3>
     {% endif %}
+    {% include "store/_book_stock.html" %}
+    {% if selected_edition and not book.stock %}<p class="stock-help">برای استعلام موجودی <a href="{% url 'contact' %}">با پشتیبانی تماس بگیرید</a>.</p>{% endif %}
     {% if book.title_latin %}<p class="book-latin-title" dir="ltr">{{ book.title_latin }}</p>{% endif %}
     {% if book.author %}<p>نویسنده <b>{{ book.author.name }}</b></p>{% endif %}
+    {% if selected_edition and book.publisher %}<p>ناشر <a href="{% url 'publisher_detail' book.publisher.slug %}">{{ book.publisher.name }}</a></p>{% endif %}
     {% if book.translator %}<p>مترجم <b>{{ book.translator }}</b></p>{% endif %}
     {% if selected_edition and rating_count %}
-      <p><span class="stars" aria-label="امتیاز {{ rating_avg|floatformat:1 }} از ۵">{% for _ in '12345' %}{% if forloop.counter <= rating_floor %}★{% else %}☆{% endif %}{% endfor %}</span> <b>{{ rating_avg|floatformat:1 }}</b> از ۵ <span class="muted">({{ rating_count }} دیدگاه)</span></p>
+      <p><span class="stars" aria-label="امتیاز {{ rating_avg|floatformat:1|fa_digits }} از ۵">{% for _ in '12345' %}{% if forloop.counter <= rating_floor %}★{% else %}☆{% endif %}{% endfor %}</span> <b>{{ rating_avg|floatformat:1|fa_digits }}</b> از ۵ <span class="muted">({{ rating_count|fa_num }} دیدگاه)</span></p>
     {% endif %}
   </div>
   <dl class="search-book-facts">
-    {% if book.code %}<div><dt>کد کتاب</dt><dd><bdi>{{ book.code }}</bdi></dd></div>{% endif %}
+    {% if book.code %}<div><dt>کد کتاب</dt><dd><bdi>{{ book.code|fa_digits }}</bdi></dd></div>{% endif %}
     {% if book.isbn %}<div><dt>شابک</dt><dd><bdi>{{ book.isbn }}</bdi></dd></div>{% endif %}
-    {% if book.format_size %}<div><dt>قطع</dt><dd>{{ book.format_size }}</dd></div>{% endif %}
+    {% if book.format_size %}<div><dt>قطع</dt><dd>{{ book.format_size|fa_digits }}</dd></div>{% endif %}
     {% if book.pages %}<div><dt>تعداد صفحات</dt><dd>{{ book.pages|fa_num }}</dd></div>{% endif %}
-    {% if book.publication_year %}<div><dt>سال انتشار</dt><dd>{{ book.publication_year|stringformat:"d" }}</dd></div>{% endif %}
-    {% if book.cover_type %}<div><dt>نوع جلد</dt><dd>{{ book.cover_type }}</dd></div>{% endif %}
+    {% if book.publication_year %}<div><dt>سال انتشار</dt><dd>{{ book.publication_year|stringformat:"d"|fa_digits }}</dd></div>{% endif %}
+    {% if book.cover_type %}<div><dt>نوع جلد</dt><dd>{{ book.cover_type|fa_digits }}</dd></div>{% endif %}
     {% if book.edition_number %}<div><dt>نوبت چاپ</dt><dd>{{ book.edition_number|fa_num }}</dd></div>{% endif %}
   </dl>
   <div class="search-book-purchase">
-    {% if not book.stock %}<span class="search-book-availability">ناموجود</span>{% elif not request.catalog_mode %}<span class="search-book-availability is-available">موجود</span>{% endif %}
     {% if book.stock and not request.catalog_mode %}
       <div class="price">
         {% if book.discount_amount %}<del>{{ book.price|fa_num }} تومان</del>{% endif %}
@@ -52,7 +54,7 @@
     {% elif selected_edition %}
       {% if not request.catalog_mode %}<a class="btn outline" href="tel:02166410976" aria-label="استعلام تلفنی موجودی {{ book.title }}">استعلام تلفنی موجودی</a>{% endif %}
     {% else %}
-      <a class="btn outline" href="{{ book_url }}">اطلاعات بیشتر</a>
+      <a class="btn outline" href="{{ book_url }}">اطلاعات بیشتر<span class="sr-only"> دربارهٔ {{ book.title }}</span></a>
     {% endif %}
     {% if selected_edition and not request.catalog_mode %}
       <p class="product-policy"><a href="{% url 'shipping_info' %}">ارسال و تحویل</a> · <a href="{% url 'return_policy' %}">شرایط مرجوعی</a></p>

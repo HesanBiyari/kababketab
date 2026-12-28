@@ -1,6 +1,6 @@
 {% extends 'store/base.html' %}{% load fa %}
 {% block title %}{% if query %}جست‌وجوی «{{ query }}»{% elif selected_category_obj %}{{ selected_category_obj.name }} | خرید کتاب{% else %}خرید کتاب | فروشگاه اینترنتی کباب و کتاب{% endif %}{% endblock %}
-{% block meta_description %}{% if selected_category_obj %}خرید آنلاین کتاب‌های {{ selected_category_obj.name }} با تخفیف و ارسال سریع از کتابفروشی کباب و کتاب.{% else %}فروشگاه اینترنتی کباب و کتاب؛ خرید آنلاین کتاب با تخفیف، فیلتر موضوع، ناشر، سال انتشار و قیمت.{% endif %}{% endblock %}
+
 {% block content %}
 <div class="crumb"><a href="{% url 'home' %}">خانه</a> » <a href="{% url 'book_list' %}">فروشگاه</a>{% if selected_category_obj %} » {{ selected_category_obj.name }}{% endif %}</div>
 <div class="pagehead" style="padding-top:6px">

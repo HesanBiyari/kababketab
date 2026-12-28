@@ -1,4 +1,5 @@
 import re
+from datetime import timedelta
 from django.http import Http404
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -16,11 +17,14 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 from .book_titles import catalog_title
 from .catalog_search import persian_field, ranked_books, search_text
+from .faq_content import faq_content
 from .forms import AccountProfileForm, DeliveryAddressForm, CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Book, BookShelf, BookShelfItem, Category, DeliveryAddress, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
 from .invoices import invoice_response
 from .public_topics import PUBLIC_TOPICS, TOPIC_GROUPS, topic_category_ids
+from .return_policy import RETURN_WINDOW_DAYS
+from .templatetags.fa import fa_num
 from .shipping import DESCRIPTIONS, METHODS, POSTAL, shipping_available, shipping_cost
 from .sms import notify_order_status
 import secrets
@@ -342,7 +346,7 @@ def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_l
     rating_count = len(ratings)
     rating_value = sum(ratings) / rating_count if rating_count else 0
     return render(request, "store/book_detail.html", {
-        "book": book, "form": form, "editions": editions, "edition_page": edition_page,
+        "book": book, "form": form, "has_description": bool(book.description.strip()), "editions": editions, "edition_page": edition_page,
         "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count,
         "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "",
         "canonical_url": request.build_absolute_uri(book.get_absolute_url()),
@@ -712,13 +716,18 @@ def order_invoice(request, order_id):
 def order_lookup(request):
     order=None; error=""
     code=request.POST.get("code", "")[:64].strip().upper(); phone=normalize_phone(request.POST.get("phone", "")[:40])
-    if code and phone:
-        order=Order.objects.filter(tracking_code=code,phone=phone).prefetch_related("items").first()
-        if not order: error="سفارشی با این کد و شماره تماس پیدا نشد."
+    if request.method == "POST":
+        if not code or not phone:
+            error = "کد سفارش و شماره موبایل را وارد کنید."
+        else:
+            order = Order.objects.filter(tracking_code=code, phone=phone).prefetch_related("items").first()
+            if not order:
+                error = "سفارشی با این کد و شماره موبایل پیدا نشد."
     return render(request,"store/order_lookup.html",{"order":order,"error":error})
 
 def faq(request):
-    return render(request, "store/faq.html")
+    groups, schema = faq_content(getattr(request, "catalog_mode", False))
+    return render(request, "store/faq.html", {"faq_groups": groups, "faq_schema": schema})
 
 
 def about(request): return render(request, "store/about.html")
@@ -812,8 +821,8 @@ def return_request(request):
         order=Order.objects.select_for_update().filter(tracking_code=form.cleaned_data["tracking_code"].strip().upper(),phone=normalize_phone(form.cleaned_data["phone"])).first()
         if not order:
             form.add_error(None,"سفارشی با این کد و شماره موبایل پیدا نشد.")
-        elif order.received_at and (timezone.now()-order.received_at).days>10:
-            form.add_error(None,"مهلت ثبت درخواست مرجوعی (۱۰ روز پس از دریافت) گذشته است.")
+        elif order.received_at and timezone.now() > order.received_at + timedelta(days=RETURN_WINDOW_DAYS):
+            form.add_error(None, f"مهلت ثبت درخواست مرجوعی ({fa_num(RETURN_WINDOW_DAYS)} روز پس از دریافت) گذشته است.")
         elif ReturnRequest.objects.filter(order=order, approved=False).exists():
             form.add_error(None, "درخواست مرجوعی این سفارش در حال بررسی است.")
         else:

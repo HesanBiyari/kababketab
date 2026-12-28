@@ -25,6 +25,7 @@
     const title = showcase.querySelector("[data-showcase-title]");
     const price = showcase.querySelector("[data-showcase-price]");
     const more = showcase.querySelector("[data-showcase-more]");
+    const moreTitle = more?.querySelector("[data-showcase-more-title]");
     const position = showcase.querySelector("[data-showcase-position]");
     const number = new Intl.NumberFormat("fa-IR");
     const rotate = () => {
@@ -36,6 +37,7 @@
       title.textContent = active.dataset.title;
       if (price) price.textContent = active.dataset.price;
       if (more) more.href = active.href;
+      if (moreTitle) moreTitle.textContent = " دربارهٔ " + active.dataset.title;
       position.textContent = `${number.format(covers.indexOf(active) + 1)} / ${number.format(covers.length)}`;
       if (!reduced.matches) {
         showcase.classList.remove("stage-changed");

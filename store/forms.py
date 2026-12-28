@@ -187,8 +187,16 @@ class TicketForm(forms.ModelForm):
         labels = {"subject":"موضوع", "message":"متن پیام"}
 
 class ReturnRequestForm(forms.ModelForm):
-    tracking_code = forms.CharField(label="کد سفارش", max_length=24)
-    phone = forms.CharField(label="شماره موبایل سفارش")
+    tracking_code = forms.CharField(
+        label="کد سفارش", max_length=24,
+        error_messages={"required": "کد سفارش را وارد کنید."},
+        widget=forms.TextInput(attrs={"dir": "ltr", "autocapitalize": "characters", "spellcheck": "false"}),
+    )
+    phone = forms.CharField(
+        label="شماره موبایل سفارش", max_length=40,
+        error_messages={"required": "شماره موبایل سفارش را وارد کنید."},
+        widget=forms.TextInput(attrs={"type": "tel", "inputmode": "numeric", "autocomplete": "tel", "dir": "ltr"}),
+    )
     class Meta:
         model = ReturnRequest
         fields = ("reason",)
