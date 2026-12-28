@@ -170,8 +170,13 @@ def gateway_page(request, token):
     return response
 
 
-def result_page(request, state, rrn="", order_code="", wallet_topup=False):
-    return render(request, "store/sep_result.html", {"state": state, "rrn": rrn, "order_code": order_code, "wallet_topup": wallet_topup})
+def result_page(request, state, rrn="", *, order=None, wallet_topup=False):
+    return render(request, "store/sep_result.html", {
+        "state": state, "rrn": rrn, "wallet_topup": wallet_topup,
+        "order_code": order.tracking_code if order else "",
+        "invoice_url": reverse("order_invoice", args=[order.pk]) if order and state == "paid" else "",
+        "order_url": reverse("checkout", query={"order": order.pk}) if order else reverse("order_confirmation"),
+    })
 
 
 def verify(payment_id):
@@ -281,6 +286,6 @@ def callback(request, key):
     payment = verify(payment.pk)
     return result_page(
         request, payment.state, payment.rrn,
-        payment.order.tracking_code if payment.order_id else "",
+        order=payment.order if payment.order_id else None,
         wallet_topup=bool(payment.topup_user_id),
     )

@@ -1,0 +1,19 @@
+{% load static %}
+{{ extras_form.payment_method.errors }}
+{% if gateways %}
+<div class="checkout-gateways">
+  {% for radio in extras_form.payment_method %}
+  <label for="{{ radio.id_for_label }}">
+    {{ radio.tag }}
+    {% if radio.data.value == "sep" %}
+    <img src="{% static 'store/gateway-saman.png' %}" alt="" width="72" height="42">
+    {% else %}
+    <img src="{% static 'store/gateway-behpardakht.png' %}" alt="" width="72" height="42">
+    {% endif %}
+    <span>{{ radio.choice_label }}</span>
+  </label>
+  {% endfor %}
+</div>
+{% else %}
+<p>درگاه‌های بانکی فعلاً در دسترس نیستند.</p>
+{% endif %}

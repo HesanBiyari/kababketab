@@ -1,0 +1,33 @@
+{% load fa %}
+<section class="summary orderresult">
+  <h1>سفارش {{ existing_order.tracking_code }}</h1>
+  <p>وضعیت سفارش {{ existing_order.get_status_display }}</p>
+  <p>نام تحویل‌گیرنده {{ existing_order.customer_name }}</p>
+  <p>روش دریافت {{ existing_order.get_shipping_method_display }}</p>
+  {% for item in existing_order.items.all %}
+  <p>{{ item.title_snapshot }} × {{ item.quantity|fa_num }} <b>{{ item.unit_price|fa_num }} تومان</b></p>
+  {% endfor %}
+  <hr>
+  <p>جمع کتاب‌ها <b>{{ existing_order.subtotal|fa_num }} تومان</b></p>
+  {% if existing_order.coupon_discount %}
+  <p>تخفیف ثبت‌شده <b>− {{ existing_order.coupon_discount|fa_num }} تومان</b></p>
+  {% endif %}
+  <p>هزینهٔ ارسال <b>{{ existing_order.shipping_cost|fa_num }} تومان</b></p>
+  <p>جمع کل <b>{{ existing_order.total|fa_num }} تومان</b></p>
+  {% if existing_order.wallet_amount %}
+  <p>پرداخت‌شده از کیف پول <b>{{ existing_order.wallet_amount|fa_num }} تومان</b></p>
+  {% endif %}
+  {% if payable %}
+  <p>ماندهٔ قابل پرداخت <b>{{ existing_order.remaining_payment|fa_num }} تومان</b></p>
+  <form method="post">
+    {% csrf_token %}
+    <fieldset class="checkout-payment">
+      <legend>درگاه پرداخت</legend>
+      {% include "store/_checkout_gateways.html" %}
+    </fieldset>
+    {% if gateways %}<button class="btn" type="submit">پرداخت سفارش</button>{% endif %}
+  </form>
+  {% endif %}
+  <a class="btn outline" href="{% url 'order_lookup' %}?code={{ existing_order.tracking_code|urlencode }}">پیگیری سفارش</a>
+  <a class="btn outline" href="{% url 'order_invoice' existing_order.pk %}">مشاهده و ذخیرهٔ فاکتور</a>
+</section>

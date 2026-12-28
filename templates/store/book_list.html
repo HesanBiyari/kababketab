@@ -8,31 +8,29 @@
 <p>برای هر طعم و سلیقه‌ای کتاب داریم؛ فیلترها را امتحان کنید یا از مرتب‌سازی استفاده کنید.</p>
 </div>
 <div class="shoplayout">
-<details class="shopsidebar filter-panel" open>
+<details class="shopsidebar filter-panel">
 <summary>فیلتر کتاب‌ها</summary>
 <div class="sidelinks">
-<a href="{% url 'book_list' %}{% if category_query %}?{{ category_query }}{% endif %}" {% if not selected_category %}class="active" aria-current="page"{% endif %}>همهٔ موضوع‌ها</a>
+<a href="{{ request.path }}{% if category_query %}?{{ category_query }}{% endif %}" {% if not selected_category %}class="active" aria-current="page"{% endif %}>همهٔ موضوع‌ها</a>
 </div>
 {% for group in topic_groups %}
 <h3>{{ group.name }}</h3>
 <div class="sidelinks">
 {% for topic in group.topics %}
-<a href="{% url 'book_list' %}?{% if category_query %}{{ category_query }}&amp;{% endif %}category={{ topic.slug }}" {% if selected_category == topic.slug %}class="active" aria-current="page"{% endif %}>{{ topic.name }}</a>
+<a href="{{ request.path }}?{% if category_query %}{{ category_query }}&amp;{% endif %}category={{ topic.slug }}" {% if selected_category == topic.slug %}class="active" aria-current="page"{% endif %}>{{ topic.name }}</a>
 {% endfor %}
 </div>
 {% endfor %}
 <h3 style="margin-top:18px">دستهٔ سریع</h3>
 <div class="sidelinks">
-<a href="{% url 'book_list' %}?discounted=1" {% if discounted == '1' %}class="active"{% endif %}>{% include 'store/_icon.html' with icon='tag' only %} فقط تخفیف‌دارها</a>
-<a href="{% url 'book_list' %}?stock=1" {% if in_stock == '1' %}class="active"{% endif %}>✅ فقط موجودها</a>
+<a href="{{ request.path }}?{{ stock_query }}" {% if in_stock == '1' %}class="active"{% endif %}>✅ فقط موجودها</a>
 </div>
 <h3 style="margin-top:18px">فیلتر پیشرفته</h3>
-<form method="get" action="{% url 'book_list' %}">
-<a href="{% url 'book_list' %}">پاک کردن فیلترها</a>
+<form method="get" action="{{ request.path }}">
+<a href="{{ request.path }}{% if clear_query %}?{{ clear_query }}{% endif %}">پاک کردن فیلترها</a>
 <input type="hidden" name="q" value="{{ query }}">
-<input type="hidden" name="sort" value="{{ selected_sort }}">
+<input type="hidden" name="sort" value="{{ filter_sort }}">
 <input type="hidden" name="stock" value="{{ in_stock }}">
-<input type="hidden" name="discounted" value="{{ discounted }}">
 <div class="catalog-filter-field">
   <label for="filter-genre">ژانر کتاب</label>
   <select id="filter-genre" name="category">
@@ -56,18 +54,15 @@
 </form>
 </details>
 <div>
-<form method="get" action="{% url 'book_list' %}" class="sortbar">
+<div class="sortbar">
 <span>مرتب‌سازی:</span>
 <div class="sortlinks">
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=" {% if not selected_sort %}class="active"{% endif %}>{% if query %}مرتبط‌ترین{% else %}موجودها اول{% endif %}</a>
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=newest" {% if selected_sort == 'newest' %}class="active"{% endif %}>جدیدترین</a>
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=popular" {% if selected_sort == 'popular' %}class="active"{% endif %}>محبوب‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=" {% if not filter_sort %}class="active"{% endif %}>{% if query %}مرتبط‌ترین{% else %}موجودها اول{% endif %}</a>
 <a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=cheap" {% if selected_sort == 'cheap' %}class="active"{% endif %}>ارزان‌ترین</a>
 <a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=expensive" {% if selected_sort == 'expensive' %}class="active"{% endif %}>گران‌ترین</a>
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=rating" {% if selected_sort == 'rating' %}class="active"{% endif %}>بیشترین امتیاز</a>
 </div>
 <span class="count">{{ page_obj.paginator.count }} کتاب — صفحهٔ {{ page_obj.number }} از {{ page_obj.paginator.num_pages }}</span>
-</form>
+</div>
 <div class="bookgrid{% if query %} search-results{% endif %}">
 {% for book in books %}
   {% if query %}{% include 'store/_search_book_row.html' %}{% else %}{% include 'store/_book_card.html' %}{% endif %}
@@ -78,5 +73,4 @@
 {% numbered_pages page_obj %}
 </div>
 </div>
-<script>if(matchMedia("(max-width: 700px)").matches)document.querySelector(".filter-panel")?.removeAttribute("open");</script>
 {% endblock %}

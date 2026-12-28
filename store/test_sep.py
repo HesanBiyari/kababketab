@@ -44,7 +44,10 @@ class SepTests(TestCase):
             response = self.client.post(response.url, {
                 "action": "verify", "code": send.call_args.args[2]["code"], "next": reverse("order_confirmation"),
             })
-        self.assertRedirects(response, reverse("order_confirmation"))
+        self.assertRedirects(response, reverse("order_confirmation"), fetch_redirect_response=False)
+        self.assertRedirects(
+            self.client.get(response.url), reverse("checkout", query={"order": self.order.pk}),
+        )
         self.assertEqual(self.client.session["last_order_id"], self.order.pk)
 
     def test_guest_callback_and_repeat(self):

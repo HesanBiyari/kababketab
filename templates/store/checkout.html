@@ -2,6 +2,9 @@
 {% load fa static l10n %}
 {% block title %}ثبت سفارش | کباب و کتاب{% endblock %}
 {% block content %}
+{% if existing_order %}
+  {% include "store/_checkout_order.html" %}
+{% else %}
 {% include "store/_destination_fields.html" %}
 <div class="pagehead">
   <h1>ثبت سفارش</h1>
@@ -30,7 +33,7 @@
     </div>
     <div class="checkout-field">{{ form.customer_note.as_field_group }}</div>
     {{ form.shipping_options|json_script:"shipping-options" }}
-    <script src="{% static 'store/checkout-shipping.js' %}" defer></script>
+    <script src="{% static 'store/checkout-shipping.js' %}?v=gateway-picker" defer></script>
   </div>
   <aside class="summary">
     <h3>خلاصه سفارش</h3>
@@ -61,9 +64,11 @@
         <label for="{{ extras_form.use_wallet.id_for_label }}">{{ extras_form.use_wallet }} استفاده از کیف پول</label>
       </div>
       <small>موجودی کیف پول: {{ wallet_balance|fa_num }} تومان · <a href="{% url 'wallet' %}">مدیریت کیف پول</a></small>
-      <p id="checkout-payment-summary" aria-live="polite">پس از ثبت سفارش، مبلغ از طریق درگاه سامان پرداخت می‌شود.</p>
+      {% include "store/_checkout_gateways.html" %}
+      <p id="checkout-payment-summary" aria-live="polite"></p>
     </fieldset>
-    <button class="btn" id="checkout-submit" type="submit">ثبت سفارش و پرداخت</button>
+    <button class="btn" id="checkout-submit" type="submit">{% if gateways %}ثبت سفارش و پرداخت{% else %}ثبت سفارش{% endif %}</button>
   </aside>
 </form>
+{% endif %}
 {% endblock %}

@@ -79,8 +79,9 @@ class DestinationAccountTests(TestCase):
         self.assertFormError(response.context["form"], "city", "شهر باید متعلق به استان انتخاب‌شده باشد.")
         self.assertEqual(Order.objects.count(), 2)
         response = self.client.post(url, {**data, "city": "تهران"})
-        self.assertRedirects(response, reverse("order_confirmation"), fetch_redirect_response=False)
-        self.assertTrue(Order.objects.filter(user=self.user, province="تهران", city="تهران").exists())
+        order = Order.objects.get(user=self.user, checkout_key=key)
+        self.assertRedirects(response, reverse("checkout", query={"order": order.pk}))
+        self.assertEqual((order.province, order.city), ("تهران", "تهران"))
 
     def test_preexisting_rural_address_is_available_but_cannot_be_forged(self):
         initial = {

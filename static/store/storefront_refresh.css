@@ -345,3 +345,17 @@
 
 .checkout-address-switch { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block-end: 14px; }
 .checkout-address-switch select { max-width:100%; min-width:0; }
+
+.checkout-gateways { margin-block: .75rem; }
+.checkout-gateways:not([hidden]) { display: grid; gap: .5rem; }
+.checkout-gateways label {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: .4rem .55rem;
+  cursor: pointer;
+}
+.checkout-gateways label:has(input:checked) { border-color: var(--teal); }
+.checkout-gateways img { width: 72px; height: 42px; object-fit: contain; }
+.checkout-gateways input { flex: none; }
+.orderresult .checkout-payment { margin-block: 1rem; }
+.orderresult form { margin-block-end: .75rem; }

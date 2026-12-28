@@ -25,11 +25,15 @@ class MellatTests(TestCase):
         session.save()
 
     def test_choice_and_settlement_are_idempotent(self):
-        page = self.client.get(reverse("order_confirmation"))
-        self.assertContains(page, reverse("mellat_start"))
-        self.assertContains(page, reverse("sep_start"))
+        checkout = reverse("checkout", query={"order": self.order.pk})
+        self.assertRedirects(self.client.get(reverse("order_confirmation")), checkout)
+        page = self.client.get(checkout)
+        self.assertContains(page, 'value="mellat"')
+        self.assertContains(page, 'value="sep"')
+        self.assertContains(page, "gateway-saman.png")
+        self.assertContains(page, "gateway-behpardakht.png")
         with patch("store.mellat.call_bank", return_value="0,RefToken") as bank:
-            self.assertContains(self.client.post(reverse("mellat_start")), "RefToken")
+            self.assertContains(self.client.post(checkout, {"payment_method": "mellat"}), "RefToken")
             self.assertEqual(bank.call_args.args[2]["amount"], 100000)
         payment = SepPayment.objects.get()
         url = reverse("mellat_callback", args=[payment.reservation])
@@ -41,7 +45,10 @@ class MellatTests(TestCase):
         with patch("store.mellat.call_bank", side_effect=["0", "0"]) as bank:
             self.client.post(url, {**payload, "SaleOrderId": 1})
             bank.assert_not_called()
-            self.client.post(url, payload)
+            response = self.client.post(url, payload)
+            invoice = reverse("order_invoice", args=[self.order.pk])
+            self.assertContains(response, invoice)
+            self.assertEqual(self.client.get(invoice).status_code, 200)
             self.client.post(url, payload)
             self.assertEqual([x.args[0] for x in bank.call_args_list], ["bpVerifyRequest", "bpSettleRequest"])
         self.order.refresh_from_db()

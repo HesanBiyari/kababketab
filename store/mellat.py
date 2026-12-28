@@ -81,11 +81,15 @@ def bank_order_id(payment):
 def start(request):
     if not request.user.is_authenticated:
         return redirect(reverse("register") + "?" + urlencode({"next": reverse("order_confirmation")}))
+    return start_order_payment(request, request.session.get("last_order_id"))
+
+
+def start_order_payment(request, order_id):
     if not configured():
         return redirect("order_confirmation")
     with transaction.atomic():
         order = Order.objects.select_for_update().filter(
-            pk=request.session.get("last_order_id"), user=request.user,
+            pk=order_id, user=request.user,
             sales_channel="web", status="pending", stock_released=False,
         ).first()
         if not order or not order.remaining_payment:
@@ -127,7 +131,10 @@ def start(request):
 
 
 def gateway_page(request, payment):
-    response = render(request, "store/mellat_redirect.html", {"gateway": GATEWAY, "token": payment.token})
+    response = render(request, "store/mellat_redirect.html", {
+        "gateway": GATEWAY, "token": payment.token,
+        "auto_submit": request.resolver_match.url_name == "checkout",
+    })
     response["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
 
@@ -167,7 +174,7 @@ def callback(request, key):
     except IntegrityError:
         return sep.result_page(request, "failed")
     payment = verify(payment.pk)
-    return sep.result_page(request, payment.state, payment.rrn, payment.order.tracking_code)
+    return sep.result_page(request, payment.state, payment.rrn, order=payment.order)
 
 
 def verify(payment_id):

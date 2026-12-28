@@ -23,7 +23,6 @@
       <ul>
         <li><a href="{% url 'book_list' %}?sort=newest">تازه‌ها</a></li>
         <li><a href="{% url 'book_list' %}?sort=popular">پرفروش‌ها</a></li>
-        <li><a href="{% url 'book_list' %}?discounted=1">پیشنهادها و تخفیف‌ها</a></li>
       </ul>
     </details>
     {% if not request.catalog_mode %}<a href="{% url 'cart' %}">سبد خرید <span class="catalog-count">{{ cart_count }}</span></a>{% endif %}

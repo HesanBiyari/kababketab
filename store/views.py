@@ -2,7 +2,7 @@ import re
 from django.http import Http404
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, Case, TextField, Exists, OuterRef, F, Prefetch, Q, Sum, Value, When
+from django.db.models import Case, TextField, Exists, OuterRef, F, Prefetch, Q, Sum, Value, When
 from django.db.models.functions import Replace
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -32,8 +32,8 @@ MAX_CART_LINES = 40
 SORT_OPTIONS = {
     "newest": ("-created_at", "-pk"),
     "cheap": ("_current_price", "pk"),
-    "expensive": ("-_current_price", "-pk"),    "popular": (F("sold_count").desc(nulls_last=True), "-created_at", "-pk"),
-    "rating": (F("avg_rating").desc(nulls_last=True), "-created_at", "-pk"),
+    "expensive": ("-_current_price", "-pk"),
+    "popular": (F("sold_count").desc(nulls_last=True), "-created_at", "-pk"),
 }
 
 def available_first(books):
@@ -202,7 +202,7 @@ def book_list(request):
         if age_category:
             parameters = request.GET.copy()
             parameters.pop("category", None)
-            return redirect(reverse("book_list") + ("?" + parameters.urlencode() if parameters else ""))
+            return redirect(request.path + ("?" + parameters.urlencode() if parameters else ""))
     if category in PUBLIC_TOPICS:
         selected_obj = PUBLIC_TOPICS[category]
         books = books.filter(pk__in=Book.categories.through.objects.filter(category_id__in=topic_category_ids(selected_obj)).values("book_id"))
@@ -239,7 +239,6 @@ def book_list(request):
     needs_current_price = (
         min_amount is not None or max_amount is not None
         or request.GET.get("sort") in ("cheap", "expensive")
-        or request.GET.get("discounted") == "1"
     )
     if needs_current_price:
         books = books.annotate(_current_price=current_book_price_expression())
@@ -249,13 +248,11 @@ def book_list(request):
         books = books.filter(_current_price__lte=max_amount)
     in_stock = request.GET.get("stock", "")
     if in_stock == "1": books = books.filter(stock__gt=0)
-    if request.GET.get("discounted") == "1":
-        books = books.filter(_current_price__lt=F("price"))
     sort = request.GET.get("sort", "")
+    if sort not in SORT_OPTIONS:
+        sort = ""
     if sort == "popular":
         books = books.annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=("paid", "preparing", "ready", "shipped", "delivered"))))
-    elif sort == "rating":
-        books = books.annotate(avg_rating=Avg("reviews__rating"))
     order_by = SORT_OPTIONS.get(sort)
     if query and not order_by:
         books = books.order_by("search_rank", "-created_at", "-pk")
@@ -263,7 +260,15 @@ def book_list(request):
         books = books.order_by(*order_by) if order_by else available_first(books)
     page_obj = Paginator(books, 24).get_page(request.GET.get("page"))
     query_params = request.GET.copy()
-    query_params.pop("page", None)
+    for parameter in ("page", "discounted"):
+        query_params.pop(parameter, None)
+    if not sort:
+        query_params.pop("sort", None)
+    stock_params = query_params.copy()
+    stock_params["stock"] = "1"
+    clear_params = query_params.copy()
+    for parameter in ("category", "publisher_name", "author_name", "translator_name", "min_price", "max_price", "stock"):
+        clear_params.pop(parameter, None)
     sort_params = query_params.copy()
     sort_params.pop("sort", None)
     category_params = query_params.copy()
@@ -275,7 +280,8 @@ def book_list(request):
         "query": query, "selected_category": category, "selected_category_obj": selected_obj,
         "selected_publisher": publisher, "people_filters": people_filters,
         "selected_min_price": price_min, "selected_max_price": price_max, "in_stock": in_stock,
-        "selected_sort": sort, "discounted": request.GET.get("discounted", ""),
+        "selected_sort": sort,
+        "filter_sort": sort, "stock_query": stock_params.urlencode(), "clear_query": clear_params.urlencode(),
     })
 
 
@@ -482,12 +488,47 @@ def cart_remove(request, book_id):
     request.session["cart"] = cart
     return redirect("cart")
 
+def _checkout_gateways():
+    from . import mellat, sep
+
+    return [(code, label) for code, label, ready in (
+        ("sep", "درگاه سامان", sep.configured()),
+        ("mellat", "درگاه ملت (به‌پرداخت)", mellat.configured()),
+    ) if ready]
+
+
+def _start_checkout_payment(request, order_id, gateway):
+    from . import mellat, sep
+
+    start_payment = mellat.start_order_payment if gateway == "mellat" else sep.start_order_payment
+    return start_payment(request, order_id)
+
+
 @never_cache
 @require_http_methods(["GET", "POST"])
 @login_required(login_url="register")
 def checkout(request):
-    from .mellat import configured as mellat_configured
-    from .sep import configured, start_order_payment
+    gateways = _checkout_gateways()
+    existing_order_id = request.GET.get("order")
+    if existing_order_id is not None:
+        order_id = _filter_number(existing_order_id)
+        access = Q(user=request.user)
+        if order_id == request.session.get("last_order_id"):
+            access |= Q(user__isnull=True)
+        order = get_object_or_404(
+            Order.objects.filter(access).prefetch_related("items"),
+            pk=order_id, sales_channel="web",
+        )
+        if order.user_id is None:
+            gateways = [gateway for gateway in gateways if gateway[0] == "sep"]
+        extras_form = CheckoutExtrasForm(request.POST if request.method == "POST" else None, gateways=gateways)
+        payable = order.status == "pending" and not order.stock_released and order.remaining_payment
+        if request.method == "POST" and payable and gateways and extras_form.is_valid():
+            gateway = extras_form.cleaned_data["payment_method"] or gateways[0][0]
+            return _start_checkout_payment(request, order.pk, gateway)
+        return render(request, "store/checkout.html", {
+            "existing_order": order, "payable": payable, "extras_form": extras_form, "gateways": gateways,
+        })
 
     mobile = VerifiedMobile.objects.filter(user=request.user).first()
     if not mobile and not (request.user.is_active and request.user.is_staff):
@@ -497,7 +538,7 @@ def checkout(request):
         existing_id = Order.objects.filter(user=request.user, checkout_key=checkout_key).values_list("pk", flat=True).first()
         if existing_id:
             request.session["last_order_id"] = existing_id
-            return redirect("order_confirmation")
+            return redirect(reverse("checkout", query={"order": existing_id}))
     lines, subtotal = _cart_lines(request)
     notice = request.session.pop("cart_notice", None)
     if notice:
@@ -531,7 +572,7 @@ def checkout(request):
         legacy_delivery=delivery if not saved else None,
     )
     form.fields["phone"].disabled = mobile is not None
-    extras_form = CheckoutExtrasForm(request.POST or None)
+    extras_form = CheckoutExtrasForm(request.POST or None, gateways=gateways)
     wallet = WalletAccount.objects.filter(user=request.user).first() if request.user.is_authenticated else None
 
     def render_checkout():
@@ -539,7 +580,7 @@ def checkout(request):
             "form": form, "extras_form": extras_form, "lines": lines, "subtotal": subtotal,
             "checkout_key": request.session["checkout_key"],
             "wallet_balance": wallet.balance if wallet else 0,
-            "saved_addresses": addresses, "selected_address": saved,
+            "saved_addresses": addresses, "selected_address": saved, "gateways": gateways,
         })
 
     if notice and request.method == "POST":
@@ -554,7 +595,7 @@ def checkout(request):
             existing_id = Order.objects.filter(user=request.user, checkout_key=checkout_key).values_list("pk", flat=True).first()
             if existing_id:
                 request.session["last_order_id"] = existing_id
-                return redirect("order_confirmation")
+                return redirect(reverse("checkout", query={"order": existing_id}))
             if Order.objects.filter(user=request.user, status="pending", checkout_key__isnull=False).count() >= 3:
                 form.add_error(None, "حداکثر سه سفارش پرداخت‌نشده می‌توانید داشته باشید.")
                 return render_checkout()
@@ -594,7 +635,7 @@ def checkout(request):
                 return render_checkout()
             order.shipping_cost = shipping_cost(rate, subtotal, sum(line["quantity"] for line in locked_lines))
 
-            if request.user.is_authenticated and extras_form.cleaned_data["use_wallet"]:
+            if extras_form.cleaned_data["use_wallet"] and not extras_form.cleaned_data["payment_method"]:
                 wallet = WalletAccount.objects.select_for_update().filter(user=request.user).first()
                 if not wallet or wallet.balance < order.total:
                     extras_form.add_error("use_wallet", "موجودی کیف پول برای پرداخت کل سفارش کافی نیست. روش پرداخت را دوباره بررسی کنید.")
@@ -610,7 +651,7 @@ def checkout(request):
                 if not existing:
                     raise
                 request.session["last_order_id"] = existing.pk
-                return redirect("order_confirmation")
+                return redirect(reverse("checkout", query={"order": existing.pk}))
             for line in locked_lines:
                 book = line["book"]
                 OrderItem.objects.create(
@@ -643,13 +684,10 @@ def checkout(request):
         request.session["last_order_id"] = order.id
         if not order.remaining_payment:
             messages.success(request, "سفارش ثبت و تسویه شد.")
-        elif mellat_configured():
-            return redirect("order_confirmation")
-        elif configured():
-            return start_order_payment(request, order.pk)
-        else:
-            messages.warning(request, "درگاه سامان فعلاً در دسترس نیست. پرداخت را از صفحهٔ سفارش پیگیری کنید.")
-        return redirect("order_confirmation")
+        elif gateways:
+            gateway = extras_form.cleaned_data["payment_method"] or gateways[0][0]
+            return _start_checkout_payment(request, order.pk, gateway)
+        return redirect(reverse("checkout", query={"order": order.pk}))
     return render_checkout()
 
 @login_required
@@ -667,11 +705,11 @@ def wallet_view(request):
 
 @never_cache
 def order_confirmation(request):
-    from .mellat import configured as mellat_configured
-    from .sep import configured
-    order_id=request.session.get("last_order_id")
-    order=Order.objects.filter(pk=order_id).filter(Q(user_id=request.user.pk) | Q(user__isnull=True)).prefetch_related("items").first() if order_id else None
-    return render(request,"store/order_confirmation.html",{"order":order, "sep_enabled": not request.catalog_mode and configured(), "mellat_enabled": not request.catalog_mode and mellat_configured()})
+    order_id = request.session.get("last_order_id")
+    if order_id and request.user.is_authenticated:
+        return redirect(reverse("checkout", query={"order": order_id}))
+    return redirect("order_lookup")
+
 
 @never_cache
 @require_http_methods(["GET", "HEAD"])
@@ -680,7 +718,9 @@ def order_invoice(request, order_id):
     if order_id == request.session.get("last_order_id"):
         order_access |= Q(user__isnull=True)
     orders = Order.objects.filter(order_access)
-    back_url = reverse("order_confirmation" if order_id == request.session.get("last_order_id") else "account")
+    back_url = reverse("account")
+    if order_id == request.session.get("last_order_id"):
+        back_url = reverse("checkout", query={"order": order_id}) if request.user.is_authenticated else reverse("order_lookup")
     return invoice_response(request, orders, order_id, back_url)
 
 

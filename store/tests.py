@@ -205,6 +205,19 @@ class PublicPagesTests(SetupMixin, TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "کباب و کتاب")
 
+    def test_catalog_filters_keep_search_and_current_path(self):
+        shop = reverse("shop")
+        response = self.client.get(shop, {"q": "نمونه", "min_price": "100", "page": 2})
+        self.assertContains(response, '<details class="shopsidebar filter-panel">')
+        self.assertContains(response, f'<form method="get" action="{shop}">')
+        self.assertContains(response, 'name="q" value="نمونه"')
+        self.assertContains(response, f'{shop}?{response.context["stock_query"].replace("&", "&amp;")}')
+        self.assertIn("min_price=100&stock=1", response.context["stock_query"])
+        self.assertIn("q=", response.context["clear_query"])
+        self.assertNotIn("min_price", response.context["clear_query"])
+        self.assertNotContains(response, "فقط تخفیف‌دارها")
+        self.assertNotContains(response, 'sort=rating')
+
     def test_catalog_mode_hides_prices_and_blocks_direct_purchases(self):
         config = StoreSetting.load()
         config.catalog_mode = True
@@ -361,8 +374,9 @@ class CheckoutTests(SetupMixin, TestCase):
             "checkout_key": self.client.session["checkout_key"],
         }
         for _ in range(2):
-            self.assertRedirects(self.client.post(reverse("checkout"), data), reverse("order_confirmation"))
-        order = Order.objects.get()
+            response = self.client.post(reverse("checkout"), data)
+            order = Order.objects.get()
+            self.assertRedirects(response, reverse("checkout", query={"order": order.pk}))
         self.assertEqual(order.phone, "09120000000")
         self.book.refresh_from_db()
         self.assertEqual(self.book.stock, 3)
@@ -435,13 +449,33 @@ class CheckoutTests(SetupMixin, TestCase):
             self.assertEqual(order.wallet_amount, 0)
             self.assertEqual(order.remaining_payment, order.total)
             self.assertEqual(api.call_args.args[1]["Amount"], order.total * 10)
-            self.assertRedirects(self.client.post(checkout_url, data), reverse("order_confirmation"))
+            self.assertRedirects(self.client.post(checkout_url, data), reverse("checkout", query={"order": order.pk}))
             self.assertContains(self.client.post(reverse("sep_start")), "test-token")
             api.assert_called_once()
         self.assertEqual(SepPayment.objects.count(), 1)
         self.assertFalse(WalletTransaction.objects.filter(order=order, kind="order_payment").exists())
         self.assertEqual(WalletAccount.objects.get(user=self.user).balance, 5000)
         self.assertFalse(self.client.session["cart"])
+
+    @override_settings(
+        MELLAT_ENABLED=True, MELLAT_TERMINAL_ID="123", MELLAT_USERNAME="test",
+        MELLAT_PASSWORD="test", MELLAT_PUBLIC_ORIGIN="https://shop.example",
+        SEP_TERMINAL_ID="456", SEP_PUBLIC_ORIGIN="https://shop.example",
+    )
+    def test_checkout_opens_selected_mellat_gateway_directly(self):
+        self._verified_login()
+        self._fill_cart()
+        with patch("store.mellat.call_bank", return_value="0,RefToken") as mellat, patch("store.sep.post_json") as sep:
+            response = self._submit({
+                "customer_name": "مشتری", "province": "تهران", "city": "تهران",
+                "shipping_method": "pickup", "payment_method": "mellat",
+            })
+        order = Order.objects.get(user=self.user)
+        self.assertTemplateUsed(response, "store/mellat_redirect.html")
+        self.assertContains(response, 'id="sep-continue"')
+        self.assertEqual(order.sep_payments.get().provider, "mellat")
+        self.assertEqual(mellat.call_args.args[2]["amount"], order.total * 10)
+        sep.assert_not_called()
 
     @override_settings(SEP_TERMINAL_ID="123", SEP_PUBLIC_ORIGIN="https://shop.example")
     def test_checkout_full_wallet_skips_gateway_even_when_saman_available(self):
@@ -452,9 +486,9 @@ class CheckoutTests(SetupMixin, TestCase):
                 "customer_name": "مشتری", "province": "تهران", "city": "تهران",
                 "shipping_method": "pickup", "use_wallet": "on",
             })
-            self.assertRedirects(response, reverse("order_confirmation"))
+            order = Order.objects.get(user=self.user)
+            self.assertRedirects(response, reverse("checkout", query={"order": order.pk}))
             api.assert_not_called()
-        order = Order.objects.get(user=self.user)
         self.assertEqual((order.status, order.wallet_amount), ("paid", order.total))
         self.assertFalse(SepPayment.objects.exists())
 
@@ -496,8 +530,8 @@ class CheckoutTests(SetupMixin, TestCase):
             "customer_name": "مشتری", "province": "تهران", "city": "شهریار",
             "address": "نشانی نمونه", "postal_code": "1234567890", "shipping_method": "post_insured",
         })
-        self.assertRedirects(response, reverse("order_confirmation"))
         order = Order.objects.get()
+        self.assertRedirects(response, reverse("checkout", query={"order": order.pk}))
         self.assertEqual(order.status, "pending")
         self.assertEqual(order.shipping_cost, 240_000 + order.subtotal * 55 // 1000)
         self.assertEqual(order.items.get().quantity, 2)
@@ -521,8 +555,8 @@ class CheckoutTests(SetupMixin, TestCase):
             "customer_name": "مشتری", "province": "تهران", "city": "شهریار",
             "address": "نشانی نمونه", "postal_code": "1234567890", "shipping_method": "post_insured",
         })
-        self.assertRedirects(response, reverse("order_confirmation"))
         order = Order.objects.get()
+        self.assertRedirects(response, reverse("checkout", query={"order": order.pk}))
         self.assertEqual(order.items.get().quantity, 2)
         self.assertFalse(order.items.get().stock_reserved)
         self.book.refresh_from_db()

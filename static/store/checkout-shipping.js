@@ -9,6 +9,7 @@
   const shippingCost = document.getElementById("checkout-shipping-cost");
   const totalCost = document.getElementById("checkout-total");
   const payment = document.querySelector(".checkout-payment");
+  const gateways = payment.querySelector(".checkout-gateways");
   const paymentSummary = document.getElementById("checkout-payment-summary");
   const walletOption = document.getElementById("checkout-wallet-option");
   const wallet = walletOption.querySelector('input[type="checkbox"]');
@@ -39,10 +40,16 @@
     const walletAvailable = Boolean(selected && total > 0 && Number(payment.dataset.walletBalance) >= total);
     walletOption.hidden = wallet.disabled = !walletAvailable;
     if (!walletAvailable) wallet.checked = false;
+    if (gateways) {
+      gateways.hidden = wallet.checked;
+      for (const option of gateways.querySelectorAll('input[type="radio"]')) {
+        option.disabled = wallet.checked;
+      }
+    }
     paymentSummary.textContent = wallet.checked
       ? `از کیف پول: ${number.format(total)} تومان · ماندهٔ پرداخت: ۰ تومان`
-      : "پس از ثبت سفارش، مبلغ از طریق درگاه سامان پرداخت می‌شود.";
-    submit.textContent = wallet.checked ? "ثبت سفارش" : "ثبت سفارش و پرداخت";
+      : "";
+    submit.textContent = wallet.checked || !gateways ? "ثبت سفارش" : "ثبت سفارش و پرداخت";
   }
 
   province.addEventListener("input", update);

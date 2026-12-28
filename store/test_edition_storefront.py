@@ -161,8 +161,9 @@ class EditionStorefrontTests(TestCase):
             "shipping_method": "pickup", "province": "تهران", "city": "تهران",
         }
         self.assertContains(self.client.post(checkout, {**data, "phone": "123"}), "شماره موبایل ایران را وارد کنید")
-        self.assertRedirects(self.client.post(checkout, {**data, "phone": "09123456789"}), reverse("order_confirmation"))
+        response = self.client.post(checkout, {**data, "phone": "09123456789"})
         order = Order.objects.get(user=staff)
+        self.assertRedirects(response, reverse("checkout", query={"order": order.pk}))
         self.assertEqual((order.items.get().book, order.phone), (self.selected, "09123456789"))
         self.assertFalse(VerifiedMobile.objects.filter(user=staff).exists())
 

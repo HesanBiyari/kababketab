@@ -19,7 +19,8 @@
 <a class="btn" href="{% url 'wallet' %}">بازگشت به کیف پول</a>
 {% else %}
 <a class="btn" href="{% url 'order_lookup' %}{% if order_code %}?code={{ order_code|urlencode }}{% endif %}">پیگیری سفارش</a>
-<a href="{% url 'order_confirmation' %}">بازگشت به سفارش</a>
+{% if invoice_url %}<a class="btn outline" href="{{ invoice_url }}">مشاهده و ذخیرهٔ فاکتور</a>{% endif %}
+<a href="{{ order_url }}">بازگشت به سفارش</a>
 {% endif %}
 </section>
 {% endblock %}

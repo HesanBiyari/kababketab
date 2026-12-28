@@ -161,12 +161,15 @@ class CheckoutForm(DestinationForm):
         labels = {"customer_name":"نام و نام خانوادگی", "phone":"شماره موبایل", "address":"نشانی کامل", "postal_code":"کد پستی", "customer_note":"یادداشت مشتری (اختیاری)", "shipping_method":"روش دریافت"}
 
 class CheckoutExtrasForm(forms.Form):
-    payment_method = forms.ChoiceField(
-        choices=(("wallet", "ابتدا استفاده از کیف پول"), ("sep", "پرداخت با درگاه سامان")),
-        widget=forms.RadioSelect, initial="sep", required=False,
-    )
-    # Accept the payment radio used by already-open checkout pages.
+    payment_method = forms.ChoiceField(widget=forms.RadioSelect, required=False)
     use_wallet = forms.BooleanField(required=False)
+
+    def __init__(self, *args, gateways, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["payment_method"].choices = gateways
+        if gateways:
+            self.initial.setdefault("payment_method", gateways[0][0])
+
 
     def clean_use_wallet(self):
         method = self.cleaned_data.get("payment_method")
