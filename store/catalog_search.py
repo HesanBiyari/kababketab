@@ -1,5 +1,7 @@
 import re
 
+from django.contrib.postgres.search import Lexeme, SearchQuery, SearchVector
+from django.db import connections
 from django.db.models import Case, F, Q, Value, When
 from django.db.models.functions import Replace, Upper
 
@@ -39,16 +41,46 @@ def normalized_isbn():
     return Upper(isbn)
 
 
+def tokens(query):
+    return tuple(dict.fromkeys(re.findall(r"[^\W_]+", query)))
+
+
+def title_word_variants(word):
+    if word.endswith("های") and len(word) > 3:
+        word = word[:-3]
+    if word in {"داستایفسکی", "داستایوفسکی"}:
+        return ("داستایفسکی", "داستایوفسکی")
+    return (word,)
+
+
 def title_words(query):
     words = Q()
-    for word in dict.fromkeys(re.findall(r"[^\W_]+", query)):
-        word = word.removesuffix("های") if len(word) > 3 else word
-        if word in {"داستایفسکی", "داستایوفسکی"}:
-            match = Q(_title__contains="داستایفسکی") | Q(_title__contains="داستایوفسکی")
-        else:
-            match = Q(_title__contains=word)
-        words &= match
+    for word in tokens(query):
+        alternatives = Q()
+        for spelling in title_word_variants(word):
+            alternatives |= Q(_title__contains=spelling)
+        words &= alternatives
     return words
+
+
+def full_text_query(words, *, title=False):
+    search = None
+    for word in words:
+        variants = title_word_variants(word) if title else (word,)
+        match = Lexeme(variants[0], prefix=True)
+        for alternative in variants[1:]:
+            match |= Lexeme(alternative, prefix=True)
+        search = match if search is None else search & match
+    return SearchQuery(search, config="simple") if search is not None else None
+
+
+def matching_text(objects, field, query, *, postgres, title=False):
+    if postgres and (full_query := full_text_query(tokens(query), title=title)) is not None:
+        return objects.alias(_search_vector=SearchVector(persian_field(field), config="simple")).filter(
+            _search_vector=full_query,
+        )
+    matches = Q(_title__contains=query) | (title_words(query) if title else Q())
+    return objects.alias(_title=normalized_name(field)).filter(matches)
 
 
 def ranked_books(books, query):
@@ -62,17 +94,16 @@ def ranked_books(books, query):
         return books.filter(code).alias(search_rank=Value(0))
 
     public = Book.objects.using(books.db).public().order_by()
-    words = title_words(query)
-    matches = Q(_title__contains=query) | words
-    titles = public.alias(_title=normalized_name("title")).filter(matches)
-    publishers = Publisher.objects.using(books.db).order_by().alias(_name=normalized_name("name"))
-    authors = Author.objects.using(books.db).order_by().alias(_name=normalized_name("name"))
+    postgres = connections[books.db].vendor == "postgresql"
+    titles = matching_text(public, "title", query, postgres=postgres, title=True)
+    publishers = Publisher.objects.using(books.db).order_by()
+    authors = Author.objects.using(books.db).order_by()
     publisher_query = query.removeprefix("انتشارات ").removeprefix("نشر ")
-    publisher_ids = publishers.filter(_name__contains=publisher_query).values("pk")
-    people_ids = public.filter(author_id__in=authors.filter(_name__contains=query).values("pk"))
+    publisher_ids = matching_text(publishers, "name", publisher_query, postgres=postgres).values("pk")
+    people_ids = public.filter(author_id__in=matching_text(authors, "name", query, postgres=postgres).values("pk"))
     publisher_matches = public.filter(publisher_id__in=publisher_ids)
-    translators = public.alias(_translator=normalized_name("translator")).filter(_translator__contains=query)
-    latin_titles = public.alias(_latin=Upper("title_latin")).filter(_latin__contains=query)
+    translators = matching_text(public, "translator", query, postgres=postgres)
+    latin_titles = matching_text(public, "title_latin", query, postgres=postgres)
     codes = public.alias(_code=Upper("code")).filter(_code=query)
 
     # Each candidate branch can use its own index. The union prevents cross-table
@@ -81,7 +112,7 @@ def ranked_books(books, query):
         publisher_matches.values("pk"), people_ids.values("pk"), translators.values("pk"),
         latin_titles.values("pk"), codes.values("pk"), all=True,
     )
-    publisher_exact = publishers.filter(
+    publisher_exact = publishers.alias(_name=normalized_name("name")).filter(
         _name__in=(publisher_query, f"نشر {publisher_query}", f"انتشارات {publisher_query}"),
     ).values("pk")
     return books.filter(pk__in=ids).alias(
@@ -90,7 +121,7 @@ def ranked_books(books, query):
             When(Q(_title=query) | Q(code__iexact=query), then=0),
             When(_title__startswith=query, then=1),
             When(publisher_id__in=publisher_exact, then=2),
-            When(matches, then=3),
+            When(Q(_title__contains=query) | title_words(query), then=3),
             default=4,
         ),
     )
