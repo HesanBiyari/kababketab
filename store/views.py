@@ -2,8 +2,9 @@ import re
 from datetime import timedelta
 from django.http import Http404
 from django.conf import settings
+from django.core.cache import caches
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Exists, OuterRef, F, Prefetch, Q, Subquery, Sum, Value, When, Window
+from django.db.models import Case, Count, Exists, OuterRef, F, Prefetch, Q, Subquery, Sum, Value, When, Window
 from django.db.models.functions import RowNumber
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -17,7 +18,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 from .book_titles import catalog_title
-from .catalog_search import persian_field, ranked_books, search_text
+from .catalog_search import catalog_search_cache_key, persian_field, ranked_books, search_text, suggested_books
 from .faq_content import faq_content
 from .admin_auth import ADMIN_PANEL_SESSION_KEY
 from .featured_bestseller import SALES_STATUSES, featured_bestseller
@@ -55,6 +56,41 @@ def catalog_page(objects, size, requested):
         return paginator.page(requested or 1)
     except (ValueError, InvalidPage):
         return paginator.page(1)
+
+
+def ranked_catalog_page(books, requested, *, cache_query="", size=24):
+    # Work with just the ordering columns and IDs. Count and rank the same
+    # candidate set once; join author and publisher only for the visible rows.
+    try:
+        number = max(1, int(requested or 1))
+    except ValueError:
+        number = 1
+    if number > 100_000_000:  # Keep obviously invalid offsets out of SQL.
+        number = 1
+    cache = caches["catalog_search"]
+    cache_key = catalog_search_cache_key(books, f"page:{number}", cache_query) if cache_query else None
+    snapshot = cache.get(cache_key) if cache_key is not None else None
+    if snapshot is None:
+        matches = books.annotate(_search_total=Window(Count("*"))).values_list("pk", "_search_total")
+        start = (number - 1) * size
+        rows = list(matches[start:start + size])
+        if not rows and number != 1:
+            number = 1
+            cache_key = None
+            rows = list(matches[:size])
+        total = rows[0][1] if rows else 0
+        ids = [pk for pk, _ in rows]
+        if cache_key is not None:
+            cache.set(cache_key, (ids, total))
+    else:
+        ids, total = snapshot
+    page = Paginator(range(total), size).page(number)
+    cards = (
+        Book.objects.using(books.db).public().select_related("author", "publisher")
+        .defer("description").in_bulk(ids)
+    )
+    page.object_list = [cards[pk] for pk in ids if pk in cards]
+    return page
 
 
 def publisher_list(request):
@@ -178,13 +214,7 @@ def book_suggestions(request):
     query = search_text(request.GET.get("q", ""))
     if len(query) < 2:
         return JsonResponse({"books": []})
-    books = Book.objects.public().select_related("publisher").only(
-        "title", "slug", "public_slug", "code", "title_latin", "publisher__name",
-    )
-    books = ranked_books(books, query).order_by("search_rank", "-created_at", "-pk")[:8]
-    return JsonResponse({"books": [
-        {"title": catalog_title(book), "url": book.get_absolute_url()} for book in books
-    ]})
+    return JsonResponse({"books": suggested_books(query)})
 
 
 def book_list(request):
@@ -215,7 +245,7 @@ def book_list(request):
         publisher_id = _filter_number(publisher)
         books = books.filter(publisher_id=publisher_id) if publisher_id is not None else books.filter(publisher__slug=publisher)
     people_filters = {
-        parameter: " ".join(request.GET.get(parameter, "")[:160].replace("\x00", "").split())
+        parameter: search_text(request.GET.get(parameter, "")[:160])
         for parameter in ("publisher_name", "author_name", "translator_name")
     }
     for parameter, field in (
@@ -223,7 +253,7 @@ def book_list(request):
         ("author_name", "author__name"),
         ("translator_name", "translator"),
     ):
-        value = people_filters[parameter].translate(str.maketrans("يك", "یک"))
+        value = people_filters[parameter]
         if parameter == "publisher_name":
             value = value.removeprefix("انتشارات ").removeprefix("نشر ")
         if value:
@@ -282,7 +312,15 @@ def book_list(request):
         ).order_by(availability, "publisher_slot", "-created_at", "-pk")
     else:
         books = available_first(books)
-    page_obj = catalog_page(books, 24, request.GET.get("page"))
+    requested_page = request.GET.get("page")
+    if query:
+        filtered = category or publisher or any(people_filters.values()) or in_stock or needs_current_price
+        # The cache stores only ordered IDs and the count. Stock, prices and
+        # displayed book details are fetched from the database every time.
+        cache_query = query if not (filtered or sort) else ""
+        page_obj = ranked_catalog_page(books, requested_page, cache_query=cache_query)
+    else:
+        page_obj = catalog_page(books, 24, requested_page)
     query_params = request.GET.copy()
     for parameter in ("page", "discounted"):
         query_params.pop(parameter, None)

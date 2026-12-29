@@ -131,13 +131,15 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
     if (event.button === 0 && event.target.closest('[role="option"]')) event.preventDefault();
   });
   form.addEventListener("keydown", (event) => {
-    if (list.hidden) return;
     if (event.key === "Escape") {
-      event.preventDefault();
+      if (!list.hidden) {
+        event.preventDefault();
+        input.focus();
+      }
       hide();
-      input.focus();
+      return;
     }
-    if (event.target !== input || event.isComposing) return;
+    if (list.hidden || event.target !== input || event.isComposing) return;
     if (["ArrowUp", "ArrowDown"].includes(event.key)) {
       event.preventDefault();
       const lastIndex = list.querySelectorAll('[role="option"]').length - 1;

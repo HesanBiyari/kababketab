@@ -131,7 +131,15 @@ USE_TZ = True
 NUMBER_GROUPING = 3
 THOUSAND_SEPARATOR = "٬"
 
-CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "kabab-store"}}
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "kabab-store"},
+    "catalog_search": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "kabab-catalog-suggestions",
+        "TIMEOUT": 30,
+        "OPTIONS": {"MAX_ENTRIES": 128},
+    },
+}
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 X_FRAME_OPTIONS = "DENY"
