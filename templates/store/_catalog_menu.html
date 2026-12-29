@@ -1,15 +1,19 @@
 <button type="button" class="catalog-trigger" aria-label="باز کردن منوی فروشگاه"
-        aria-haspopup="dialog" aria-controls="catalog-panel">
-  <span aria-hidden="true"></span>
+        aria-haspopup="dialog" aria-controls="catalog-panel" aria-expanded="false">
+  <span aria-hidden="true"><i></i><i></i><i></i></span>
 </button>
 <dialog id="catalog-panel" class="catalog-panel" aria-labelledby="catalog-title">
   <header class="catalog-header">
-    <h2 id="catalog-title">منوی فروشگاه</h2>
+    <h2 id="catalog-title">{% include 'store/_icon.html' with icon='shelves' only %} منوی فروشگاه</h2>
     <form method="dialog"><button class="catalog-close" aria-label="بستن منو" autofocus>×</button></form>
   </header>
   <div class="catalog-content">
-    <a href="{% url 'home' %}">صفحهٔ اصلی</a>
-    <a href="{% url 'book_list' %}">همهٔ کتاب‌ها</a>
+    <nav class="catalog-shortcuts" aria-label="دسترسی سریع">
+      <a href="{% url 'home' %}">{% include 'store/_icon.html' with icon='book' only %} صفحهٔ اصلی</a>
+      <a href="{% url 'book_list' %}">{% include 'store/_icon.html' with icon='shelves' only %} همهٔ کتاب‌ها</a>
+      <a href="{% url 'wallet' %}">{% include 'store/_icon.html' with icon='wallet' only %} کیف پول</a>
+      <a href="{% url 'order_lookup' %}">{% include 'store/_icon.html' with icon='parcel-tracking' only %} پیگیری سفارش</a>
+    </nav>
     {% for group in catalog_menu_groups %}
       <details class="catalog-group">
         <summary>{{ group.name }}</summary>
@@ -33,7 +37,6 @@
     {% else %}
       <a href="{% url 'login' %}">ورود و عضویت</a>
     {% endif %}
-    <a href="{% url 'order_lookup' %}">پیگیری سفارش</a>
     <details class="catalog-group">
       <summary>پشتیبانی</summary>
       <ul>

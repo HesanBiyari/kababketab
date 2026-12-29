@@ -3,6 +3,7 @@
 <meta property="og:url" content="{{ canonical_link }}">
 {% if hide_from_search %}<meta name="robots" content="noindex,follow">{% endif %}<link rel="stylesheet" href="{% static 'store/site.css' %}"><link rel="stylesheet" href="{% static 'store/pages.css' %}"><link rel="stylesheet" href="{% static 'store/theme.css' %}"><link rel="stylesheet" href="{% static 'store/storefront_refresh.css' %}?v=gateway-picker"><link rel="stylesheet" href="{% static 'store/motion.css' %}?v=publisher-directory">
 <link rel="stylesheet" href="{% static 'store/cart-shortcut.css' %}">
+<link rel="stylesheet" href="{% static 'store/storefront_polish.css' %}">
 <script src="{% static 'store/motion.js' %}?v=cart-flight-merge-1" defer></script>{% block extra_head %}{% endblock %}<link rel="stylesheet" href="{% static 'store/instant-actions.css' %}"><script defer src="{% static 'store/instant-actions.js' %}"></script></head><body>
 <a class="skip-main" href="#main-content">رفتن به محتوای اصلی</a>
 <div class="topbar">
@@ -18,7 +19,11 @@
 <div class="storefront-sticky">
 <header class="header wrap">
   <div class="header-account">
-    {% if not request.catalog_mode %}<a class="cartbutton" href="{% url 'cart' %}" aria-label="سبد خرید" aria-describedby="header-cart-count">{% include 'store/_icon.html' with icon='bag' only %}<span class="header-button-text">سبد خرید</span><span class="cart-badge" id="header-cart-count">{{ cart_count }}</span></a>{% endif %}
+    {% if not request.catalog_mode %}<a class="cartbutton" href="{% url 'cart' %}" aria-labelledby="header-cart-label header-cart-count">
+      {% include 'store/_icon.html' with icon='bag' only %}
+      <span class="header-button-text" id="header-cart-label">سبد خرید</span>
+      <span class="cart-badge" id="header-cart-count">{{ cart_count }}</span>
+    </a>{% endif %}
     {% if user.is_authenticated %}
       <a class="headbutton header-user" href="{% url 'account' %}" aria-label="حساب من">{% include 'store/_icon.html' with icon='user' only %}<span class="header-button-text">حساب من</span></a>
     {% else %}

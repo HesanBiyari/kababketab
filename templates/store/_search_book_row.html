@@ -14,6 +14,7 @@
     {% else %}
       <h3><a href="{{ book_url }}">{% include "store/_book_title.html" %}</a></h3>
     {% endif %}
+    {% if not selected_edition %}{% include "store/_book_stock.html" %}{% endif %}
     {% if book.title_latin %}<p class="book-latin-title" dir="ltr">{{ book.title_latin }}</p>{% endif %}
     {% if book.author %}<p>نویسنده <b>{{ book.author.name }}</b></p>{% endif %}
     {% if book.translator %}<p>مترجم <b>{{ book.translator }}</b></p>{% endif %}
@@ -30,8 +31,8 @@
     {% if book.cover_type %}<div><dt>نوع جلد</dt><dd>{{ book.cover_type }}</dd></div>{% endif %}
     {% if book.edition_number %}<div><dt>نوبت چاپ</dt><dd>{{ book.edition_number|fa_num }}</dd></div>{% endif %}
   </dl>
-  <div class="search-book-purchase">
-    {% if not book.stock %}<span class="search-book-availability">ناموجود</span>{% elif not request.catalog_mode %}<span class="search-book-availability is-available">موجود</span>{% endif %}
+  <div class="search-book-purchase"{% if selected_edition and not request.catalog_mode %} data-book-purchase{% endif %}>
+    {% if selected_edition %}{% include "store/_book_stock.html" %}{% endif %}
     {% if book.stock and not request.catalog_mode %}
       <div class="price">
         {% if book.discount_amount %}<del>{{ book.price|fa_num }} تومان</del>{% endif %}
@@ -47,15 +48,13 @@
         {% else %}
           <input type="hidden" name="next" value="{{ request.get_full_path }}">
         {% endif %}
-        <button class="addbtn" aria-label="افزودن {{ book.title }} به سبد خرید">افزودن به سبد خرید</button>
+        <button class="addbtn" aria-label="افزودن به سبد خرید، {{ book.title }}">افزودن به سبد خرید</button>
       </form>
     {% elif selected_edition %}
       {% if not request.catalog_mode %}<a class="btn outline" href="tel:02166410976" aria-label="استعلام تلفنی موجودی {{ book.title }}">استعلام تلفنی موجودی</a>{% endif %}
+      <p class="stock-help">برای استعلام موجودی <a href="{% url 'contact' %}">با پشتیبانی تماس بگیرید</a>.</p>
     {% else %}
       <a class="btn outline" href="{{ book_url }}">اطلاعات بیشتر</a>
-    {% endif %}
-    {% if selected_edition and not request.catalog_mode %}
-      <p class="product-policy"><a href="{% url 'shipping_info' %}">ارسال و تحویل</a> · <a href="{% url 'return_policy' %}">شرایط مرجوعی</a></p>
     {% endif %}
   </div>
 </article>

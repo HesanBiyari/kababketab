@@ -1,0 +1,5 @@
+{% if not book.stock %}
+<span class="book-stock">ناموجود</span>
+{% elif not request.catalog_mode %}
+<span class="book-stock is-available">موجود</span>
+{% endif %}

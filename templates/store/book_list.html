@@ -3,38 +3,25 @@
 {% block meta_description %}{% if selected_category_obj %}خرید آنلاین کتاب‌های {{ selected_category_obj.name }} با تخفیف و ارسال سریع از کتابفروشی کباب و کتاب.{% else %}فروشگاه اینترنتی کباب و کتاب؛ خرید آنلاین کتاب با تخفیف، فیلتر موضوع، ناشر، سال انتشار و قیمت.{% endif %}{% endblock %}
 {% block content %}
 <div class="crumb"><a href="{% url 'home' %}">خانه</a> » <a href="{% url 'book_list' %}">فروشگاه</a>{% if selected_category_obj %} » {{ selected_category_obj.name }}{% endif %}</div>
-<div class="pagehead" style="padding-top:6px">
-<h1>{% if query %}نتایج جست‌وجوی «{{ query }}»{% elif selected_category_obj %}{{ selected_category_obj.name }}{% else %}خرید کتاب از میان رمان، ادبیات، علم و کتاب کودک{% endif %}</h1>
-<p>برای هر طعم و سلیقه‌ای کتاب داریم؛ فیلترها را امتحان کنید یا از مرتب‌سازی استفاده کنید.</p>
+<div class="pagehead catalog-lead">
+  <h1>{% if query %}نتایج «{{ query }}»{% elif selected_category_obj %}{{ selected_category_obj.name }}{% else %}کتاب‌های فروشگاه{% endif %}</h1>
 </div>
 <div class="shoplayout">
 <details class="shopsidebar filter-panel">
 <summary>فیلتر کتاب‌ها</summary>
-<div class="sidelinks">
-<a href="{{ request.path }}{% if category_query %}?{{ category_query }}{% endif %}" {% if not selected_category %}class="active" aria-current="page"{% endif %}>همهٔ موضوع‌ها</a>
-</div>
-{% for group in topic_groups %}
-<h3>{{ group.name }}</h3>
-<div class="sidelinks">
-{% for topic in group.topics %}
-<a href="{{ request.path }}?{% if category_query %}{{ category_query }}&amp;{% endif %}category={{ topic.slug }}" {% if selected_category == topic.slug %}class="active" aria-current="page"{% endif %}>{{ topic.name }}</a>
-{% endfor %}
-</div>
-{% endfor %}
-<h3 style="margin-top:18px">دستهٔ سریع</h3>
-<div class="sidelinks">
-<a href="{{ request.path }}?{{ stock_query }}" {% if in_stock == '1' %}class="active"{% endif %}>✅ فقط موجودها</a>
-</div>
-<h3 style="margin-top:18px">فیلتر پیشرفته</h3>
+<div class="filter-panel-body">
 <form method="get" action="{{ request.path }}">
-<a href="{{ request.path }}{% if clear_query %}?{{ clear_query }}{% endif %}">پاک کردن فیلترها</a>
 <input type="hidden" name="q" value="{{ query }}">
 <input type="hidden" name="sort" value="{{ filter_sort }}">
 <input type="hidden" name="stock" value="{{ in_stock }}">
+<a class="catalog-stock-switch" href="{{ request.path }}{% if stock_query %}?{{ stock_query }}{% endif %}"{% if in_stock == '1' %} data-active{% endif %}>
+  {% if in_stock == '1' %}نمایش همهٔ وضعیت‌ها{% else %}فقط کتاب‌های موجود{% endif %}
+</a>
 <div class="catalog-filter-field">
   <label for="filter-genre">ژانر کتاب</label>
   <select id="filter-genre" name="category">
     <option value="">همهٔ ژانرها</option>
+    {% if selected_category_obj and not selected_category_is_public %}<option selected value="{{ selected_category }}">{{ selected_category_obj.name }}</option>{% endif %}
     {% for group in topic_groups %}
     <optgroup label="{{ group.name }}">
       {% for topic in group.topics %}
@@ -48,26 +35,62 @@
 <div class="catalog-filter-field"><label for="filter-publisher">جست‌وجوی ناشر</label><input id="filter-publisher" name="publisher_name" value="{{ people_filters.publisher_name }}" maxlength="160" placeholder="مثلاً چشمه"></div>
 <div class="catalog-filter-field"><label for="filter-author">نویسنده</label><input id="filter-author" name="author_name" value="{{ people_filters.author_name }}" maxlength="160" placeholder="مثلاً عباس معروفی"></div>
 <div class="catalog-filter-field"><label for="filter-translator">مترجم</label><input id="filter-translator" name="translator_name" value="{{ people_filters.translator_name }}" maxlength="160" placeholder="نام مترجم"></div>
-<div class="catalog-filter-field"><label for="filter-min-price">کمترین قیمت (تومان)</label><input id="filter-min-price" name="min_price" type="number" min="0" value="{{ selected_min_price }}"></div>
-<div class="catalog-filter-field"><label for="filter-max-price">بیشترین قیمت (تومان)</label><input id="filter-max-price" name="max_price" type="number" min="0" value="{{ selected_max_price }}"></div>
-<button class="btn teal full" type="submit">اعمال فیلتر</button>
+<fieldset class="catalog-price-range">
+  <legend>بازهٔ قیمت (تومان)</legend>
+  <div class="catalog-filter-field"><label for="filter-min-price">از</label><input id="filter-min-price" name="min_price" type="number" min="0" inputmode="numeric" value="{{ selected_min_price }}"></div>
+  <div class="catalog-filter-field"><label for="filter-max-price">تا</label><input id="filter-max-price" name="max_price" type="number" min="0" inputmode="numeric" value="{{ selected_max_price }}"></div>
+</fieldset>
+<div class="filter-actions">
+  <button class="btn full" type="submit">اعمال فیلترها</button>
+  <a href="{{ request.path }}{% if clear_query %}?{{ clear_query }}{% endif %}">پاک کردن فیلترها</a>
+</div>
 </form>
+{% if selected_category %}<a class="catalog-all-topics" href="{{ request.path }}{% if category_query %}?{{ category_query }}{% endif %}">همهٔ موضوع‌ها</a>{% endif %}
+{% for group in topic_groups %}
+<details class="catalog-topic-group">
+  <summary>{{ group.name }}</summary>
+  <div class="sidelinks">
+    {% for topic in group.topics %}
+    <a href="{{ request.path }}?{% if category_query %}{{ category_query }}&amp;{% endif %}category={{ topic.slug }}"{% if selected_category == topic.slug %} class="active" aria-current="page"{% endif %}>{{ topic.name }}</a>
+    {% endfor %}
+  </div>
 </details>
-<div>
+{% endfor %}
+</div>
+</details>
+<div class="catalog-results">
 <div class="sortbar">
 <span>مرتب‌سازی:</span>
 <div class="sortlinks">
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=" {% if not filter_sort %}class="active"{% endif %}>{% if query %}مرتبط‌ترین{% else %}موجودها اول{% endif %}</a>
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=cheap" {% if selected_sort == 'cheap' %}class="active"{% endif %}>ارزان‌ترین</a>
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=expensive" {% if selected_sort == 'expensive' %}class="active"{% endif %}>گران‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=" {% if not filter_sort %}class="active" aria-current="true"{% endif %}>{% if query %}مرتبط‌ترین{% else %}موجودها اول{% endif %}</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=newest" {% if selected_sort == 'newest' %}class="active" aria-current="true"{% endif %}>تازه‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=cheap" {% if selected_sort == 'cheap' %}class="active" aria-current="true"{% endif %}>ارزان‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=expensive" {% if selected_sort == 'expensive' %}class="active" aria-current="true"{% endif %}>گران‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=popular" {% if selected_sort == 'popular' %}class="active" aria-current="true"{% endif %}>پرفروش‌ترین</a>
 </div>
-<span class="count">{{ page_obj.paginator.count }} کتاب — صفحهٔ {{ page_obj.number }} از {{ page_obj.paginator.num_pages }}</span>
+<span class="count">{{ page_obj.paginator.count|fa_num }} کتاب · صفحهٔ {{ page_obj.number|fa_num }} از {{ page_obj.paginator.num_pages|fa_num }}</span>
 </div>
+{% if selected_category_obj or people_filters.author_name or people_filters.publisher_name or people_filters.translator_name or selected_min_price or selected_max_price or in_stock %}
+<ul class="catalog-applied" aria-label="فیلترهای فعال">
+  {% if selected_category_obj %}<li>{{ selected_category_obj.name }}</li>{% endif %}
+  {% if people_filters.author_name %}<li>نویسنده: {{ people_filters.author_name }}</li>{% endif %}
+  {% if people_filters.publisher_name %}<li>ناشر: {{ people_filters.publisher_name }}</li>{% endif %}
+  {% if people_filters.translator_name %}<li>مترجم: {{ people_filters.translator_name }}</li>{% endif %}
+  {% if selected_min_price %}<li>از {{ selected_min_price|fa_num }} تومان</li>{% endif %}
+  {% if selected_max_price %}<li>تا {{ selected_max_price|fa_num }} تومان</li>{% endif %}
+  {% if in_stock == '1' %}<li>فقط موجودها</li>{% endif %}
+</ul>
+{% endif %}
 <div class="bookgrid{% if query %} search-results{% endif %}">
 {% for book in books %}
   {% if query %}{% include 'store/_search_book_row.html' %}{% else %}{% include 'store/_book_card.html' %}{% endif %}
 {% empty %}
-<div class="empty">کتابی با این مشخصات پیدا نشد. <a href="{% url 'home' %}?chat=1" data-open-support>برای موجودی یا قیمت از پشتیبانی بپرسید</a>.</div>
+<div class="empty catalog-no-results">
+  {% include 'store/_icon.html' with icon='book' only %}
+  <p>کتابی با این مشخصات پیدا نشد.</p>
+  <a href="{{ request.path }}">نمایش همهٔ کتاب‌ها</a>
+  <a href="{% url 'home' %}?chat=1" data-open-support>پرسش از پشتیبانی</a>
+</div>
 {% endfor %}
 </div>
 {% numbered_pages page_obj %}
