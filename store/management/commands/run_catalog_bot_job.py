@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from store.catalog_bot import catalog_worker_lock, run_job
 from store.catalog_source_state import source_blocked_today
+from store.iran_engine import log_event
 from store.iran_fast import run_fast
 from store.iran_rebuild import REBUILD_MODES, run_rebuild
 from store.iran_live import NETWORK_MODES, run_live
@@ -66,13 +67,25 @@ class Command(BaseCommand):
             )
         if opts.get("backup_dir") and connection.vendor != "postgresql":
             raise CommandError("--backup-dir requires PostgreSQL")
+        channels = {}
         if opts.get("log_file"):
             handler = WatchedFileHandler(opts["log_file"], encoding="utf-8")
             handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
             for name in ("store.iran_live", "store.iran_fast", "store.iran_engine", "store.catalog_bot", "store.management.commands.run_catalog_bot_job"):
                 channel = logging.getLogger(name)
+                channels[channel] = channel.level
                 channel.setLevel(logging.INFO)
                 channel.addHandler(handler)
+        try:
+            self.run_worker(opts)
+        finally:
+            for channel, level in channels.items():
+                channel.removeHandler(handler)
+                channel.setLevel(level)
+            if channels:
+                handler.close()
+
+    def run_worker(self, opts):
         while True:
             if not connection.in_atomic_block:
                 close_old_connections()
@@ -165,7 +178,7 @@ class Command(BaseCommand):
                 summary = run_job(job, source)
             status = (
                 "failed"
-                if summary["failed_batches"] or (done and (summary.get("quarantined") or summary.get("skipped_publishers")))
+                if summary.get("budget_exhausted") or summary["failed_batches"] or (done and (summary.get("quarantined") or summary.get("skipped_publishers")))
                 else ("done" if done else "queued")
             )
             if (
@@ -197,6 +210,15 @@ class Command(BaseCommand):
                 status=status,
                 finished_at=None if status == "queued" else timezone.now(),
             )
+        if status != "queued" and summary.get("nightly_started"):
+            counts = {key: summary.get(key, 0) for key in (
+                "checked", "available", "unavailable", "unknown_stock", "prices", "stocks",
+                "errors", "warnings", "quarantined", "requests", "missed_zeroed",
+            )}
+            total = summary.get("total")
+            remaining = None if total is None else max(0, total - counts["checked"] - counts["quarantined"])
+            log_event("nightly_finished", job_id=job.pk, status=status, total=total,
+                      remaining=remaining, budget_exhausted=bool(summary.get("budget_exhausted")), **counts)
         if status != "queued":
             self.stdout.write(
                 f"job={job.pk} status={status} updated={summary.get('updated', 0)}"

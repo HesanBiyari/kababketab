@@ -355,7 +355,7 @@ def _encode_cover(data):
         return out.getvalue()
 
 
-def changes(book, row, image, mode):
+def changes(book, row, image, mode, *, nightly=False):
     values, warnings = {}, []
     if mode == Mode.REPAIR:
         name = "book-covers/" + hashlib.sha256(image).hexdigest() + ".jpg"
@@ -372,13 +372,16 @@ def changes(book, row, image, mode):
     if mode in {Mode.LIVE_DESC, Mode.LIVE_GROUP}:
         return values, warnings
     if mode in {Mode.LIVE_PRICE, Mode.LIVE_BOTH} and row.stock_status == "موجود":
-        price = int(row.price) if re.fullmatch(r"[0-9]{1,10}", row.price) else 0
+        price = int(row.price) if re.fullmatch(r"[0-9]{1,10}", str(row.price)) else 0
         if not 0 < price <= 2147483647:
             warnings.append("قیمت نامشخص")
         elif price < (book.sale_price or 0):
             warnings.append("قیمت کمتر از تخفیف دستی")
         elif book.price != price:
             values["price"] = price
+    if nightly and warnings:
+        # Do not relist an edition using a stale or conflicting price.
+        return values, warnings
     if mode in {Mode.LIVE_STOCK, Mode.LIVE_BOTH}:
         if row.stock_status == "ناموجود":
             if book.stock:
@@ -390,7 +393,7 @@ def changes(book, row, image, mode):
                 values["last_stock_status_reason"] = "explicit"
         elif row.stock_status in {"", "نامشخص"}:
             # A successfully parsed and matched edition, not a network error.
-            if book.stock:
+            if book.stock and not nightly:
                 values["stock"] = 0
                 values["last_stock_status_reason"] = "unknown"
             warnings.append("موجودی پس از بررسی صفحه اثر نامشخص بود")
@@ -481,11 +484,6 @@ def nightly_selection(qs, started):
     return (
         qs.annotate(recently_ordered=Exists(recent))
         .filter(Q(last_iranketab_check_at__isnull=True) | Q(last_iranketab_check_at__lt=started))
-        .filter(
-            Q(stock__gt=0) | Q(recently_ordered=True)
-            | Q(last_iranketab_check_at__isnull=True)
-            | Q(last_iranketab_check_at__lte=started - timedelta(days=7))
-        )
         .alias(priority=Q(stock__gt=0) | Q(recently_ordered=True))
         .order_by(
             F("iranketab_quarantined_at").asc(nulls_first=True),
@@ -575,6 +573,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
             while s["checked"] < s["total"]:
                 if started and timezone.now() >= started + timedelta(hours=20):
                     s["budget_exhausted"] = True
+                    s["error"] = "مهلت ۲۰ ساعته تمام شد و بررسی شبانه ناقص ماند."
                     break
                 if not CatalogBotJob.objects.filter(
                     pk=job.pk, status="running"
@@ -685,6 +684,11 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                         return s, False
                     s["stock_window"] = window
                 s["bad_streak"] = 0
+                if started:
+                    for key, status in (("available", "موجود"), ("unavailable", "ناموجود")):
+                        s[key] = s.get(key, 0) + sum(
+                            1 for row, _, error in results.values() if not error and row.stock_status == status
+                        )
                 before_changed, before_errors = s["changed"], s["errors"]
                 for book in books:
                     row, image, error = (
@@ -696,7 +700,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                     s["checked"] += 1
                     fields, notes = {}, []
                     if not error:
-                        fields, notes = changes(book, row, image, job.mode)
+                        fields, notes = changes(book, row, image, job.mode, nightly=bool(started))
                         if fields:
                             names = {"price": "قیمت", "stock": "موجودی"}
                             label = "، ".join(
@@ -774,6 +778,9 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                     checked=len(books),
                     changed=s["changed"] - before_changed,
                     failed=s["errors"] - before_errors,
+                    prices_total=s["prices"],
+                    stocks_total=s["stocks"],
+                    warnings_total=s["warnings"],
                     cache_hits=s["detail_cache_hits"],
                     circuit=client.breaker.state,
                 )

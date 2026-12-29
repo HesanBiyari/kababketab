@@ -117,7 +117,58 @@ class LiveRulesTests(TestCase):
             books[index].refresh_from_db()
             self.assertEqual(books[index].stock, 5)
 
-    def test_nightly_checks_available_and_oldest_and_skips_recent_cold_books(self):
+    def test_nightly_missing_price_does_not_relist(self):
+        from .iran_live import changes
+        book = self.make_book(810)
+        book.stock = 0
+        for price in (None, "", "0", "99999999999"):
+            row = SimpleNamespace(source_work_code="", description="", stock_status="موجود", price=price)
+            fields, notes = changes(book, row, None, "live_both", nightly=True)
+            self.assertEqual(fields, {})
+            self.assertTrue(notes)
+
+    def test_expired_nightly_is_logged_once_and_fails(self):
+        self.make_book(811)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "worker.log"
+            for _ in range(2):
+                job = Job.objects.create(mode="live_both", preview=False, summary={
+                    "nightly_started": (timezone.now() - timedelta(hours=21)).isoformat(),
+                })
+                with patch.object(Fetcher, "get") as fetch:
+                    call_command("run_catalog_bot_job", log_file=str(path))
+                fetch.assert_not_called()
+                job.refresh_from_db()
+                self.assertEqual(job.status, "failed")
+            lines = [line for line in path.read_text(encoding="utf-8").splitlines() if "nightly_finished" in line]
+            self.assertEqual(len(lines), 2)
+            for line in lines:
+                report = json.loads(line[line.index("{"):])
+                self.assertEqual(report["remaining"], 1)
+                self.assertTrue(report["budget_exhausted"])
+
+    def test_two_nights_price_and_stock(self):
+        for code in range(901, 905):
+            self.make_book(code)
+        for available, expected in [
+            ({"901", "902"}, [(5, 123000), (5, 123000), (0, 100000), (5, 100000)]),
+            ({"902", "903"}, [(0, 123000), (5, 123000), (1, 123000), (5, 100000)]),
+        ]:
+            job = Job.objects.create(mode="live_both", preview=False,
+                                     summary={"nightly_started": timezone.now().isoformat()})
+
+            def page(url, limit):
+                code = url.rsplit("/", 1)[1]
+                return html_for(code, "?" if code == "904" else "yes" if code in available else "no")
+
+            with patch.object(Fetcher, "get", side_effect=page):
+                call_command("run_catalog_bot_job")
+            job.refresh_from_db()
+            self.assertEqual(job.status, "done")
+            self.assertEqual(list(Book.objects.order_by("code").values_list("stock", "price")), expected)
+            self.assertEqual(job.summary["checked"], 4)
+
+    def test_nightly_checks_even_recently_unavailable_books(self):
         available = self.make_book(801)
         cold = self.make_book(802)
         recent = self.make_book(803)
@@ -139,7 +190,7 @@ class LiveRulesTests(TestCase):
             call_command("run_catalog_bot_job")
         self.assertEqual(Job.objects.count(), 1)
         self.assertEqual(Job.objects.get().status, "done")
-        self.assertEqual([call.args[0].rsplit("/", 1)[1] for call in fetch.call_args_list], ["801", "802"])
+        self.assertCountEqual([call.args[0].rsplit("/", 1)[1] for call in fetch.call_args_list], ["801", "802", "803"])
         available.refresh_from_db()
         cold.refresh_from_db()
         self.assertIsNotNone(available.last_iranketab_check_at)
