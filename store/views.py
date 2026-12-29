@@ -373,7 +373,7 @@ def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_l
         if destination != request.path:
             query_string = request.GET.urlencode()
             return redirect(destination + (f"?{query_string}" if query_string else ""), permanent=True)
-    book = get_object_or_404(Book.objects.public().select_related("publisher", "author").prefetch_related("categories", "reviews"), **lookup)
+    book = get_object_or_404(Book.objects.public().select_related("publisher", "author").prefetch_related("categories"), **lookup)
     form = ReviewForm()
     if request.method == "POST":
         if not request.user.is_authenticated:
@@ -381,17 +381,20 @@ def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_l
             return redirect(f"{reverse('login')}?next={book.get_absolute_url()}")
         form = ReviewForm(request.POST)
         if form.is_valid():
-            Review.objects.update_or_create(book=book, user=request.user, defaults=form.cleaned_data)
-            messages.success(request, "دیدگاه شما ثبت شد."); return redirect(book.get_absolute_url())
+            Review.objects.update_or_create(
+                book=book, user=request.user, defaults={**form.cleaned_data, "approved": False},
+            )
+            messages.success(request, "دیدگاه شما ثبت شد و پس از تأیید مدیر نمایش داده می‌شود.")
+            return redirect(book.get_absolute_url())
     editions = ()
     edition_page = None
     if book.source_work_code and _request_grouping_enabled(request):
         editions = _edition_books(book.source_work_code).exclude(pk=book.pk)
         edition_page = Paginator(editions, EDITION_PAGE_SIZE).get_page(request.GET.get("editions"))
         editions = edition_page.object_list
-    ratings = [review.rating for review in book.reviews.all()]
-    rating_count = len(ratings)
-    rating_value = sum(ratings) / rating_count if rating_count else 0
+    reviews = list(book.reviews.filter(approved=True))
+    rating_count = len(reviews)
+    rating_value = sum(review.rating for review in reviews) / rating_count if rating_count else 0
     admin_edit_url = ""
     if (
         admin.site.has_permission(request)
@@ -401,7 +404,7 @@ def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_l
         admin_edit_url = reverse("admin:store_book_change", args=[book.pk])
     return render(request, "store/book_detail.html", {
         "book": book, "form": form, "has_description": bool(book.description.strip()), "editions": editions, "edition_page": edition_page,
-        "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count,
+        "reviews": reviews, "rating_avg": rating_value, "rating_floor": int(rating_value), "rating_count": rating_count,
         "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "",
         "canonical_url": request.build_absolute_uri(book.get_absolute_url()),
         "admin_edit_url": admin_edit_url,

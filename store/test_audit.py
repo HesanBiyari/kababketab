@@ -34,7 +34,7 @@ class AuditTests(TestCase):
             self.assertEqual(client.post(reverse(name)).status_code, 403)
 
     def test_review_schema_and_privacy(self):
-        Review.objects.create(user=self.user, book=self.book, body="<script>text</script>", rating=5)
+        Review.objects.create(user=self.user, book=self.book, body="<script>text</script>", rating=5, approved=True)
         html = self.client.get(self.book.get_absolute_url()).content.decode()
         data = json.loads(re.search(r'application/ld\+json">(.*?)</script>', html, re.S)[1])
         self.assertEqual(data["aggregateRating"]["reviewCount"], 1)

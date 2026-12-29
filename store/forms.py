@@ -9,6 +9,10 @@ from .shipping import DESCRIPTIONS, METHODS, is_tehran_city, shipping_available,
 EDITABLE_ORDER_STATUSES = {code for code, _ in Order.STATUS_CHOICES} - {"delivered"}
 
 class ReviewForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["rating"].choices = [("", "امتیاز را انتخاب کنید"), *Review._meta.get_field("rating").choices]
+
     class Meta:
         model = Review
         fields = ("rating", "body")

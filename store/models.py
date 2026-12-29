@@ -280,6 +280,12 @@ class Review(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     rating = models.PositiveSmallIntegerField("امتیاز", choices=[(i, str(i)) for i in range(1, 6)])
     body = models.TextField("دیدگاه")
+    approved = models.BooleanField(
+        "تأیید برای نمایش عمومی",
+        default=False,
+        db_default=False,
+        help_text="با فعال کردن این گزینه، دیدگاه و امتیاز آن در صفحهٔ کتاب نمایش داده می‌شوند.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         ordering = ["-created_at"]

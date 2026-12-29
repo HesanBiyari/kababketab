@@ -752,13 +752,47 @@ class AuthTests(SetupMixin, TestCase):
         self.assertFalse(user.has_usable_password())
 
     def test_review_requires_login_and_upsert(self):
-        r = self.client.post(self.book.get_absolute_url(), {"rating": 5, "body": "عالی بود"})
-        self.assertRedirects(r, reverse("login") + f"?next={self.book.get_absolute_url()}")
+        config = StoreSetting.load()
+        config.catalog_mode = True
+        config.save(update_fields=["catalog_mode"])
+        detail = self.book.get_absolute_url()
+        review_data = {"rating": 5, "body": "عالی بود", "approved": True}
+        response = self.client.post(detail, review_data)
+        self.assertRedirects(response, reverse("login") + f"?next={detail}")
+
         self.client.force_login(self.user)
-        self.client.post(self.book.get_absolute_url(), {"rating": 5, "body": "عالی بود"})
-        self.client.post(self.book.get_absolute_url(), {"rating": 4, "body": "خوب بود"})
+        response = self.client.post(detail, review_data, follow=True)
+        self.assertContains(response, "دیدگاه شما ثبت شد و پس از تأیید مدیر نمایش داده می‌شود.")
+        review = Review.objects.get(book=self.book, user=self.user)
+        self.assertFalse(review.approved)
+        self.assertNotContains(response, review.body)
+        self.assertNotContains(response, "aggregateRating")
+
+        change = reverse("admin:store_review_change", args=[review.pk])
+        moderation_data = {"book": self.book.pk, "user": self.user.pk, **review_data}
+        self.assertEqual(self.client.post(change, moderation_data).status_code, 302)
+        review.refresh_from_db()
+        self.assertFalse(review.approved)
+        moderator = Client()
+        moderator.force_login(User.objects.create_superuser(username="review-admin"))
+        with self.settings(ADMIN_RECAPTCHA_ENABLED=False):
+            self.assertContains(moderator.get(change), review.body)
+            self.assertEqual(moderator.post(change, moderation_data).status_code, 302)
+        review.refresh_from_db()
+        self.assertTrue(review.approved)
+        guest_page = Client().get(detail)
+        self.assertContains(guest_page, review.body)
+        self.assertContains(guest_page, '"reviewCount": 1')
+        self.assertNotContains(guest_page, '"offers":')
+
+        self.client.post(detail, {"rating": 4, "body": "خوب بود"})
         self.assertEqual(Review.objects.filter(book=self.book, user=self.user).count(), 1)
-        self.assertEqual(Review.objects.get(book=self.book, user=self.user).rating, 4)
+        review.refresh_from_db()
+        self.assertEqual(review.rating, 4)
+        self.assertFalse(review.approved)
+        guest_page = Client().get(detail)
+        self.assertNotContains(guest_page, review.body)
+        self.assertNotContains(guest_page, "aggregateRating")
 
 
 class SecurityBaselineTests(SetupMixin, TestCase):

@@ -42,6 +42,27 @@
 </section>
 {% endif %}
 <section class="product-tabs" aria-label="دیدگاه‌ها">
-  <details{% if form.errors %} open{% endif %}><summary>نظرات ({{ rating_count|fa_num }})</summary><div class="reviews">{% for review in book.reviews.all %}<article class="review"><b>کاربر فروشگاه</b><span class="stars">{% for _ in '12345' %}{% if forloop.counter <= review.rating %}★{% else %}☆{% endif %}{% endfor %}</span><small>{{ review.created_at|jalali:"date" }}</small><p>{{ review.body }}</p></article>{% empty %}<p class="muted">هنوز دیدگاهی برای این کتاب نوشته نشده است. اولین نفری باشید که دیدگاهی را ارسال می‌کند!</p>{% endfor %}<h3>دیدگاه شما</h3>{% if user.is_authenticated %}<form method="post" class="formbox reviewform">{% csrf_token %}{{ form.as_p }}<button class="btn">ثبت دیدگاه</button></form>{% else %}<p><a href="{% url 'login' %}">برای ثبت دیدگاه وارد شوید</a></p>{% endif %}</div></details>
+  <details{% if form.errors %} open{% endif %}>
+    <summary>نظرات ({{ rating_count|fa_num }})</summary>
+    <div class="reviews">
+      {% for review in reviews %}
+        <article class="review">
+          <b>کاربر فروشگاه</b>
+          <span class="stars">{% for _ in '12345' %}{% if forloop.counter <= review.rating %}★{% else %}☆{% endif %}{% endfor %}</span>
+          <small>{{ review.created_at|jalali:"date" }}</small>
+          <p>{{ review.body }}</p>
+        </article>
+      {% empty %}
+        <p class="muted">هنوز دیدگاهی برای این کتاب منتشر نشده است.</p>
+      {% endfor %}
+      <h3>دیدگاه شما</h3>
+      {% if user.is_authenticated %}
+        <p>دیدگاه‌ها پس از تأیید مدیر منتشر می‌شوند.</p>
+        <form method="post" class="formbox reviewform">{% csrf_token %}{{ form.as_p }}<button class="btn">ثبت دیدگاه</button></form>
+      {% else %}
+        <p><a href="{% url 'login' %}?next={{ book.get_absolute_url|urlencode }}">برای ثبت دیدگاه وارد شوید</a></p>
+      {% endif %}
+    </div>
+  </details>
 </section>
 {% endblock %}

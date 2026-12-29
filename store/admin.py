@@ -753,7 +753,15 @@ class ReturnRequestAdmin(JalaliModelAdmin):
     list_editable = ("approved",)
     readonly_fields = ("order", "reason", "created_at")
 
-for model in (Review, OrderItem, SummaryTopic):
+@admin.register(Review)
+class ReviewAdmin(JalaliModelAdmin):
+    list_display = ("book", "user", "rating", "approved", "created_at")
+    list_filter = ("approved",)
+    search_fields = ("book__title", "body")
+    list_select_related = ("book", "user")
+
+
+for model in (OrderItem, SummaryTopic):
     admin.site.register(model, JalaliModelAdmin)
 
 @admin.register(StoreSetting)
