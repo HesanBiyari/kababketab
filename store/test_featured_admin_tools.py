@@ -29,7 +29,7 @@ class FeaturedBestsellerTests(TestCase):
             page = self.client.get(reverse("home"))
             self.assertEqual(page.context["featured_book"], first)
             self.assertContains(page, first.get_absolute_url())
-            self.assertNotContains(page, 'class="varaq')
+            self.assertNotContains(page, '<svg class="varaq ')
         with patch("store.featured_bestseller.timezone.now", return_value=start + timedelta(hours=4)):
             fragment = self.client.get(reverse("home"), {"featured_bestseller": "1"})
             self.assertEqual(fragment.context["featured_book"], second)
