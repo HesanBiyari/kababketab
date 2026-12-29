@@ -82,6 +82,7 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
   const hide = () => {
     clearTimeout(timer);
     controller?.abort();
+    form.removeAttribute("data-suggestions-loading");
     list.hidden = true;
     input.setAttribute("aria-expanded", "false");
     select(-1);
@@ -91,14 +92,16 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
     const query = input.value.trim();
     if (query.length < 2) return;
     timer = setTimeout(async () => {
-      controller = new AbortController();
+      const request = new AbortController();
+      controller = request;
+      form.setAttribute("data-suggestions-loading", "");
       try {
         const url = new URL(form.dataset.suggestions, location.href);
         url.searchParams.set("q", query);
-        const response = await fetch(url, {signal: controller.signal});
+        const response = await fetch(url, {signal: request.signal});
         if (!response.ok) return;
         const {books} = await response.json();
-        if (input.value.trim() !== query || !form.contains(document.activeElement)) return;
+        if (request.signal.aborted || input.value.trim() !== query || !form.contains(document.activeElement)) return;
         list.replaceChildren(...books.map((book, index) => {
           const item = document.createElement("li");
           const link = document.createElement("a");
@@ -116,6 +119,8 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
         input.setAttribute("aria-expanded", String(!list.hidden));
       } catch {
         // The regular search form remains available.
+      } finally {
+        if (controller === request) form.removeAttribute("data-suggestions-loading");
       }
     }, 250);
   });

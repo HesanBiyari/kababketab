@@ -205,6 +205,20 @@ class PublicPagesTests(SetupMixin, TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "کباب و کتاب")
 
+    def test_homepage_ticker_settings_and_escaping(self):
+        config = StoreSetting.load()
+        config.homepage_ticker_text = " ارسال سریع | | <b>کتاب</b> "
+        config.homepage_ticker_speed = 36
+        config.save()
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.context["ticker_items"], ["ارسال سریع", "<b>کتاب</b>"])
+        self.assertContains(response, 'data-speed="36"')
+        self.assertContains(response, "&lt;b&gt;کتاب&lt;/b&gt;")
+
+        config.homepage_ticker_enabled = False
+        config.save(update_fields=["homepage_ticker_enabled"])
+        self.assertNotContains(self.client.get(reverse("home")), "data-home-ticker")
+
     def test_catalog_filters_keep_search_and_current_path(self):
         shop = reverse("shop")
         response = self.client.get(shop, {"q": "نمونه", "min_price": "100", "page": 2})

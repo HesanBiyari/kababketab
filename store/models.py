@@ -618,6 +618,16 @@ class ReturnRequest(models.Model):
 class StoreSetting(models.Model):
     """تنظیمات فروشگاه — فقط یک رکورد (pk=1) نگهداری می‌شود."""
     announcement = models.CharField("اعلان نوار بالا", max_length=300, blank=True, help_text="خالی باشد نمایش داده نمی‌شود")
+    homepage_ticker_enabled = models.BooleanField("نمایش نوار خبری", default=True)
+    homepage_ticker_text = models.CharField(
+        "متن نوار خبری", max_length=300, blank=True,
+        default="ارسال به سراسر ایران | ضمانت سلامت کتاب | انتخاب از میان ناشران معتبر | پشتیبانی سریع | کتاب‌های تازه",
+        help_text="عبارت‌ها را با | جدا کنید. متن خالی نمایش داده نمی‌شود.",
+    )
+    homepage_ticker_speed = models.PositiveSmallIntegerField(
+        "سرعت حرکت (پیکسل در ثانیه)", default=45,
+        validators=[MinValueValidator(15), MaxValueValidator(100)],
+    )
     catalog_mode = models.BooleanField("حالت کاتالوگ", default=False, help_text="نمایش اطلاعات کتاب‌ها بدون قیمت و امکان خرید.")
     work_grouping_enabled = models.BooleanField(
         "گروه‌بندی نسخه‌های یک اثر",

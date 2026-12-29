@@ -1,0 +1,13 @@
+<section class="home-ticker" aria-label="اطلاع‌رسانی فروشگاه" data-home-ticker data-speed="{{ settings.homepage_ticker_speed|stringformat:'d' }}">
+  <div class="home-ticker-label">{% include 'store/_icon.html' with icon='spark' only %}<span>اطلاعیه‌ها</span></div>
+  <div class="home-ticker-window">
+    <div class="home-ticker-track">
+      <ul class="home-ticker-items" dir="rtl">
+        {% for item in ticker_items %}<li>{{ item }}</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+  <button class="home-ticker-toggle" type="button" aria-label="توقف حرکت نوار خبری" aria-pressed="false" hidden>
+    <span aria-hidden="true" class="home-ticker-pause">Ⅱ</span><span aria-hidden="true" class="home-ticker-play">▶</span>
+  </button>
+</section>

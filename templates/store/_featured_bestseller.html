@@ -8,6 +8,11 @@
     <span>از پرفروش‌ها</span>
     <a href="{{ featured_book.get_absolute_url }}">{{ featured_book.title }}</a>
   </figcaption>
+  {% elif showcase %}
+  <a class="featured-bestseller-cover" href="{{ showcase.0.get_absolute_url }}" data-book-link>
+    <img src="{{ showcase.0.cover_url|card_cover }}" alt="جلد {{ showcase.0.title }}" width="160" height="240" fetchpriority="high">
+  </a>
+  <figcaption><a href="{{ showcase.0.get_absolute_url }}">{{ showcase.0.title }}</a></figcaption>
   {% else %}
   <figcaption><a href="{% url 'book_list' %}?sort=popular">دیدن پرفروش‌ها</a></figcaption>
   {% endif %}

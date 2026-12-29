@@ -766,6 +766,9 @@ class StoreSettingAdmin(JalaliModelAdmin):
             "description": "کتاب‌های بنر را به ترتیب انتخاب کنید. جای خالی بنر خودکار پر می‌شود. بدون انتخاب پرفروش‌ها، رتبه‌بندی واقعی فروش نمایش داده می‌شود. حداکثر هشت کتاب در ویترین پرفروش‌ها دیده می‌شود.",
         }),
         ("اعلان سایت", {"fields": ("announcement",), "description": "خالی باشد نمایش داده نمی‌شود"}),
+        ("نوار خبری صفحهٔ اصلی", {
+            "fields": ("homepage_ticker_enabled", "homepage_ticker_text", "homepage_ticker_speed"),
+        }),
         ("گروه‌بندی آثار", {"fields": ("work_grouping_enabled",), "description": "فعال یا غیرفعال‌سازی نمایش همه نسخه‌های یک اثر در یک صفحه مشترک بدون نیاز به راه‌اندازی مجدد سرور."}),
     )
     def has_add_permission(self, request): return False

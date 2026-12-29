@@ -154,6 +154,9 @@ def home(request):
         "promo_books": Book.objects.public().only("cover_url").filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
         "custom_shelves": custom_shelves,
         "publisher_rows": publisher_rows,
+        "ticker_items": [
+            item.strip() for item in store_settings.homepage_ticker_text.split("|") if item.strip()
+        ] if store_settings.homepage_ticker_enabled else [],
         "settings": store_settings,
     })
 

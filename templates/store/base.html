@@ -15,15 +15,10 @@
 {% if hide_from_search %}<meta name="robots" content="noindex,follow">{% endif %}<link rel="stylesheet" href="{% static 'store/site.css' %}"><link rel="stylesheet" href="{% static 'store/pages.css' %}"><link rel="stylesheet" href="{% static 'store/theme.css' %}"><link rel="stylesheet" href="{% static 'store/storefront_refresh.css' %}?v=gateway-picker"><link rel="stylesheet" href="{% static 'store/motion.css' %}?v=publisher-directory">
 <link rel="stylesheet" href="{% static 'store/cart-shortcut.css' %}">
 <link rel="stylesheet" href="{% static 'store/storefront_polish.css' %}">
-<script src="{% static 'store/motion.js' %}?v=cart-flight-merge-1" defer></script>{% block extra_head %}{% endblock %}<link rel="stylesheet" href="{% static 'store/instant-actions.css' %}"><script defer src="{% static 'store/instant-actions.js' %}"></script>{% if request.resolver_match.url_name != 'home' %}
-<link rel="stylesheet" href="{% static 'store/atelier.css' %}">
-<link rel="stylesheet" href="{% static 'store/atelier-home.css' %}">
-<link rel="stylesheet" href="{% static 'store/atelier-product.css' %}">
-<link rel="stylesheet" href="{% static 'store/atelier-responsive.css' %}">
-<script defer src="{% static 'store/atelier.js' %}"></script>
-{% endif %}
-<link rel="stylesheet" href="{% static 'store/mobile-header.css' %}"><script defer src="{% static 'store/mobile-header.js' %}"></script></head><body>
-{% if request.resolver_match.url_name != 'home' %}<div class="scroll-progress" aria-hidden="true"><i></i></div>{% endif %}
+<script src="{% static 'store/motion.js' %}?v=cart-flight-merge-1" defer></script>{% block extra_head %}{% endblock %}<link rel="stylesheet" href="{% static 'store/instant-actions.css' %}"><script defer src="{% static 'store/instant-actions.js' %}"></script><link rel="stylesheet" href="{% static 'store/mobile-header.css' %}"><script defer src="{% static 'store/mobile-header.js' %}"></script>
+<link rel="stylesheet" href="{% static 'store/storefront-experience.css' %}">
+<script defer src="{% static 'store/storefront-experience.js' %}"></script>
+</head><body>
 <a class="skip-main" href="#main-content">رفتن به محتوای اصلی</a>
 <div class="topbar">
   <div class="wrap">
@@ -51,6 +46,7 @@
     {% else %}
       <a class="headbutton header-user" href="{% url 'login' %}" aria-label="ورود / عضویت">{% include 'store/_icon.html' with icon='user' only %}<span class="header-button-text">ورود / عضویت</span></a>
     {% endif %}
+    {% include "store/_support_link.html" %}
   </div>
   <a class="brand" href="{% url 'home' %}" aria-label="کتابفروشی کباب و کتاب"><img class="brand-logo" width="1024" height="289" src="{% static 'store/kababoketab-logo.webp' %}" alt="کتابفروشی کباب و کتاب"></a>
   {% include "store/_header_search.html" with search_class="search-desktop" %}
@@ -73,6 +69,5 @@
 {% if request.resolver_match.url_name != 'cart' %}
 {% include 'store/_cart_shortcut.html' %}
 {% endif %}
-{% include 'store/_support_link.html' %}
 {% include 'store/_support_chat.html' %}
 </body></html>

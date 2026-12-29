@@ -16,7 +16,8 @@
       if (response.ok) {
         const fragment = new DOMParser().parseFromString(await response.text(), "text/html");
         const updated = fragment.querySelector("[data-featured-refresh]");
-        if (updated && !panel.contains(document.activeElement)) {
+        if (updated?.querySelector(".featured-bestseller-cover") && !panel.contains(document.activeElement)) {
+          updated.classList.add("store-ajax-enter");
           panel.replaceWith(updated);
           panel = updated;
           expires = Date.now() + Number(panel.dataset.featuredRefresh);
