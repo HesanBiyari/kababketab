@@ -3,8 +3,10 @@
 
 {% block content %}
 <div class="crumb"><a href="{% url 'home' %}">خانه</a> » <a href="{% url 'book_list' %}">فروشگاه</a>{% if selected_category_obj %} » {{ selected_category_obj.name }}{% endif %}</div>
-<div class="pagehead catalog-lead">
-  <h1>{% if query %}نتایج «{{ query }}»{% elif selected_category_obj %}{{ selected_category_obj.name }}{% else %}کتاب‌های فروشگاه{% endif %}</h1>
+<div class="pagehead pagehead-shop catalog-lead">
+<span class="shelf-kicker">کتابفروشی کباب و کتاب</span>
+<h1>{% if query %}نتایج جست‌وجوی «{{ query }}»{% elif selected_category_obj %}{{ selected_category_obj.name }}{% else %}خرید کتاب از میان رمان، ادبیات، علم و کتاب کودک{% endif %}</h1>
+<p>برای هر طعم و سلیقه‌ای کتاب داریم؛ فیلترها را امتحان کنید یا از مرتب‌سازی استفاده کنید.</p>
 </div>
 <div class="shoplayout">
 <details class="shopsidebar filter-panel">

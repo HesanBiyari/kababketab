@@ -52,7 +52,9 @@ class CatalogSearchTests(TestCase):
         settings = StoreSetting.load()
         settings.homepage_bestsellers.add(self.book)
         self.assertEqual(len({book.publisher_id for book in self.search().context["books"]}), 2)
-        self.assertEqual(list(self.search(sort="popular").context["books"]), [self.book])
+        popular = self.search(sort="popular")
+        self.assertEqual(list(popular.context["books"])[0], self.book)
+        self.assertEqual(popular.context["page_obj"].paginator.count, Book.objects.public().count())
         self.assertNotIn(self.book, self.search(sort="newest").context["books"])
 
     def test_showcase_uses_distinct_homepage_publishers(self):

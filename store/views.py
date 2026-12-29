@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.http import Http404
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Exists, OuterRef, F, Prefetch, Q, Sum, Value, When, Window
+from django.db.models import Case, Exists, OuterRef, F, Prefetch, Q, Subquery, Sum, Value, When, Window
 from django.db.models.functions import RowNumber
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -36,6 +36,7 @@ from .models import PostalDispatchMonth, PostalDispatchPage
 from .local_dates import display_jalali_month, jalali_month_start, next_jalali_month
 
 MAX_CART_LINES = 40
+BESTSELLER_LIMIT = 2_000
 
 SORT_OPTIONS = {
     "newest": ("-created_at", "-pk"),
@@ -247,12 +248,22 @@ def book_list(request):
     if sort not in SORT_OPTIONS:
         sort = ""
     if sort == "popular":
-        completed = SALES_STATUSES
-        sales = OrderItem.objects.filter(order__status__in=completed)
-        store_settings = getattr(request, "maintenance_settings", None) or StoreSetting.load()
-        books = books.filter(
-            Q(pk__in=sales.values("book_id")) | Q(pk__in=store_settings.homepage_bestsellers.values("pk"))
-        ).annotate(sold_count=Sum("orderitem__quantity", filter=Q(orderitem__order__status__in=completed)))
+        sales = (
+            OrderItem.objects.filter(order__status__in=SALES_STATUSES)
+            .values("book_id")
+            .annotate(quantity_sold=Sum("quantity"))
+        )
+        leaders = (
+            sales.filter(book_id__in=books.order_by().values("pk"))
+            .order_by("-quantity_sold", "-book_id")
+            .values("book_id")[:BESTSELLER_LIMIT]
+        )
+        quantity_for_book = sales.filter(book_id=OuterRef("pk")).order_by().values("quantity_sold")
+        curated = StoreSetting.load().homepage_bestsellers.order_by().values("pk")
+        books = books.annotate(sold_count=Case(
+            When(pk__in=Subquery(leaders), then=Subquery(quantity_for_book)),
+            When(pk__in=Subquery(curated), then=Value(0)),
+        ))
     order_by = SORT_OPTIONS.get(sort)
     if query and not order_by:
         books = books.order_by("search_rank", "-created_at", "-pk")

@@ -1,0 +1,727 @@
+/* ==========================================================================
+   فروشگاه، صفحهٔ محصول، سبد خرید و صفحات محتوایی
+   ========================================================================== */
+
+/* ---------- مسیر صفحه ---------- */
+.crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 18px 2px 4px;
+  color: #749193;
+  font-size: 12px;
+}
+.crumb a { color: var(--teal); font-weight: 600; }
+body .crumb a:hover { color: var(--red); }
+.crumb i { font-style: normal; color: #a9c9c7; }
+.crumb span { color: #58777a; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- سربرگ فروشگاه ---------- */
+.pagehead-shop {
+  position: relative;
+  overflow: hidden;
+  margin-top: 16px;
+  padding: clamp(26px, 3.4vw, 44px) clamp(22px, 3.4vw, 46px);
+  border-radius: 28px;
+  color: #eaf7f6;
+  background:
+    radial-gradient(80% 130% at 96% 0%, #16a4a3 0%, transparent 52%),
+    radial-gradient(60% 100% at 0% 100%, rgba(220, 35, 43, .45), transparent 60%),
+    linear-gradient(120deg, #0a3b3f, #0d5c60 60%, #07272a);
+  box-shadow: 0 26px 52px -34px rgba(13, 44, 42, .6);
+}
+.pagehead-shop::after {
+  content: "";
+  position: absolute;
+  left: -60px;
+  top: -80px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  border: 1px solid rgba(127, 228, 225, .18);
+  box-shadow: 0 0 0 26px rgba(127, 228, 225, .05), 0 0 0 56px rgba(127, 228, 225, .03);
+  pointer-events: none;
+}
+.pagehead-shop .shelf-kicker { position: relative; z-index: 1; color: #9bf0ed; }
+.pagehead-shop h1 {
+  position: relative;
+  z-index: 1;
+  max-width: 26ch;
+  margin: 8px 0;
+  color: #ffffff;
+  font-size: clamp(21px, 3vw, 36px);
+  font-weight: 900;
+  line-height: 1.6;
+  text-wrap: balance;
+}
+.pagehead-shop p {
+  position: relative;
+  z-index: 1;
+  max-width: 60ch;
+  margin: 0;
+  color: rgba(224, 244, 243, .8);
+  font-size: 13px;
+  line-height: 2.05;
+}
+.pagehead:not(.pagehead-shop) { padding: 26px 0 16px; }
+.pagehead:not(.pagehead-shop) h1 { font-size: clamp(22px, 2.8vw, 32px); font-weight: 900; line-height: 1.55; }
+.pagehead:not(.pagehead-shop) p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 2; }
+
+/* ---------- چیدمان فروشگاه ---------- */
+.shoplayout { grid-template-columns: 262px minmax(0, 1fr); gap: 24px; align-items: start; padding-top: 18px; }
+.shopsidebar {
+  top: 96px;
+  max-height: calc(100vh - 120px);
+  padding: 18px 16px;
+  border: 1px solid #d8eae8;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(10, 45, 49, .03), 0 22px 44px -34px rgba(10, 45, 49, .4);
+  scrollbar-width: thin;
+  scrollbar-color: #b9dcd9 transparent;
+}
+.shopsidebar h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 18px 0 6px;
+  padding: 0 8px;
+  border-bottom: 0;
+  color: #6e8d8f;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .02em;
+}
+.shopsidebar h3::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--teal);
+  box-shadow: 0 0 0 3px rgba(220, 35, 43, .14);
+}
+.shopsidebar .sidelinks { gap: 2px; }
+.shopsidebar .sidelinks a {
+  padding: 8px 12px;
+  border-radius: 12px;
+  color: #3b5c5f;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.8;
+  transition: background .2s ease, color .2s ease;
+}
+.shopsidebar .sidelinks a:hover { background: #eaf7f6; color: var(--ink); }
+.shopsidebar .sidelinks a.active {
+  background: linear-gradient(135deg, #0f8587, #0a5f62);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 10px 18px -12px rgba(10, 100, 103, .7);
+}
+.shopsidebar > a { display: inline-block; margin: 10px 8px 0; color: var(--red); font-size: 11.5px; font-weight: 600; }
+.shopsidebar > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.shopsidebar form { margin-top: 4px; }
+.shopsidebar .catalog-filter-field { gap: 4px; margin-block: 9px; }
+.shopsidebar .catalog-filter-field label { font-size: 11px; color: #607f82; font-weight: 600; }
+.shopsidebar .catalog-filter-field input,
+.shopsidebar .catalog-filter-field select {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid #d1e6e4;
+  border-radius: 12px;
+  background: #f6fcfb;
+  color: var(--ink);
+  font-size: 12px;
+}
+.shopsidebar .catalog-filter-field input:focus,
+.shopsidebar .catalog-filter-field select:focus {
+  outline: 0;
+  border-color: rgba(15, 133, 135, .6);
+  box-shadow: 0 0 0 4px rgba(15, 133, 135, .12);
+}
+.shopsidebar .btn.teal.full { min-height: 46px; margin: 14px 0 4px; border-radius: 14px; font-size: 12.5px; }
+
+.sortbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 18px;
+  padding: 10px 14px;
+  border: 1px solid #d8eae8;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 16px 30px -28px rgba(10, 45, 49, .4);
+  color: #607f82;
+  font-size: 12px;
+}
+.sortbar .sortlinks { gap: 6px; }
+.sortbar .sortlinks a {
+  padding: 5px 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #eaf6f5;
+  color: #3e6063;
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background .2s ease, color .2s ease;
+}
+.sortbar .sortlinks a:hover { background: #deefee; color: var(--ink); }
+.sortbar .sortlinks a.active {
+  background: #0c5f62;
+  border-color: #0c5f62;
+  color: #fff;
+  font-weight: 700;
+}
+.sortbar .count { margin-right: auto; color: #6f8d90; font-size: 11.5px; }
+
+.bookgrid { gap: 18px; }
+
+/* ---------- ردیف نتایج جست‌وجو (بدون نسخهٔ انتخاب‌شده) ---------- */
+.search-results .search-book:not([data-selected-edition]) {
+  grid-template-columns: clamp(88px, 10.5vw, 126px) minmax(0, 1fr) minmax(140px, .72fr) minmax(120px, .6fr);
+  grid-template-areas: "cover info purchase facts";
+  align-items: center;
+  gap: 14px 20px;
+  padding: 16px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid #d8eae8;
+  box-shadow: 0 1px 2px rgba(10, 45, 49, .03), 0 16px 32px -28px rgba(10, 45, 49, .4);
+}
+.search-results .search-book:not([data-selected-edition]) > .cover {
+  aspect-ratio: 3 / 4;
+  border-radius: 12px;
+  background: radial-gradient(120% 100% at 50% 0%, #f7fdfd 0%, #e3f3f3 70%, #d0e8e7 100%);
+  border: 1px solid rgba(10, 90, 94, .08);
+}
+.search-results .search-book:not([data-selected-edition]) > .cover img {
+  position: absolute;
+  inset: 7% 10%;
+  width: 80%;
+  height: 86%;
+  object-fit: contain;
+  mix-blend-mode: normal;
+  filter: drop-shadow(0 10px 10px rgba(8, 45, 48, .26));
+}
+.search-results .search-book:not([data-selected-edition]) .bookinfo { padding: 0; }
+.search-results .search-book:not([data-selected-edition]) .bookinfo h3 { font-size: 15px; font-weight: 800; line-height: 1.75; margin-bottom: 4px; }
+.search-results .search-book:not([data-selected-edition]) .bookinfo p { color: #567679; font-size: 11.5px; }
+.search-results .search-book:not([data-selected-edition]) .bookinfo b { color: #27484b; font-weight: 700; }
+.search-book:not([data-selected-edition]) .book-latin-title { direction: ltr; text-align: right; color: #789698; font-size: 11px; margin: 0 0 4px; }
+.search-results .search-book:not([data-selected-edition]) .search-book-facts {
+  padding-inline-start: 16px;
+  border-inline-start: 1px dashed #d5e9e7;
+  color: #6f8d90;
+  font-size: 11px;
+  line-height: 1.75;
+}
+.search-results .search-book:not([data-selected-edition]) .search-book-facts div { column-gap: .35rem; }
+.search-results .search-book:not([data-selected-edition]) .search-book-facts dd { color: #27484b; font-weight: 600; }
+.search-results .search-book:not([data-selected-edition]) .search-book-purchase { gap: 6px; }
+.search-results .search-book:not([data-selected-edition]) .search-book-purchase .price {
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 0;
+  margin: 0;
+}
+.search-results .search-book:not([data-selected-edition]) .search-book-purchase .price strong { font-size: 14.5px; font-weight: 900; }
+.search-results .search-book:not([data-selected-edition]) .search-book-purchase .price del { font-size: 11px; }
+.search-book-availability { color: #6f8d90; font-size: 11px; }
+.search-results .search-book:not([data-selected-edition]) .addbtn { border-radius: 12px; }
+.search-results .search-book:not([data-selected-edition]) .btn.outline { border-radius: 12px; font-size: 12px; }
+.search-results .search-book:not([data-selected-edition]):hover {
+  transform: translateY(-2px);
+  border-color: #bfe3e0;
+  box-shadow: 0 1px 2px rgba(10, 45, 49, .04), 0 22px 38px -28px rgba(10, 60, 64, .45);
+}
+
+/* ---------- صفحهٔ محصول ---------- */
+.bookgrid.search-results { grid-template-columns: minmax(0, 1fr); margin-top: 14px; }
+
+.search-results .search-book[data-selected-edition] {
+  position: relative;
+  display: grid;
+  grid-template-columns: clamp(95px, 15vw, 158px) minmax(0, 1fr);
+  grid-template-areas:
+    "cover info"
+    "cover facts"
+    "cover purchase";
+  grid-template-rows: auto auto 1fr;
+  align-items: start;
+  gap: 10px clamp(14px, 2vw, 26px);
+  padding: clamp(16px, 2.4vw, 30px);
+  overflow: hidden;
+  border: 1px solid #d8eae8;
+  border-radius: 28px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(10, 45, 49, .04), 0 28px 54px -38px rgba(10, 60, 64, .42);
+  transform: none;
+}
+.search-results .search-book[data-selected-edition]:hover {
+  transform: none;
+  border-color: #bfe3e0;
+  box-shadow: 0 1px 2px rgba(10, 45, 49, .04), 0 32px 58px -38px rgba(10, 60, 64, .46);
+}
+
+.search-results .search-book[data-selected-edition] > .cover {
+  grid-area: cover;
+  align-self: start;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
+  border-radius: 16px;
+  border: 1px solid rgba(10, 90, 94, .08);
+  overflow: hidden;
+  background: radial-gradient(120% 100% at 50% 0%, #f7fdfd 0%, #e3f3f3 68%, #d0e8e7 100%);
+  box-shadow: 0 16px 28px -20px rgba(8, 45, 48, .45);
+}
+.search-results .search-book[data-selected-edition] > .cover img {
+  inset: 6% 9%;
+  width: 82%;
+  height: 88%;
+  border-radius: 3px;
+  filter: drop-shadow(0 14px 14px rgba(8, 45, 48, .28));
+}
+.search-results .search-book[data-selected-edition] > .cover:hover img {
+  transform: translateY(-4px) scale(1.04);
+  filter: drop-shadow(0 20px 18px rgba(8, 45, 48, .34));
+}
+.search-results .search-book[data-selected-edition] > .cover .coverplaceholder {
+  font-size: clamp(28px, 4vw, 44px);
+  color: #6f9092;
+}
+.search-results .search-book[data-selected-edition] > .cover .coverplaceholder small { font-size: 9px; }
+
+.search-results .search-book[data-selected-edition] .bookinfo {
+  grid-area: info;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  flex: initial;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.search-results .search-book[data-selected-edition] #selected-book-title {
+  margin: 0 0 2px;
+  color: var(--ink);
+  font-size: clamp(20px, 2.3vw, 31px);
+  font-weight: 900;
+  line-height: 1.55;
+  letter-spacing: -.01em;
+  text-wrap: balance;
+}
+.search-results .search-book[data-selected-edition] .bookinfo .book-stock { margin: 0; }
+.search-results .search-book[data-selected-edition] .bookinfo p {
+  margin: 0;
+  color: #5b7678;
+  font-size: 12px;
+  line-height: 1.9;
+}
+.search-results .search-book[data-selected-edition] .bookinfo p b { color: #1c4043; font-weight: 700; }
+.search-results .search-book[data-selected-edition] .bookinfo p a { color: var(--teal-dark); font-weight: 700; }
+body .search-results .search-book[data-selected-edition] .bookinfo p a:hover {
+  color: var(--red);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.search-results .search-book[data-selected-edition] .book-latin-title {
+  direction: ltr;
+  text-align: right;
+  margin: 0 0 2px;
+  color: #789698;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+.search-results .search-book[data-selected-edition] .stars { color: #e9a23b; letter-spacing: 1px; font-size: 13px; }
+.search-results .search-book[data-selected-edition] .muted { color: #789698; }
+
+.search-book[data-selected-edition] .stock-help { margin: 2px 0; color: #a9151d; font-size: 12px; line-height: 1.9; }
+.search-book[data-selected-edition] .stock-help a {
+  color: var(--teal-dark);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.search-results .search-book[data-selected-edition] .search-book-facts {
+  grid-area: facts;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(136px, 100%), 1fr));
+  gap: 8px 18px;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px dashed #d4eae8;
+  color: #5b7678;
+  font-size: 11.5px;
+  line-height: 1.75;
+}
+.search-results .search-book[data-selected-edition] .search-book-facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.search-results .search-book[data-selected-edition] .search-book-facts dt {
+  color: #709092;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+.search-results .search-book[data-selected-edition] .search-book-facts dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.search-results .search-book[data-selected-edition] .search-book-purchase {
+  grid-area: purchase;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  align-self: start;
+  gap: 10px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 0;
+}
+.search-book[data-selected-edition] .search-book-purchase .price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: flex-start;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid #cfe8e5;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f1fbfa, #e1f5f3);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.search-book[data-selected-edition] .search-book-purchase .price del { color: #789698; font-size: 11px; }
+.search-book[data-selected-edition] .search-book-purchase .price strong {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--ink);
+  font-size: clamp(20px, 2.2vw, 26px);
+  font-weight: 900;
+  line-height: 1.45;
+}
+.search-book[data-selected-edition] .search-book-purchase .price strong small { color: var(--muted); font-size: 11px; font-weight: 500; }
+.search-book[data-selected-edition] .search-book-availability {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 2px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fdecea;
+  color: #b71820;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.search-book[data-selected-edition] .search-book-availability.is-available { background: #e4f7f4; color: #0a6a6d; }
+
+.search-results .search-book[data-selected-edition] .search-book-purchase form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.search-book[data-selected-edition] .selected-book-quantity {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid #cfe5e3;
+  border-radius: 14px;
+  background: #f5fbfa;
+  color: #45676a;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.search-book[data-selected-edition] .selected-book-quantity input,
+.search-book[data-selected-edition] #quantity {
+  width: 52px;
+  height: 38px;
+  padding: 0 4px;
+  border: 1px solid #cfe5e3;
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.search-book[data-selected-edition] #quantity:focus-visible {
+  outline: 0;
+  border-color: rgba(15, 133, 135, .6);
+  box-shadow: 0 0 0 3px rgba(15, 133, 135, .14);
+}
+body .search-book[data-selected-edition] .addbtn {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 50px;
+  padding: 10px 18px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #13a0a1, #0a5f62);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 800;
+  box-shadow: 0 16px 28px -18px rgba(10, 100, 103, .75);
+}
+body .search-book[data-selected-edition] .addbtn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #18b0b1, #0c6d70);
+  translate: 0 -2px;
+  box-shadow: 0 22px 34px -18px rgba(10, 100, 103, .8);
+}
+.search-book[data-selected-edition] .addbtn .store-icon { width: 20px; height: 20px; }
+.search-book[data-selected-edition] .product-policy {
+  margin: 0;
+  color: #709092;
+  font-size: 11px;
+  line-height: 1.9;
+}
+.search-book[data-selected-edition] .product-policy a {
+  color: var(--teal-dark);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgba(15, 133, 135, .3);
+  text-underline-offset: 3px;
+}
+body .search-book[data-selected-edition] .product-policy a:hover { color: var(--red); }
+.search-results .search-book[data-selected-edition] .search-book-purchase > .btn.outline {
+  width: 100%;
+  min-width: 0;
+  min-height: 50px;
+  border-radius: 15px;
+}
+
+/* ---------- زبانه‌ها و مشخصات ---------- */
+.product-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 22px;
+  border-top: 0;
+}
+.product-tabs details,
+.product-tabs details.tab-card {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #d8eae8;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 18px 38px -34px rgba(10, 45, 49, .45);
+}
+.product-tabs summary {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 17px 22px;
+  padding-inline-end: 60px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  list-style: none;
+  cursor: pointer;
+  transition: background .2s ease;
+}
+.product-tabs summary::-webkit-details-marker { display: none; }
+.product-tabs summary::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 4px rgba(220, 35, 43, .14);
+}
+.product-tabs summary::after {
+  content: "+";
+  position: absolute;
+  top: 50%;
+  left: 20px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  translate: 0 -50%;
+  border-radius: 50%;
+  background: #eaf6f5;
+  color: var(--teal);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+}
+.product-tabs details[open] summary {
+  color: var(--teal-dark);
+  background: #f4fbfb;
+  border-bottom: 1px solid #ddeeed;
+}
+.product-tabs details[open] summary::after { content: "−"; background: #dff4f2; }
+.tab-body { padding: 20px 22px 24px; }
+
+.bookfacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; }
+.bookfacts > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 0;
+  padding: 12px 16px;
+  overflow: visible;
+  border: 1px solid #dfefee;
+  border-radius: 14px;
+  background: #f5fbfa;
+  text-align: right;
+}
+.bookfacts b { display: block; padding: 0; background: transparent; color: #6f8d90; font-size: 11px; font-weight: 600; }
+.bookfacts span { display: block; padding: 0; color: var(--ink); font-size: 12.5px; font-weight: 700; line-height: 1.9; }
+.simple-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 10px;
+  padding: 0;
+  border-bottom: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 800;
+}
+.simple-heading::before {
+  content: "";
+  width: 4px;
+  height: 16px;
+  border-radius: 4px;
+  background: linear-gradient(var(--red), var(--teal));
+}
+.productchips { gap: 8px; margin: 0; }
+.productchips a {
+  padding: 5px 14px;
+  border: 1px solid #d9ecea;
+  border-radius: 999px;
+  background: #eaf6f5;
+  color: #3f6265;
+  font-size: 12px;
+  font-weight: 600;
+}
+body .productchips > a:hover,
+body .productchips > a:focus-visible {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #fff;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 16px -10px rgba(15, 133, 135, .7);
+}
+.prose { max-width: 78ch; color: #2f5053; font-size: 13.5px; line-height: 2.15; }
+.prose p { margin: 0 0 1em; }
+
+/* ---------- دیدگاه‌ها ---------- */
+.review { padding: 16px 0; border-bottom: 1px dashed #d9ecea; }
+.review-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 6px; }
+.review-head b { color: var(--ink); font-size: 12.5px; font-weight: 800; }
+.review-head .stars { color: #e9a23b; font-size: 12px; letter-spacing: 1px; }
+.review-head small { color: #6f8d90; font-size: 11px; }
+.review p { margin: 0; color: #2f5053; font-size: 13px; line-height: 2.05; }
+.reviews-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px dashed #cfe4e2;
+  border-radius: 16px;
+  background: #f5fbfa;
+}
+.reviews-empty > span { color: var(--red); font-size: 18px; }
+.reviews-empty p { margin: 0; font-size: 12.5px; line-height: 1.9; }
+.review-form-wrap { margin-top: 20px; padding-top: 18px; border-top: 1px dashed #d9ecea; }
+.review-form-wrap h3 { margin: 0 0 12px; font-size: 14px; font-weight: 800; }
+.reviewform { background: transparent; border: 0; box-shadow: none; padding: 0; }
+.reviewform p { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }
+.reviewform textarea, .reviewform input, .reviewform select { width: 100%; }
+.reviewform .btn { margin-top: 4px; }
+.review-form-wrap > p a { color: var(--teal-dark); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+/* نسخه‌های دیگر */
+.editions-section { padding-top: 36px; }
+.editions-grid { gap: 12px; }
+
+/* ---------- سبد خرید ---------- */
+.cartlayout { grid-template-columns: minmax(0, 1fr) 330px; gap: 24px; align-items: start; }
+.cartitems, .summary {
+  padding: 22px;
+  border: 1px solid #d8eae8;
+  border-radius: 24px;
+  background: #ffffff;
+  box-shadow: 0 22px 46px -38px rgba(10, 45, 49, .45);
+}
+.summary { position: sticky; top: 104px; }
+.cartlayout > .summary:only-child { position: static; }
+.cartline { gap: 16px; padding: 16px 0; border-bottom: 1px dashed #d9ecea; }
+.cartline:last-child { border-bottom: 0; }
+.cartline img, .mini-cover {
+  width: 62px;
+  height: 84px;
+  padding: 4px;
+  object-fit: contain;
+  border: 1px solid #d8eae8;
+  border-radius: 10px;
+  background: #e4f3f3;
+  color: var(--teal);
+}
+.carttitle a b { color: var(--ink); font-size: 13.5px; font-weight: 800; line-height: 1.8; }
+.carttitle small { color: var(--teal-dark); font-weight: 700; margin-top: 4px; font-size: 12px; }
+.cart-quantity-buttons button { border-color: #d1e6e4; border-radius: 10px; color: var(--teal-dark); background: #f6fcfb; }
+.cart-quantity-buttons button:hover { background: #dff4f2; }
+.summary h3 { color: var(--ink); font-size: 15px; font-weight: 800; margin: 0 0 12px; }
+.summary p { font-size: 12.5px; color: #45676a; }
+.summary .grand { color: var(--ink); font-size: 16px; font-weight: 900; }
+.summary .btn.full { margin: 16px 0 8px; min-height: 48px; }
+.summary .subtle { color: var(--teal-dark); font-weight: 600; }
+.freeship-note { border: 1px dashed #aee0dc; border-radius: 14px; background: #e7f8f6; color: #0b6e61; font-size: 12px; }
+.remove { color: #c01f27; font-weight: 600; }
+.qtyform input { border-color: #d1e6e4; border-radius: 10px; background: #f6fcfb; }
+
+/* ---------- صفحات محتوایی و حساب ---------- */
+.reading { max-width: 820px; color: #2f5053; font-size: 14px; line-height: 2.2; }
+.reading h1 { font-size: clamp(24px, 3vw, 34px); font-weight: 900; line-height: 1.6; }
+.reading h2 { margin-top: 34px; padding-right: 14px; border-right: 3px solid var(--teal); font-size: 19px; font-weight: 800; }
+.reading a { color: var(--teal-dark); text-decoration: underline; text-underline-offset: 3px; }
+.contentbox, .infoitems section, .ticket, .topiclist, .plancard, .articlecard, .accountcards > section {
+  border: 1px solid #d8eae8;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 18px 36px -32px rgba(10, 45, 49, .4);
+}
+.contentbox { padding: 28px; }
+.authbox { max-width: 460px; }
+.authbox .formbox { text-align: right; }
+.locked { border: 1px dashed #f2dfb5; border-radius: 22px; background: #f3fbfa; color: #7b5a16; }
+.diamondhero, .kebab-hero { border-radius: 24px; border-color: #d8eae8; background: linear-gradient(120deg, #f4fbfb, #ffffff); }
+.leaderboard, .wheelbox { border: 1px solid #d8eae8; border-radius: 22px; background: #ffffff; overflow: hidden; }
+.leaderboard th { background: #f3fbfa; color: #5e7d80; }
+.sticky-notice { background: #0b4548; color: #f1fbfa; }
+.sticky-notice a { color: #9bf0ed; }

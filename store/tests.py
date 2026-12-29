@@ -291,6 +291,14 @@ class PublicPagesTests(SetupMixin, TestCase):
             [(self.book.pk, 5), (self.cheap.pk, 4)],
         )
 
+        with patch("store.views.BESTSELLER_LIMIT", 1):
+            capped = self.client.get(reverse("book_list"), {"sort": "popular"})
+        ranked = list(capped.context["books"])
+        self.assertEqual(ranked[0].pk, self.book.pk)
+        self.assertEqual(ranked[0].sold_count, 5)
+        self.assertTrue(all(book.sold_count is None for book in ranked[1:]))
+        self.assertEqual({book.pk for book in ranked}, set(Book.objects.public().values_list("pk", flat=True)))
+
     def test_book_list_filters(self):
         r = self.client.get(reverse("book_list"), {"category": self.category.slug})
         self.assertContains(r, "کتاب آزمون")
