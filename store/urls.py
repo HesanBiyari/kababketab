@@ -5,6 +5,8 @@ from django.views.generic import RedirectView
 from . import sep, views
 from .mobile_login import LegacyAccountLogin, mobile_login
 urlpatterns = [
+ path("t", RedirectView.as_view(pattern_name="postal_tracking", query_string=True)),
+ path("t/", RedirectView.as_view(pattern_name="postal_tracking", query_string=True)),
  path("accounts/addresses/", views.account_addresses, name="account_addresses"),
  path("accounts/addresses/add/", views.account_address_edit, name="account_address_add"),
  path("accounts/addresses/<int:pk>/", views.account_address_edit, name="account_address_edit"),

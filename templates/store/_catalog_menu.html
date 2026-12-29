@@ -13,6 +13,7 @@
       <a href="{% url 'book_list' %}">{% include 'store/_icon.html' with icon='shelves' only %} همهٔ کتاب‌ها</a>
       <a href="{% url 'wallet' %}">{% include 'store/_icon.html' with icon='wallet' only %} کیف پول</a>
       <a href="{% url 'order_lookup' %}">{% include 'store/_icon.html' with icon='parcel-tracking' only %} پیگیری سفارش</a>
+      <a class="mobile-tracking" href="{% url 'postal_tracking' %}">رهگیری مرسولات پستی</a>
     </nav>
     {% for group in catalog_menu_groups %}
       <details class="catalog-group">

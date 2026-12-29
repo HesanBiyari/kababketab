@@ -2,12 +2,12 @@
 <dialog class="support-chat" id="support-chat" aria-labelledby="support-chat-title" data-endpoint="{% url 'support_messages' %}">
   <header class="support-chat-header">
     <span class="support-robot" aria-hidden="true"><i></i><span class="robot-hand"></span></span>
-    <div class="support-chat-heading"><h2 id="support-chat-title">گفت‌وگو با پشتیبانی</h2><small>راهنمای خودکار و پاسخ همکاران فروشگاه</small></div>
+    <div class="support-chat-heading"><h2 id="support-chat-title">گفت‌وگو با پشتیبانی</h2><small>پاسخ‌گویی همکاران فروشگاه</small></div>
     <form method="dialog"><button aria-label="بستن گفت‌وگو" autofocus>×</button></form>
   </header>
   <div class="support-chat-body">
     <p class="chat-bubble chat-bubble-stock">{% include 'store/_stock_notice_text.html' %}</p>
-    <p class="chat-bubble">سلام، من ربات راهنمای کباب و کتابم. موضوع‌تان را انتخاب کنید. اگر پیام بفرستید، همکاران پشتیبانی در اولین فرصت همین‌جا پاسخ می‌دهند.</p>
+    <p class="chat-bubble">سلام، موضوع‌تان را انتخاب کنید. اگر پیام بفرستید، همکاران پشتیبانی در اولین فرصت همین‌جا پاسخ می‌دهند.</p>
     <h3 id="support-chat-topics-title" class="support-chat-topic-title">موضوع گفت‌وگو</h3>
     <div class="support-chat-topics" aria-labelledby="support-chat-topics-title">
       <button type="button" aria-pressed="false" data-topic="استعلام کتاب"><span class="support-chat-topic-icon">{% include 'store/_icon.html' with icon='book' only %}</span><span>استعلام کتاب</span></button>

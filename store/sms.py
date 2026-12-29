@@ -70,20 +70,17 @@ def send_pattern(pattern, phone, params):
 
 
 def notify_order_status(order):
+    if order.status not in {"paid", "preparing", "shipped"}:
+        return
     shipped = order.status == "shipped"
     pattern = settings.IPPANEL_SHIPPED_PATTERN if shipped else settings.IPPANEL_ORDER_PATTERN
     phone = iranian_mobile(order.phone)
     if not configured(pattern) or not phone:
         return
-    params = {"order_code": order.tracking_code}
-    if shipped:
-        params["postal_tracking_code"] = (order.postal_tracking_code or "").strip() or "ثبت نشده"
-    else:
-        params["order_status"] = order.get_status_display()
 
     def send():
         try:
-            send_pattern(pattern, phone, params)
+            send_pattern(pattern, phone, {})
         except SMSDeliveryError:
             logger.warning("IPPanel order notification not confirmed for order %s.", order.pk)
 

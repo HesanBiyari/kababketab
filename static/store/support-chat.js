@@ -73,7 +73,7 @@ if (supportChat && typeof supportChat.showModal === "function") {
   for (const button of topics) {
     button.addEventListener("click", () => {
       for (const option of topics) option.setAttribute("aria-pressed", String(option === button));
-      bot.textContent = `ربات: ${topicReplies[button.dataset.topic]}`;
+      bot.textContent = topicReplies[button.dataset.topic];
       bot.hidden = false;
       if (compose) {
         compose.elements.subject.value = button.dataset.topic;

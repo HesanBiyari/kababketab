@@ -77,7 +77,7 @@ class SMSTests(TestCase):
             self.client.post(route, {"phone": "۰۹۱۲۳۴۵۶۷۸۹"})
             args = send.call_args.args
             self.assertEqual(args[:2], ("login", "+989123456789"))
-            self.assertEqual(len(args[2]["code"]), 6)
+            self.assertEqual(len(args[2]["code"]), 4)
             self.assertRedirects(
                 self.client.post(route, {"action": "verify", "code": args[2]["code"]}),
                 reverse("account"),
@@ -121,7 +121,7 @@ class SMSTests(TestCase):
         self.assertContains(response, 'id="sms-code"')
         self.assertFalse(VerifiedMobile.objects.exists())
         code = send.call_args.args[2]["code"]
-        wrong_code = "111111" if code != "111111" else "222222"
+        wrong_code = "1111" if code != "1111" else "2222"
         response = self.client.post(route, {"action": "verify", "code": wrong_code})
         self.assertContains(response, 'aria-invalid="true"')
         self.assertFalse(VerifiedMobile.objects.exists())
@@ -143,10 +143,10 @@ class SMSTests(TestCase):
         other = Client()
         with patch("store.mobile_login.timezone.now", return_value=start) as now, patch(
             "store.mobile_login.send_pattern",
-        ) as send, patch("store.mobile_login.secrets.randbelow", return_value=123456):
+        ) as send, patch("store.mobile_login.secrets.randbelow", return_value=1234):
             self.client.post(route, {"phone": phone})
             for attempt in range(1, 5):
-                response = self.client.post(route, {"action": "verify", "code": "111111"})
+                response = self.client.post(route, {"action": "verify", "code": "1111"})
                 self.assertContains(response, "کد اشتباه است")
                 self.assertNotContains(response, 'data-otp-state="lock"')
                 self.assertEqual(MobileChallenge.objects.get().failed_attempts, attempt)
@@ -155,28 +155,31 @@ class SMSTests(TestCase):
             second = other.post(route, {"phone": "۰۰۹۸-۹۱۲-۳۴۵-۶۷۸۹"})
             self.assertContains(second, 'id="sms-code"')
             self.assertEqual(send.call_count, 2)
-            fifth = other.post(route, {"action": "verify", "code": "111111"})
+            fifth = other.post(route, {"action": "verify", "code": "1111"})
             self.assertContains(fifth, 'data-otp-state="lock"')
             self.assertContains(fifth, 'data-otp-seconds="1200"')
             self.assertEqual(MobileChallenge.objects.get().locked_until, now.return_value + timedelta(minutes=20))
 
             for browser, payload in (
-                (self.client, {"action": "verify", "code": "123456"}),
+                (self.client, {"action": "verify", "code": "1234"}),
                 (other, {"action": "resend"}),
                 (Client(), {"phone": "۹۸۹۱۲۳۴۵۶۷۸۹"}),
             ):
                 self.assertContains(browser.post(route, payload), 'data-otp-state="lock"')
             self.assertEqual(send.call_count, 2)
 
+            # A different IP must still respect the existing phone lock.
+            other.defaults["REMOTE_ADDR"] = "192.0.2.9"
+            self.assertContains(other.post(route, {"action": "resend"}), 'data-otp-state="lock"')
             now.return_value += timedelta(minutes=20)
             available = other.post(route, {"action": "resend"})
             self.assertNotContains(available, 'data-otp-state="lock"')
             challenge = MobileChallenge.objects.get()
             self.assertEqual(challenge.failed_attempts, 0)
             self.assertIsNone(challenge.locked_until)
-            other.post(route, {"action": "verify", "code": "111111"})
+            other.post(route, {"action": "verify", "code": "1111"})
             self.assertEqual(MobileChallenge.objects.get().failed_attempts, 1)
-            self.assertRedirects(other.post(route, {"action": "verify", "code": "۱۲۳۴۵۶"}), reverse("home"))
+            self.assertRedirects(other.post(route, {"action": "verify", "code": "۱۲۳۴"}), reverse("home"))
             self.assertEqual(MobileChallenge.objects.get().failed_attempts, 0)
 
     def test_customer_otp_does_not_authenticate_staff(self):
@@ -189,12 +192,48 @@ class SMSTests(TestCase):
         self.assertNotIn("_auth_user_id", self.client.session)
         self.assertEqual(VerifiedMobile.objects.count(), 1)
 
+    @patch("store.mobile_login.secrets.randbelow", return_value=7)
+    @patch("store.mobile_login.send_pattern")
+    def test_ip_lock_sixth_failure_across_sessions(self, send, rand):
+        route = reverse("login")
+        start = timezone.now()
+        with patch("store.mobile_login.timezone.now", return_value=start) as now:
+            for index in range(2):
+                browser = Client()
+                browser.post(route, {"phone": f"0912345678{index}"})
+                self.assertEqual(send.call_args.args[2], {"code": "0007"})
+                for attempt in range(3):
+                    response = browser.post(route, {"action": "verify", "code": "5555"})
+                    self.assertEqual(response.status_code, 429 if index == 1 and attempt == 2 else 200)
+            now.return_value = start + timedelta(seconds=3599)
+            blocked = Client().post(reverse("register"), {"phone": "09123456782"})
+            self.assertEqual(blocked.status_code, 429)
+            self.assertEqual(blocked["Retry-After"], "1")
+            self.assertEqual(send.call_count, 2)
+            Client().post(route, {"phone": "09123456783"}, REMOTE_ADDR="192.0.2.1")
+            self.assertEqual(send.call_count, 3)
+            now.return_value = start + timedelta(hours=1)
+            Client().post(route, {"phone": "09123456782"})
+            self.assertEqual(send.call_count, 4)
+
+    @patch("store.mobile_login.secrets.randbelow", return_value=7)
+    @patch("store.mobile_login.send_pattern")
+    def test_sixth_incorrect_code_on_locked_phone_also_locks_ip(self, send, rand):
+        route = reverse("login")
+        self.client.post(route, {"phone": "09123456789"})
+        for _ in range(5):
+            self.assertEqual(self.client.post(route, {"action": "verify", "code": "9999"}).status_code, 200)
+        self.assertEqual(self.client.post(route, {"action": "verify", "code": "9999"}).status_code, 429)
+        self.assertEqual(self.client.post(route, {"action": "verify", "code": "0007"}).status_code, 429)
+        self.assertEqual(Client().post(route, {"phone": "09123456788"}).status_code, 429)
+        send.assert_called_once()
+
     def test_status_uses_one_pattern_after_commit(self):
         order = SimpleNamespace(pk=123, tracking_code="KB-123", phone="09123456789", postal_tracking_code="123456789")
         with patch("store.sms.send_pattern") as send:
             for status, pattern, params in (
-                ("preparing", "status", {"order_code": "KB-123", "order_status": "در حال انجام"}),
-                ("shipped", "shipped", {"order_code": "KB-123", "postal_tracking_code": "123456789"}),
+                ("preparing", "status", {}),
+                ("shipped", "shipped", {}),
             ):
                 order.status = status
                 order.get_status_display = lambda: dict(Order.STATUS_CHOICES)[order.status]

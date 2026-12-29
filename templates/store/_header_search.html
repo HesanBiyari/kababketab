@@ -1,4 +1,4 @@
-<form class="search {{ search_class }}" action="{% url 'book_list' %}" role="search" data-suggestions="{% url 'book_suggestions' %}">
+<form id="header-search" class="search {{ search_class }}" action="{% url 'book_list' %}" role="search" data-suggestions="{% url 'book_suggestions' %}">
   {% for key, value in search_filters.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
   <input name="q" type="search" maxlength="240" value="{{ request.GET.q }}" placeholder="جست‌وجوی کتاب، نویسنده، مترجم یا شابک …" aria-label="جست‌وجوی کتاب">
   <button type="submit" aria-label="جستجو">⌕</button>

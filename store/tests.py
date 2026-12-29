@@ -319,7 +319,49 @@ class PublicPagesTests(SetupMixin, TestCase):
         self.assertContains(r, "ABC123")
 
 
+class PublisherSortTests(SetupMixin, TestCase):
+    def test_price_and_sales_keep_publisher_scope(self):
+        url = reverse("publisher_detail", args=[self.publisher.slug])
+        Book.objects.create(title="other", slug="other", price=1)
+        order = Order.objects.create(tracking_code="SORT", status="paid", subtotal=90000)
+        OrderItem.objects.create(order=order, book=self.book, quantity=1, unit_price=90000)
+        for sort in ("cheap", "expensive", "popular"):
+            response = self.client.get(url, {"sort": sort})
+            books = list(response.context["page_obj"])
+            self.assertEqual({b.pk for b in books}, set(self.publisher.books.public().values_list("pk", flat=True)))
+            if sort == "popular":
+                self.assertEqual(books[0], self.book)
+            else:
+                prices = [b.current_price for b in books]
+                self.assertEqual(prices, sorted(prices, reverse=sort == "expensive"))
+
+
 class CartTests(SetupMixin, TestCase):
+    @override_settings(IPPANEL_ENABLED=True, IPPANEL_API_KEY="test", IPPANEL_SENDER="test", IPPANEL_LOGIN_PATTERN="login")
+    @patch("store.mobile_login.send_pattern")
+    def test_guest_tenth_copy_preserved_through_login(self, send):
+        add = reverse("cart_add", args=[self.cheap.pk])
+        cart = reverse("cart")
+        self.assertRedirects(self.client.post(add, {"quantity": 9}), cart)
+        result = self.client.post(reverse("cart_add", args=[self.book.pk]), HTTP_ACCEPT="application/json")
+        target = reverse("login") + "?next=" + cart
+        self.assertEqual(result.json()["redirect"], target)
+        self.assertRedirects(self.client.get(cart), target, fetch_redirect_response=False)
+        self.client.post(add)
+        saved = self.client.session["cart"]
+        self.assertEqual(sum(saved.values()), 10)
+        self.client.post(target, {"phone": "09123456789"})
+        response = self.client.post(target, {"action": "verify", "code": send.call_args.args[2]["code"]})
+        self.assertRedirects(response, cart)
+        self.assertEqual(self.client.session["cart"], saved)
+        self.client.post(add)
+        self.assertEqual(sum(self.client.session["cart"].values()), 11)
+
+    def test_guest_update_requires_login_at_ten(self):
+        update = reverse("cart_update", args=[self.cheap.pk])
+        self.assertRedirects(self.client.post(update, {"quantity": 10}),
+                             reverse("login") + "?next=/cart/", fetch_redirect_response=False)
+
     def test_quantity_buttons_update_line_and_total(self):
         add_url = reverse("cart_add", args=[self.book.pk])
         update_url = reverse("cart_update", args=[self.book.pk])

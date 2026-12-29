@@ -32,6 +32,7 @@ document.addEventListener("submit", async (event) => {
   try {
     const response = await fetch(form.action, {method: "POST", headers: {Accept: "application/json"}, body});
     const result = await response.json();
+    if (result.redirect) { window.location.assign(result.redirect); return; }
     if (response.ok) {
       document.querySelectorAll(".cart-scroll-shortcut").forEach(link => {
         link.setAttribute("aria-label", `سبد خرید، ${result.count} کالا`);

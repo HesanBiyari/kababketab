@@ -17,7 +17,7 @@
       <p class="phone-auth-error" role="status">ورود پیامکی فعلاً در دسترس نیست.</p>
     {% else %}
       {% if pending_phone %}
-        <p>کد شش‌رقمی شمارهٔ <bdi dir="ltr">{{ display_phone }}</bdi> پنج دقیقه اعتبار دارد. اگر پیامک نرسید، پس از پایان شمارش معکوس کد تازه بگیرید.</p>
+        <p>کد چهاررقمی شمارهٔ <bdi dir="ltr">{{ display_phone }}</bdi> پنج دقیقه اعتبار دارد. اگر پیامک نرسید، پس از پایان شمارش معکوس کد تازه بگیرید.</p>
       {% else %}
         <p>شماره موبایل‌تان را وارد کنید تا کد تأیید را پیامک کنیم؛ اگر حساب نداشته باشید، ثبت‌نام خودکار انجام می‌شود.</p>
       {% endif %}
@@ -33,9 +33,9 @@
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">
         {% if pending_phone %}
-          <label for="sms-code">کد شش‌رقمی</label>
+          <label for="sms-code">کد چهاررقمی</label>
           <div class="phone-auth-field">
-            <input id="sms-code" name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9۰-۹٠-٩]{6}" placeholder="••••••" required {% if error and action == 'verify' %}aria-invalid="true" aria-describedby="phone-auth-error"{% endif %}>
+            <input id="sms-code" name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="4" pattern="[0-9۰-۹٠-٩]{4}" placeholder="••••" required {% if error and action == 'verify' %}aria-invalid="true" aria-describedby="phone-auth-error"{% endif %}>
             <div class="phone-auth-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
           </div>
           <button class="phone-auth-submit" type="submit" name="action" value="verify"{% if lock_seconds %} disabled data-otp-wait{% endif %}>تأیید و ورود <span aria-hidden="true">←</span></button>

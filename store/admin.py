@@ -428,8 +428,9 @@ class OrderAdmin(JalaliModelAdmin):
             '<div class="kb-order-status-control">'
             '<select name="status" form="{}" aria-label="{}" required>'
             '<option value="" selected disabled>انتخاب وضعیت</option>{}</select>'
-            '<button type="submit" form="{}">ثبت</button></div>',
-            form_id, f"وضعیت جدید سفارش {order.tracking_code}", options, form_id,
+            '<button type="submit" form="{}">ثبت</button>'
+            '<label><input type="checkbox" name="skip_sms" value="1" form="{}"> بدون پیامک</label></div>',
+            form_id, f"وضعیت جدید سفارش {order.tracking_code}", options, form_id, form_id,
         )
 
     def _bulk_fulfilment(self, request, queryset, status, allowed):
@@ -492,16 +493,16 @@ class OrderAdmin(JalaliModelAdmin):
                 fields.append("received_at")
             locked.save(update_fields=fields)
             settle_order_discounts(locked, status, request.user)
-            if status == "shipped":
+            if status in {"paid", "shipped"} and request.POST.get("skip_sms") != "1":
                 notify_order_status(locked)
             self.log_change(request, locked, f"تغییر وضعیت به {locked.get_status_display()}")
         self.message_user(request, f"وضعیت سفارش {locked.tracking_code} به {locked.get_status_display()} تغییر کرد.")
 
     def save_model(self, request, obj, form, change):
         with transaction.atomic():
-            previous, previous_tracking = (
-                Order.objects.select_for_update().values_list("status", "postal_tracking_code").get(pk=obj.pk)
-                if change else (None, "")
+            previous = (
+                Order.objects.select_for_update().values_list("status", flat=True).get(pk=obj.pk)
+                if change else None
             )
             if not change:
                 obj.sales_channel = "admin"
@@ -511,18 +512,13 @@ class OrderAdmin(JalaliModelAdmin):
                 obj.received_at = timezone.now()
             super().save_model(request, obj, form, change)
             form.previous_order_status = previous
-            form.previous_postal_tracking = previous_tracking
 
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         order = form.instance
         if form.previous_order_status != order.status:
             settle_order_discounts(order, order.status, request.user)
-        if order.status == "shipped" and (
-            form.previous_order_status != order.status
-            or order.postal_tracking_code.strip()
-            and order.postal_tracking_code.strip() != form.previous_postal_tracking.strip()
-        ):
+        if order.status in {"paid", "shipped"} and form.previous_order_status != order.status:
             notify_order_status(order)
 
 

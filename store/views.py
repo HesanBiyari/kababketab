@@ -67,9 +67,23 @@ def publisher_list(request):
 
 def publisher_detail(request, slug):
     publisher = get_object_or_404(Publisher, slug=slug)
-    books = available_first(publisher.books.public().select_related("author", "publisher"))
+    books = publisher.books.public().select_related("author", "publisher")
+    sort = request.GET.get("sort", "")
+    if sort in ("cheap", "expensive"):
+        books = books.annotate(_current_price=current_book_price_expression())
+    elif sort == "popular":
+        books = books.annotate(sold_count=Sum(
+            "orderitem__quantity", filter=Q(orderitem__order__status__in=SALES_STATUSES),
+        ))
+    elif sort != "newest":
+        sort = ""
+    books = books.order_by(*SORT_OPTIONS[sort]) if sort else available_first(books)
     page = catalog_page(books, 24, request.GET.get("page"))
-    return render(request, "store/publisher_detail.html", {"publisher": publisher, "page_obj": page})
+    return render(request, "store/publisher_detail.html", {
+        "publisher": publisher, "page_obj": page, "selected_sort": sort,
+        "sort_choices": (("", "پیش‌فرض"), ("cheap", "ارزان‌ترین"), ("expensive", "گران‌ترین"),
+                         ("popular", "پرفروش‌ترین"), ("newest", "جدیدترین")),
+    })
 
 
 def homepage_showcase(store_settings, publishers):
@@ -420,7 +434,24 @@ def _cart_lines(request):
         request.session["cart_notice"] = "تعداد سبد با موجودی فعلی هماهنگ شد؛ کتاب ناموجود از سبد کنار گذاشته شد."
     return lines, total
 
+def _guest_cart_gate(request):
+    if request.user.is_authenticated:
+        return None
+    cart = request.session.get("cart")
+    if not isinstance(cart, dict) or sum(n for n in cart.values() if isinstance(n, int) and n > 0) < 10:
+        return None
+    from .context_processors import cart_summary
+    if cart_summary(request)["cart_count"] < 10:
+        return None
+    target = f"{reverse('login')}?next={reverse('cart')}"
+    if request.headers.get("Accept") == "application/json":
+        return JsonResponse({"redirect": target, "message": "برای ادامهٔ خرید وارد حساب خود شوید."})
+    return redirect(target)
+
+
 def cart_detail(request):
+    if gate := _guest_cart_gate(request):
+        return gate
     lines, total = _cart_lines(request)
     notice = request.session.pop("cart_notice", None)
     if notice:
@@ -429,6 +460,8 @@ def cart_detail(request):
 
 @require_POST
 def cart_add(request, book_id):
+    if gate := _guest_cart_gate(request):
+        return gate
     book = get_object_or_404(Book.objects.public(), pk=book_id)
     cart = request.session.get("cart", {})
     if not isinstance(cart, dict):
@@ -451,20 +484,22 @@ def cart_add(request, book_id):
             requested, existing = 1, 0
         cart[str(book.pk)] = min(existing + requested, book.cart_quantity_limit)
         request.session["cart"] = cart
+        if gate := _guest_cart_gate(request):
+            return gate
         if asynchronous:
             from .context_processors import cart_summary
             message = "کتاب به سبد خرید اضافه شد." if cart[str(book.pk)] > existing else "تعداد این کتاب در سبد به سقف قابل خرید رسیده است."
             return JsonResponse({"message": message, "count": cart_summary(request)["cart_count"], "added": cart[str(book.pk)] > existing})
         messages.success(request, "کتاب به سبد خرید اضافه شد.", extra_tags="cart-added")
     next_url = request.POST.get("next", "")
-    if not request.user.is_authenticated:
-        return redirect(f"{reverse('register')}?next=/cart/")
     if next_url.startswith("/") and url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
         return redirect(next_url)
     return redirect("cart")
 
 @require_POST
 def cart_update(request, book_id):
+    if gate := _guest_cart_gate(request):
+        return gate
     cart = request.session.get("cart", {})
     if not isinstance(cart, dict):
         cart = {}
@@ -494,7 +529,7 @@ def cart_update(request, book_id):
         if quantity > limit:
             messages.warning(request, f"تعداد «{book.title}» به سقف قابل خرید کاهش یافت.")
     request.session["cart"] = cart
-    return redirect("cart")
+    return _guest_cart_gate(request) or redirect("cart")
 
 @require_POST
 def cart_remove(request, book_id):

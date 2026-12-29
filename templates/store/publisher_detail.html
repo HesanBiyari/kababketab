@@ -7,6 +7,11 @@
     <h1>کتاب‌های {{ publisher.name }}</h1>
     <a href="{% url 'publisher_list' %}">تمام ناشران ←</a>
   </header>
+  <nav class="publisher-sort" aria-label="مرتب‌سازی کتاب‌های ناشر">
+    {% for key, title in sort_choices %}
+      <a href="{% if key %}?sort={{ key }}{% else %}{{ request.path }}{% endif %}"{% if selected_sort == key %} aria-current="page"{% endif %}>{{ title }}</a>
+    {% endfor %}
+  </nav>
   <div class="bookgrid">
     {% for book in page_obj %}{% include 'store/_book_card.html' with book=book %}
     {% empty %}<p>هنوز کتابی برای این ناشر ثبت نشده است.</p>{% endfor %}

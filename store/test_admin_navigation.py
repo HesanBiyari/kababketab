@@ -3,7 +3,8 @@ from io import BytesIO
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from unittest.mock import patch
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from openpyxl import load_workbook
@@ -187,6 +188,25 @@ class OrderListQuickStatusTests(TestCase):
         all_response = self.client.get(reverse("admin:store_order_changelist"))
         self.assertEqual({order.pk for order in all_response.context["cl"].result_list}, {self.order.pk, ready_order.pk})
         self.assertTrue({tab["label"]: tab for tab in all_response.context["order_status_tabs"]}["همه"]["current"])
+
+    @override_settings(IPPANEL_ENABLED=True, IPPANEL_API_KEY="test", IPPANEL_SENDER="test",
+                       IPPANEL_ORDER_PATTERN="paid", IPPANEL_SHIPPED_PATTERN="sent")
+    @patch("store.sms.send_pattern")
+    def test_sms_only_on_selected_transitions(self, send):
+        self.client.force_login(self.manager)
+        url = reverse("admin:store-order-preview", args=[self.order.pk])
+        for status, skip, expected in (("pending", "", None), ("paid", "", "paid"), ("paid", "", None),
+                                       ("shipped", "1", None), ("paid", "1", None), ("shipped", "", "sent")):
+            send.reset_mock()
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(url, {"manual_status": "1", "status": status, "skip_sms": skip})
+            self.assertEqual(response.status_code, 302)
+            self.order.refresh_from_db()
+            self.assertEqual(self.order.status, status)
+            if expected:
+                send.assert_called_once_with(expected, "+989120000000", {})
+            else:
+                send.assert_not_called()
 
     def test_manual_status_button_updates_any_order_status_and_redirects_to_tab(self):
         self.client.force_login(self.manager)
