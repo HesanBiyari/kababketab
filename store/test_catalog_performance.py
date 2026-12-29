@@ -52,7 +52,7 @@ class CatalogPaginationTests(TestCase):
         self.available.publisher = publisher
         self.available.save(update_fields=["publisher"])
         StoreSetting.load().homepage_bestsellers.add(self.available)
-        with CaptureQueriesContext(connection) as queries:
+        with CaptureQueriesContext(connection) as cold_queries:
             response = self.client.get(reverse("home"))
         self.assertEqual(response.status_code, 200)
         for key in ("bestsellers", "discounted_books", "newest"):
@@ -60,7 +60,12 @@ class CatalogPaginationTests(TestCase):
         self.assertNotContains(response, "home-discount-shelf")
         self.assertNotContains(response, "home-offer-title")
         self.assertContains(response, "Homepage publisher")
-        sql = " ".join(entry["sql"] for entry in queries)
+        # A cold request may rank candidates for the single rotating hero, but
+        # repeated homepage requests must not recreate the old sales shelves.
+        self.assertLessEqual(sum('"store_orderitem"' in entry["sql"] for entry in cold_queries), 1)
+        with CaptureQueriesContext(connection) as warm_queries:
+            self.client.get(reverse("home"))
+        sql = " ".join(entry["sql"] for entry in warm_queries)
         self.assertNotIn('"store_orderitem"', sql)
         self.assertNotIn('"store_storesetting_homepage_bestsellers"', sql)
 
