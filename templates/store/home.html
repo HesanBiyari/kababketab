@@ -7,25 +7,51 @@
 
 
 {% block content %}
-<section class="home-hero" aria-labelledby="home-title" data-motion-scene>
-  <div class="motion-scenery" aria-hidden="true">
-    <i class="motion-glow"></i>
-    <i class="motion-orbit"></i>
-    <i class="motion-star motion-star-one">{% include 'store/_icon.html' with icon='spark' only %}</i>
-    <i class="motion-star motion-star-two">{% include 'store/_icon.html' with icon='spark' only %}</i>
-    <i class="motion-star motion-star-three">{% include 'store/_icon.html' with icon='spark' only %}</i>
+<section class="home-hero varaq-hero" aria-labelledby="home-title" data-motion-scene>
+  <div class="hero-copy">
+    <span class="eyebrow">کتابفروشی کباب و کتاب</span>
+    <h1 id="home-title">کتاب، خوشمزه<br><em>عینِ کباب!</em></h1>
+    <p>از تازه‌های نشر تا پرفروش‌ها، کتاب بعدی‌ات رو پیدا کن.</p>
+    <div class="hero-actions">
+      <a class="btn" href="{% url 'book_list' %}">مرور کتاب‌ها <span aria-hidden="true">←</span></a>
+      <a class="hero-link" href="{% url 'book_list' %}?sort=popular">پرفروش‌ها</a>
+    </div>
   </div>
-  <div class="hero-copy"><span class="eyebrow">کتاب بعدی‌ات اینجاست</span><h1 id="home-title">از میان هزاران قصه،<br><em>قصهٔ بعدی‌ات را پیدا کن.</em></h1><p>کتاب‌های تازه، پرفروش و پیشنهادهای ویژه را ببین؛ مشخصاتشان را مقایسه کن و با خیال راحت انتخاب کن.</p><div class="hero-actions"><a class="btn" href="{% url 'book_list' %}">گشت‌وگذار در کتاب‌ها</a><a class="hero-link" href="{% url 'book_list' %}?sort=popular">دیدن پرفروش‌ها ←</a></div></div>
-  {% if featured_book %}
-  {% include 'store/_featured_bestseller.html' %}
-  {% elif showcase %}
+  <div class="varaq-scene">
+    {% include 'store/_featured_bestseller.html' %}
+  </div>
+</section>
+
+{% if catalog_menu_groups %}
+<section class="home-topics" aria-labelledby="home-topics-title" data-editorial-reveal>
+  <div class="sectionhead"><h2 id="home-topics-title">بر اساس موضوع</h2><a href="{% url 'book_list' %}">همهٔ کتاب‌ها <span aria-hidden="true">←</span></a></div>
+  <div class="home-topic-links">
+    {% for group in catalog_menu_groups %}
+      {% for topic in group.topics|slice:":2" %}
+      <a href="{% url 'book_list' %}?category={{ topic.slug }}">
+        {% if forloop.parentloop.first %}{% include 'store/_icon.html' with icon='shelves' only %}{% else %}{% include 'store/_icon.html' with icon='book' only %}{% endif %}
+        <span>{{ topic.name }}</span><span class="topic-arrow" aria-hidden="true">←</span>
+      </a>
+      {% endfor %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if showcase %}
+<section class="home-featured" aria-labelledby="home-featured-title" data-editorial-reveal>
+  <div class="home-featured-copy">
+    <h2 id="home-featured-title">روی پیشخوان</h2>
+    <a class="home-featured-link" href="{% url 'book_list' %}?sort=newest">تازه‌های نشر <span aria-hidden="true">←</span></a>
+    <a class="home-featured-link" href="{% url 'publisher_list' %}">مرور ناشران <span aria-hidden="true">←</span></a>
+  </div>
   <div class="hero-showcase" data-showcase>
     <div class="showcase-stage">
       {% for book in showcase %}
       <a class="showcase-cover" data-slot="{{ forloop.counter0 }}" data-book-link
          data-title="{{ book|catalog_title }}" {% if not request.catalog_mode %}data-price="{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}"{% endif %}
          href="{{ book.get_absolute_url }}">
-        <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" width="160" height="240" decoding="async">
+        <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" width="160" height="240" decoding="async" loading="lazy">
       </a>
       {% endfor %}
     </div>
@@ -33,18 +59,21 @@
     <div class="showcase-caption">
       <a data-showcase-title href="{{ book.get_absolute_url }}">{% include "store/_book_title.html" %}</a>
       {% if request.catalog_mode %}<a data-showcase-more href="{{ book.get_absolute_url }}">اطلاعات بیشتر<span class="sr-only" data-showcase-more-title> دربارهٔ {{ book|catalog_title }}</span></a>{% else %}<span data-showcase-price>{% if book.stock %}{{ book.current_price|fa_num }} تومان{% else %}ناموجود{% endif %}</span>{% endif %}
-      {% if showcase|length > 1 %}
-      <span class="showcase-position" data-showcase-position>۱ / {{ showcase|length|fa_num }}</span>
-      {% endif %}
     </div>
     {% endwith %}
+    {% if showcase|length > 1 %}
+    <div class="showcase-controls" data-showcase-controls hidden>
+      <button type="button" data-showcase-step="-1" aria-label="کتاب قبلی">→</button>
+      <span class="showcase-position" data-showcase-position>۱ / {{ showcase|length|fa_num }}</span>
+      <button type="button" data-showcase-step="1" aria-label="کتاب بعدی">←</button>
+      <button type="button" data-showcase-autoplay aria-label="پخش خودکار" aria-pressed="false">پخش خودکار</button>
+    </div>
+    {% endif %}
   </div>
-  {% else %}
-  <div class="hero-aside"><span class="hero-spark">{% include 'store/_icon.html' with icon='spark' only %}</span><div class="hero-book"><span>کباب و کتاب</span><b>یک فصل تازه<br>شروع کن</b></div></div>
-  {% endif %}
 </section>
+{% endif %}
 
-<section class="store-benefits" aria-label="خدمات فروشگاه">
+<section class="store-benefits" aria-label="خدمات فروشگاه" data-editorial-reveal>
   <a class="store-benefit benefit-secure" href="{% url 'pledge' %}">
     <span class="benefit-icon">{% include 'store/_icon.html' with icon='shield' only %}</span>
     <strong>خرید مطمئن</strong><small>تعهد فروشگاه را ببینید</small>
@@ -63,7 +92,7 @@
   </a>
 </section>
 
-<section class="home-promos" aria-label="پیشنهادهای فروشگاه">
+<section class="home-promos" aria-label="پیشنهادهای فروشگاه" data-editorial-reveal>
   <a class="home-promo promo-selection" href="{% url 'book_list' %}?sort=newest">
     <div><h2>کتاب‌های تازه‌رسیده</h2><span>دیدن تازه‌ها ←</span></div>
     {% if promo_books %}
@@ -100,14 +129,14 @@
     {% include 'store/_publisher_art.html' %}
   </a>
 </section>
-{% for shelf in custom_shelves %}{% if shelf.items.all %}<section class="section book-shelf-section"><div class="sectionhead"><div>{% if shelf.kicker %}<span class="shelf-kicker">{{ shelf.kicker }}</span>{% endif %}<h2>{{ shelf.title }}</h2></div></div><div class="book-shelf" data-shelf>{% for item in shelf.items.all %}{% include 'store/_book_card.html' with book=item.book %}{% endfor %}</div></section>{% endif %}{% endfor %}
+{% for shelf in custom_shelves %}{% if shelf.items.all %}<section class="section book-shelf-section" data-editorial-reveal><div class="sectionhead"><div>{% if shelf.kicker %}<span class="shelf-kicker">{{ shelf.kicker }}</span>{% endif %}<h2 id="home-shelf-{{ shelf.pk }}">{{ shelf.title }}</h2></div></div><div class="book-shelf" data-shelf tabindex="0" aria-labelledby="home-shelf-{{ shelf.pk }}">{% for item in shelf.items.all %}{% include 'store/_book_card.html' with book=item.book %}{% endfor %}</div></section>{% endif %}{% endfor %}
 
 
 
 {% if publisher_rows %}
 <div id="publisher-shelves">
   {% for publisher in publisher_rows %}
-    <section class="section book-shelf-section">
+    <section class="section book-shelf-section" data-editorial-reveal>
       <div class="sectionhead"><h2 class="publisher-heading">{% if publisher.logo_url %}<img src="{{ publisher.logo_url }}" alt="" width="56" height="56" loading="lazy">{% endif %}{{ publisher.name }}</h2><a href="{% url 'publisher_detail' publisher.slug %}">تمام کتاب‌های این ناشر ←</a></div>
       <div class="book-shelf" data-shelf tabindex="0" aria-label="کتاب‌های {{ publisher.name }}">
         {% for book in publisher.homepage_books %}{% include 'store/_book_card.html' with book=book %}{% endfor %}

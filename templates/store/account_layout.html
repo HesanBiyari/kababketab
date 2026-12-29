@@ -4,6 +4,7 @@
 {% block content %}
 <div class="account-layout">
   <aside class="account-sidebar">
+    {% if request.resolver_match.url_name == 'wallet' %}<details class="wallet-account-nav"><summary>منوی حساب کاربری</summary>{% endif %}
     <strong>{{ user.get_full_name|default:"حساب کاربری" }}</strong>
     <nav aria-label="حساب کاربری">
       {% with route=request.resolver_match.url_name %}
@@ -16,6 +17,7 @@
       <a href="{% url 'home' %}?chat=1" data-open-support>پشتیبانی</a>
     </nav>
     <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">خروج از حساب</button></form>
+    {% if request.resolver_match.url_name == 'wallet' %}</details>{% endif %}
   </aside>
   <div class="account-body">{% block account_content %}{% endblock %}</div>
 </div>

@@ -41,6 +41,10 @@
   </aside>
 </div>
 {% else %}
-<div class="empty">سبد خرید شما خالی است.<br><a class="btn" href="{% url 'book_list' %}">رفتن به فروشگاه</a></div>
+<div class="empty cart-empty">
+  {% include 'store/_icon.html' with icon='cart-basket' only %}
+  <p>سبد خرید شما خالی است.</p>
+  <a class="btn" href="{% url 'book_list' %}">رفتن به فروشگاه</a>
+</div>
 {% endif %}
 {% endblock %}

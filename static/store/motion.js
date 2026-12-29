@@ -2,11 +2,21 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const drawer = document.querySelector("#catalog-panel");
   const trigger = document.querySelector(".catalog-trigger");
-  trigger?.addEventListener("click", () => drawer.showModal());
+  trigger?.addEventListener("click", () => {
+    drawer.showModal();
+    trigger.setAttribute("aria-expanded", "true");
+  });
   drawer?.addEventListener("click", event => {
     if (event.target === drawer) drawer.close();
   });
-  drawer?.addEventListener("close", () => trigger.focus());
+  drawer?.addEventListener("close", () => {
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.focus();
+  });
+  const filters = document.querySelector(".filter-panel");
+  if (filters) filters.open = matchMedia("(min-width: 901px)").matches;
+  const walletNav = document.querySelector(".wallet-account-nav");
+  if (walletNav) walletNav.open = matchMedia("(min-width: 761px)").matches;
   const aboutMenu = document.querySelector(".about-dropdown");
   if (aboutMenu) {
     document.addEventListener("pointerdown", event => {
@@ -20,7 +30,8 @@
     });
   }
   const showcase = document.querySelector("[data-showcase]");
-  if (showcase?.querySelector("[data-showcase-position]")) {
+  const showcaseControls = showcase?.querySelector("[data-showcase-controls]");
+  if (showcaseControls) {
     const covers = [...showcase.querySelectorAll("[data-slot]")];
     const title = showcase.querySelector("[data-showcase-title]");
     const price = showcase.querySelector("[data-showcase-price]");
@@ -28,9 +39,10 @@
     const moreTitle = more?.querySelector("[data-showcase-more-title]");
     const position = showcase.querySelector("[data-showcase-position]");
     const number = new Intl.NumberFormat("fa-IR");
-    const rotate = () => {
+    const autoplay = showcaseControls.querySelector("[data-showcase-autoplay]");
+    const rotate = (step) => {
       for (const cover of covers) {
-        cover.dataset.slot = (Number(cover.dataset.slot) + covers.length - 1) % covers.length;
+        cover.dataset.slot = (Number(cover.dataset.slot) + covers.length - step) % covers.length;
       }
       const active = covers.find(cover => cover.dataset.slot === "0");
       title.href = active.href;
@@ -44,14 +56,71 @@
         requestAnimationFrame(() => requestAnimationFrame(() => showcase.classList.add("stage-changed")));
       }
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      showcase.classList.toggle("showcase-in-view", entry.isIntersecting);
+    showcaseControls.hidden = false;
+    for (const button of showcaseControls.querySelectorAll("[data-showcase-step]")) {
+      button.addEventListener("click", () => rotate(Number(button.dataset.showcaseStep)));
+    }
+    const stage = showcase.querySelector(".showcase-stage");
+    let touchStart;
+    let preventCoverClick = false;
+    stage.addEventListener("pointerdown", (event) => {
+      preventCoverClick = false;
+      if (event.pointerType === "touch" && event.isPrimary) touchStart = event;
     });
-    observer.observe(showcase);
-    setInterval(() => {
-      if (!reduced.matches && !document.hidden && showcase.classList.contains("showcase-in-view") &&
-          !showcase.matches(":focus-within")) rotate();
-    }, 5500);
+    stage.addEventListener("pointercancel", () => { touchStart = undefined; });
+    stage.addEventListener("pointerup", (event) => {
+      if (event.pointerId !== touchStart?.pointerId) return;
+      const horizontal = event.clientX - touchStart.clientX;
+      const vertical = event.clientY - touchStart.clientY;
+      touchStart = undefined;
+      if (Math.abs(horizontal) >= 40 && Math.abs(horizontal) > Math.abs(vertical)) {
+        rotate(horizontal > 0 ? 1 : -1);
+        preventCoverClick = true;
+      }
+    });
+    stage.addEventListener("click", (event) => {
+      if (preventCoverClick && event.detail) event.preventDefault();
+      preventCoverClick = false;
+    }, {capture: true});
+
+    let timer;
+    let inView = false;
+    const syncAutoplay = () => {
+      clearInterval(timer);
+      autoplay.disabled = reduced.matches;
+      if (inView && !document.hidden && !reduced.matches && autoplay.getAttribute("aria-pressed") === "true") {
+        timer = setInterval(() => {
+          if (!showcase.matches(":hover, :focus-within")) rotate(1);
+        }, 5500);
+      }
+    };
+    autoplay.addEventListener("click", () => {
+      autoplay.setAttribute("aria-pressed", autoplay.getAttribute("aria-pressed") !== "true");
+      syncAutoplay();
+    });
+    const stageVisibility = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      syncAutoplay();
+    });
+    stageVisibility.observe(showcase);
+    document.addEventListener("visibilitychange", syncAutoplay);
+    reduced.addEventListener("change", syncAutoplay);
+    syncAutoplay();
+  }
+
+  if (!reduced.matches && "IntersectionObserver" in window) {
+    const sections = document.querySelectorAll("[data-editorial-reveal]");
+    if (sections.length) {
+      const reveal = new IntersectionObserver((entries, observer) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("editorial-enter");
+            observer.unobserve(entry.target);
+          }
+        }
+      }, { threshold: 0.1 });
+      for (const section of sections) reveal.observe(section);
+    }
   }
 
   const authInput = document.querySelector(".phone-auth-field input");

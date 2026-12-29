@@ -261,19 +261,28 @@ def book_list(request):
     if not sort:
         query_params.pop("sort", None)
     stock_params = query_params.copy()
-    stock_params["stock"] = "1"
+    if in_stock == "1":
+        stock_params.pop("stock", None)
+    else:
+        stock_params["stock"] = "1"
     clear_params = query_params.copy()
-    for parameter in ("category", "publisher_name", "author_name", "translator_name", "min_price", "max_price", "stock"):
+    for parameter in ("category", "publisher", "publisher_name", "author_name", "translator_name", "min_price", "max_price", "stock"):
         clear_params.pop(parameter, None)
     sort_params = query_params.copy()
     sort_params.pop("sort", None)
     category_params = query_params.copy()
     category_params.pop("category", None)
+    search_filters = {
+        key: query_params[key]
+        for key in ("category", "publisher", "publisher_name", "author_name", "translator_name", "min_price", "max_price", "stock", "sort")
+        if query_params.get(key)
+    }
     return render(request, "store/book_list.html", {
         "books": page_obj.object_list, "page_obj": page_obj,
         "query_string": query_params.urlencode(), "sort_query": sort_params.urlencode(),
-        "category_query": category_params.urlencode(), "topic_groups": TOPIC_GROUPS,
+        "category_query": category_params.urlencode(), "topic_groups": TOPIC_GROUPS, "search_filters": search_filters,
         "query": query, "selected_category": category, "selected_category_obj": selected_obj,
+        "selected_category_is_public": category in PUBLIC_TOPICS,
         "selected_publisher": publisher, "people_filters": people_filters,
         "selected_min_price": price_min, "selected_max_price": price_max, "in_stock": in_stock,
         "selected_sort": sort,

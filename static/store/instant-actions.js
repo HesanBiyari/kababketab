@@ -62,14 +62,28 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
   input.setAttribute("aria-expanded", "false");
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-haspopup", "listbox");
+  input.setAttribute("aria-autocomplete", "list");
   list.setAttribute("role", "listbox");
   let timer;
   let controller;
+  let activeIndex = -1;
+  const select = (index) => {
+    const options = list.querySelectorAll('[role="option"]');
+    activeIndex = index >= 0 && index < options.length ? index : -1;
+    options.forEach((option, i) => option.setAttribute("aria-selected", String(i === activeIndex)));
+    if (activeIndex === -1) {
+      input.removeAttribute("aria-activedescendant");
+    } else {
+      input.setAttribute("aria-activedescendant", options[activeIndex].id);
+      options[activeIndex].scrollIntoView({block: "nearest"});
+    }
+  };
   const hide = () => {
     clearTimeout(timer);
     controller?.abort();
     list.hidden = true;
     input.setAttribute("aria-expanded", "false");
+    select(-1);
   };
   input.addEventListener("input", () => {
     hide();
@@ -84,12 +98,16 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
         if (!response.ok) return;
         const {books} = await response.json();
         if (input.value.trim() !== query || !form.contains(document.activeElement)) return;
-        list.replaceChildren(...books.map((book) => {
+        list.replaceChildren(...books.map((book, index) => {
           const item = document.createElement("li");
           const link = document.createElement("a");
           link.href = book.url;
           link.textContent = book.title;
-          item.setAttribute("role", "option");
+          link.id = `${list.id}-option-${index}`;
+          link.tabIndex = -1;
+          link.setAttribute("role", "option");
+          link.setAttribute("aria-selected", "false");
+          item.setAttribute("role", "presentation");
           item.append(link);
           return item;
         }));
@@ -103,21 +121,26 @@ document.querySelectorAll("form[data-suggestions]").forEach((form) => {
   form.addEventListener("focusout", (event) => {
     if (!form.contains(event.relatedTarget)) hide();
   });
+  list.addEventListener("mousedown", (event) => {
+    if (event.button === 0 && event.target.closest('[role="option"]')) event.preventDefault();
+  });
   form.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !list.hidden) {
+    if (list.hidden) return;
+    if (event.key === "Escape") {
       event.preventDefault();
       hide();
       input.focus();
     }
-    if (list.contains(event.target) && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+    if (event.target !== input || event.isComposing) return;
+    if (["ArrowUp", "ArrowDown"].includes(event.key)) {
       event.preventDefault();
-      const links = Array.from(list.querySelectorAll("a"));
-      const offset = event.key === "ArrowDown" ? 1 : -1;
-      (links[links.indexOf(event.target) + offset] || input).focus();
+      const lastIndex = list.querySelectorAll('[role="option"]').length - 1;
+      if (event.key === "ArrowDown") select(Math.min(activeIndex + 1, lastIndex));
+      else select(activeIndex < 0 ? lastIndex : activeIndex - 1);
     }
-    if (event.key === "ArrowDown" && event.target === input && !list.hidden) {
+    if (event.key === "Enter" && activeIndex >= 0) {
       event.preventDefault();
-      list.querySelector("a")?.focus();
+      list.querySelector('[aria-selected="true"]')?.click();
     }
   });
 });
