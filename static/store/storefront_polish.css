@@ -25,26 +25,7 @@
 .stock-help a { color: #155e58; text-decoration: underline; }
 [data-selected-edition] .search-book-purchase > .book-stock { margin: 0; }
 
-.header-account .support-dock {
-  position: static;
-  inset: auto;
-  inline-size: 44px;
-  block-size: 44px;
-  box-sizing: border-box;
-  padding: 0;
-  justify-content: center;
-  flex: none;
-  box-shadow: none;
-}
 body:has(.support-chat[open]) .support-dock { visibility: hidden; }
-
-@media (min-width: 1320px) {
-  .header-account .support-dock {
-    position: fixed;
-    right: max(12px, env(safe-area-inset-right));
-    bottom: max(12px, env(safe-area-inset-bottom));
-  }
-}
 
 @media (max-width: 620px) {
   .topbar { padding-block: 0; }
@@ -113,10 +94,6 @@ body .storefront-nav { background: #922224; box-shadow: none; }
 .storefront-nav .catalog-trigger { background-color: #fff3e8; color: #752225; }
 .header .header-account :is(.headbutton, .cartbutton) { border-radius: 10px; }
 .header .header-account .cartbutton { background-color: var(--editorial-teal-dark); }
-.header .search { border-radius: 12px; border-color: #9c8b7e; }
-.header .search button { background-color: var(--editorial-teal-dark); }
-.header .search input::placeholder { color: #625850; opacity: 1; }
-.header .search:focus-within { outline: 2px solid var(--editorial-teal-dark); outline-offset: 3px; }
 .catalog-panel { background: var(--editorial-surface); }
 .catalog-panel[open] { animation: editorial-dialog 220ms var(--editorial-ease); }
 .about-dropdown[open] > :not(summary) { animation: editorial-dialog 190ms var(--editorial-ease); }

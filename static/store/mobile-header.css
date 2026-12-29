@@ -45,26 +45,16 @@
   .adaptive .catalog-content .topbar-phones { display: flex; justify-content: center; gap: 12px; color: #155756; }
   .adaptive .catalog-content .topbar-phones a { color: inherit; }
   body .adaptive .header #header-search {
-    position: absolute; display: flex; inset: 100% 0 auto; margin: 0; width: 100%; max-width: none;
-    height: 52px; padding: 0 10px 8px; background: #fffdfa; box-sizing: border-box;
-    box-shadow: 0 4px 8px #15343314; border-radius: 0; overflow: visible;
+    position: absolute; display: flex; inset: calc(100% + 4px) 10px auto;
+    margin: 0; width: auto; max-width: none; height: 44px;
     transition: transform 220ms ease, opacity 200ms ease;
   }
-  body .adaptive .header #header-search input { font-size: 16px; height: 44px; min-width: 0; flex: 1; }
-  body .adaptive .header #header-search button[type=submit] { height: 44px; width: 48px; }
+  body .adaptive .header #header-search input[type="search"] { font-size: 16px; }
   body .adaptive:not([data-header="full"]):not(.search-open) #header-search {
     transition: transform 220ms ease, opacity 200ms ease, visibility 0s 220ms;
     visibility: hidden; opacity: 0; transform: translateY(-12px); pointer-events: none;
   }
-  body .adaptive .header-account .support-dock {
-    position: static; display: inline-flex; width: 48px; height: 48px; min-width: 0;
-    padding: 0; border-radius: 50%; align-items: center; justify-content: center;
-  }
-  body .adaptive:not([data-header="full"]) .header-account .support-dock { display: none; }
   body .adaptive .header .brand img { min-width: 0; }
-  body .adaptive .header #header-search { border: none; }
-  body .adaptive .header #header-search input { border: 1px solid #c5d9d6; border-radius: 0 12px 12px 0; }
-  body .adaptive .header #header-search button[type=submit] { border-radius: 12px 0 0 12px; }
   .publisher-sort a { padding-inline: 10px; font-size: .85rem; }
   @media (prefers-reduced-motion: reduce) {
     body > .storefront-sticky.adaptive, body .adaptive .header #header-search { transition: none; }

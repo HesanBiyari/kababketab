@@ -19,7 +19,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from .book_titles import catalog_title
 from .catalog_search import persian_field, ranked_books, search_text
 from .faq_content import faq_content
-from .admin_auth import ADMIN_CAPTCHA_SESSION_KEY, ADMIN_PANEL_SESSION_KEY
+from .admin_auth import ADMIN_PANEL_SESSION_KEY
 from .featured_bestseller import SALES_STATUSES, featured_bestseller
 from .forms import AccountProfileForm, DeliveryAddressForm, CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Book, BookShelf, BookShelfItem, Category, DeliveryAddress, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
@@ -359,6 +359,7 @@ def work_detail(request, code):
     return redirect(book.get_absolute_url())
 
 
+@never_cache
 def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_label=None):
     if slug is not None:
         lookup = {"slug": slug}
@@ -394,10 +395,7 @@ def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_l
     admin_edit_url = ""
     if (
         admin.site.has_permission(request)
-        and str(request.user.pk) in (
-            request.session.get(ADMIN_PANEL_SESSION_KEY),
-            request.session.get(ADMIN_CAPTCHA_SESSION_KEY),
-        )
+        and request.session.get(ADMIN_PANEL_SESSION_KEY) == str(request.user.pk)
         and request.user.has_perm("store.change_book")
     ):
         admin_edit_url = reverse("admin:store_book_change", args=[book.pk])

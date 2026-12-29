@@ -46,7 +46,6 @@
     {% else %}
       <a class="headbutton header-user" href="{% url 'login' %}" aria-label="ورود / عضویت">{% include 'store/_icon.html' with icon='user' only %}<span class="header-button-text">ورود / عضویت</span></a>
     {% endif %}
-    {% include "store/_support_link.html" %}
   </div>
   <a class="brand" href="{% url 'home' %}" aria-label="کتابفروشی کباب و کتاب"><img class="brand-logo" width="1024" height="289" src="{% static 'store/kababoketab-logo.webp' %}" alt="کتابفروشی کباب و کتاب"></a>
   {% include "store/_header_search.html" with search_class="search-desktop" %}
@@ -69,5 +68,6 @@
 {% if request.resolver_match.url_name != 'cart' %}
 {% include 'store/_cart_shortcut.html' %}
 {% endif %}
+{% include 'store/_support_link.html' %}
 {% include 'store/_support_chat.html' %}
 </body></html>

@@ -6,7 +6,7 @@ import requests
 
 
 ADMIN_CAPTCHA_SESSION_KEY = "admin_captcha_user"
-ADMIN_PANEL_SESSION_KEY = "admin_panel_user"
+ADMIN_PANEL_SESSION_KEY = "admin_panel_login_user"
 
 
 class CaptchaAdminAuthenticationForm(AdminAuthenticationForm):
@@ -14,8 +14,8 @@ class CaptchaAdminAuthenticationForm(AdminAuthenticationForm):
         if settings.ADMIN_RECAPTCHA_ENABLED:
             self.verify_captcha()
         user_data = super().clean()
-        if settings.ADMIN_RECAPTCHA_ENABLED and self.get_user() is not None:
-            self.request.admin_captcha_user = str(self.get_user().pk)
+        if self.get_user() is not None:
+            self.request.admin_login_user = str(self.get_user().pk)
         return user_data
 
     def verify_captcha(self):

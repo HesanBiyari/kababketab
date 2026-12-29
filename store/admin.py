@@ -1075,9 +1075,11 @@ class KababBookAdminSite(admin.AdminSite):
                 recaptcha_origin=settings.ADMIN_RECAPTCHA_ORIGIN,
             )
         response = super().login(request, context)
-        verified_user = getattr(request, "admin_captcha_user", None)
+        verified_user = getattr(request, "admin_login_user", None)
         if response.status_code == 302 and verified_user is not None and verified_user == str(request.user.pk):
-            request.session[ADMIN_CAPTCHA_SESSION_KEY] = verified_user
+            request.session[ADMIN_PANEL_SESSION_KEY] = verified_user
+            if settings.ADMIN_RECAPTCHA_ENABLED:
+                request.session[ADMIN_CAPTCHA_SESSION_KEY] = verified_user
         return response
 
     sections = (
@@ -1091,8 +1093,6 @@ class KababBookAdminSite(admin.AdminSite):
 
     def each_context(self, request):
         context = super().each_context(request)
-        if context["has_permission"] and request.session.get(ADMIN_PANEL_SESSION_KEY) != str(request.user.pk):
-            request.session[ADMIN_PANEL_SESSION_KEY] = str(request.user.pk)
         config = getattr(request, "maintenance_settings", None)
         if config is None:
             config = StoreSetting.objects.filter(pk=1).first()

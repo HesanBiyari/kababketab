@@ -1,22 +1,4 @@
 (() => {
-  const mobile = matchMedia("(max-width: 760px)");
-  const support = document.querySelector(".header-account .support-dock");
-  if (support) {
-    const position = document.createComment("support link in desktop header");
-    support.before(position);
-    const placeSupport = () => {
-      if (mobile.matches) {
-        document.querySelector("#support-chat").before(support);
-        support.classList.add("mobile-support-dock");
-      } else {
-        position.after(support);
-        support.classList.remove("mobile-support-dock");
-      }
-    };
-    mobile.addEventListener("change", placeSupport);
-    placeSupport();
-  }
-
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   if (!reduced.matches && "IntersectionObserver" in window) {
     const reveal = new IntersectionObserver((entries, observer) => {
@@ -38,22 +20,20 @@
   const viewport = ticker.querySelector(".home-ticker-window");
   const track = ticker.querySelector(".home-ticker-track");
   const items = ticker.querySelector(".home-ticker-items");
-  const toggle = ticker.querySelector(".home-ticker-toggle");
   const speed = Math.max(15, Math.min(100, Number(ticker.dataset.speed) || 45));
   let animation;
   let visible = false;
-  let paused = false;
   let hovered = false;
   let distance = 0;
 
   const syncPlayback = () => {
     if (!animation) return;
-    if (paused || hovered || !visible || document.hidden) animation.pause();
+    if (document.activeElement === ticker || hovered || !visible || document.hidden) animation.pause();
     else animation.play();
   };
   const layout = () => {
     const enabled = !reduced.matches && typeof track.animate === "function";
-    toggle.hidden = !enabled;
+    ticker.tabIndex = enabled ? 0 : -1;
     ticker.classList.toggle("has-motion", enabled);
     const width = enabled ? items.getBoundingClientRect().width : 0;
     const copies = width > 0 ? Math.max(1, Math.ceil(viewport.clientWidth / width)) : 0;
@@ -77,11 +57,6 @@
     syncPlayback();
   };
 
-  toggle.addEventListener("click", () => {
-    paused = !paused;
-    toggle.setAttribute("aria-pressed", String(paused));
-    syncPlayback();
-  });
   viewport.addEventListener("pointerenter", event => {
     if (event.pointerType === "mouse") {
       hovered = true;
@@ -92,6 +67,8 @@
     hovered = false;
     syncPlayback();
   });
+  ticker.addEventListener("focus", syncPlayback);
+  ticker.addEventListener("blur", syncPlayback);
   document.addEventListener("visibilitychange", syncPlayback);
   reduced.addEventListener("change", layout);
   const intersection = new IntersectionObserver(([entry]) => {
