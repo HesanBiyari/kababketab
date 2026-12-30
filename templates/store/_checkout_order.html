@@ -9,6 +9,9 @@
   {% endfor %}
   <hr>
   <p>جمع کتاب‌ها <b>{{ existing_order.subtotal|fa_num }} تومان</b></p>
+  {% with savings=existing_order.book_savings %}
+  {% if savings %}<p>صرفه‌جویی در قیمت کتاب‌ها <b>{{ savings|fa_num }} تومان</b></p>{% endif %}
+  {% endwith %}
   {% if existing_order.coupon_discount %}
   <p>تخفیف ثبت‌شده <b>− {{ existing_order.coupon_discount|fa_num }} تومان</b></p>
   {% endif %}

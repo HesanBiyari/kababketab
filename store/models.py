@@ -86,6 +86,7 @@ class Book(models.Model):
     public_slug = models.SlugField(max_length=160, unique=True, null=True, editable=False)
     code = models.CharField("کد کتاب", max_length=40, blank=True, db_index=True)
     source_work_code = models.CharField("کد اثر ایران‌کتاب", max_length=40, blank=True, db_index=True, validators=[RegexValidator(r"^[0-9]{1,40}$")])
+    iranketab_owned_values = models.JSONField(default=dict, db_default={}, editable=False)
     is_signed = models.BooleanField("نسخهٔ امضاشده", default=False, db_default=False)
     isbn = models.CharField("شابک", max_length=32, blank=True)
     author = models.ForeignKey(Author, null=True, blank=True, on_delete=models.SET_NULL, related_name="books")
@@ -475,6 +476,14 @@ class Order(models.Model):
         verbose_name_plural = "سفارش‌ها"
     @property
     def total(self): return max(0, self.subtotal - self.coupon_discount) + self.shipping_cost + self.postal_credit
+
+    @property
+    def book_savings(self):
+        return sum(
+            (item.list_price_snapshot - item.unit_price) * item.quantity
+            for item in self.items.all()
+            if item.list_price_snapshot is not None and item.list_price_snapshot > item.unit_price
+        )
     @property
     def remaining_payment(self): return max(0, self.total - self.wallet_amount)
     def __str__(self): return self.tracking_code
@@ -758,6 +767,18 @@ class KebabLedger(models.Model):
 
 
 
+
+
+class CatalogCoverFile(models.Model):
+    class State(models.TextChoices):
+        STAGED = "staged"
+        ACTIVE = "active"
+        RETIRED = "retired"
+
+    name = models.CharField(max_length=100, primary_key=True)
+    state = models.CharField(max_length=8, choices=State.choices)
+    due_at = models.DateTimeField(null=True, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
 
 
 class IranKetabPage(models.Model):

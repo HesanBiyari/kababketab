@@ -70,6 +70,9 @@
     <table class="invoice-totals" aria-label="مبالغ سفارش">
       <tbody>
         <tr><th scope="row">مبلغ کل</th><td>{{ order.subtotal|fa_num }} تومان</td></tr>
+        {% with savings=order.book_savings %}
+        {% if savings %}<tr><th scope="row">صرفه‌جویی در قیمت کتاب‌ها</th><td>{{ savings|fa_num }} تومان</td></tr>{% endif %}
+        {% endwith %}
         {% if order.coupon_discount %}<tr><th scope="row">تخفیف</th><td>{{ order.coupon_discount|fa_num }} تومان</td></tr>{% endif %}
         <tr><th scope="row">مبلغ حمل و نقل</th><td>{{ order.shipping_cost|fa_num }} تومان<br>{{ order.get_shipping_method_display }}</td></tr>
         {% if order.postal_credit %}<tr><th scope="row">اعتبار رهگیری</th><td>{{ order.postal_credit|fa_num }} تومان</td></tr>{% endif %}

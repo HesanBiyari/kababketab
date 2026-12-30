@@ -1,4 +1,6 @@
 from django.db import connection
+from django.db.models import Case, F, When, Window
+from django.db.models.functions import RowNumber
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -44,6 +46,39 @@ class CatalogPaginationTests(TestCase):
         self.assertEqual(
             [book.pk for book in response.context["books"]], [self.available.pk],
         )
+
+    def test_default_catalog_ranks_ids_then_loads_current_books_in_page_order(self):
+        publishers = [
+            Publisher.objects.create(name=f"Publisher {index}", slug=f"ranked-{index}")
+            for index in range(2)
+        ]
+        for index in range(32):
+            Book.objects.create(
+                title=f"Ranked book {index}", slug=f"ranked-book-{index}", price=100,
+                publisher=publishers[index % 2], stock=int(index % 3 != 0), is_signed=index == 31,
+            )
+        availability = Case(When(stock__gt=0, then=0), default=1)
+        original_order = Book.objects.public().alias(
+            publisher_slot=Window(RowNumber(), partition_by=F("publisher_id"),
+                                  order_by=[availability.asc(), F("created_at").desc(), F("pk").desc()]),
+        ).order_by(availability, "publisher_slot", "-created_at", "-pk")
+        expected = [book.pk for book in original_order]
+
+        for url in (reverse("book_list"), reverse("shop")):
+            with self.subTest(url=url), CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url, {"page": "2"})
+                page = response.context["page_obj"]
+                self.assertEqual(page.paginator.count, len(expected))
+                self.assertEqual([book.pk for book in page.object_list], expected[24:])
+            ranking_sql, = [query["sql"] for query in queries if "ROW_NUMBER()" in query["sql"].upper()]
+            self.assertNotIn('"store_publisher"', ranking_sql)
+            self.assertNotIn('"store_book"."title"', ranking_sql)
+
+        Book.objects.filter(pk=self.available.pk).update(price=120)
+        fallback = self.client.get(reverse("book_list"), {"page": "invalid"})
+        self.assertEqual(fallback.context["page_obj"].number, 1)
+        self.assertEqual([book.pk for book in fallback.context["books"]], expected[:24])
+        self.assertEqual(next(book.price for book in fallback.context["books"] if book == self.available), 120)
 
     def test_home_omits_automatic_shelves_and_their_queries(self):
         publisher = Publisher.objects.create(

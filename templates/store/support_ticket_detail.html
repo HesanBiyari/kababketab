@@ -9,7 +9,7 @@
     {{ ticket.message|linebreaks }}
     <h3>پاسخ پشتیبانی</h3>
     {% if ticket.reply %}
-      {{ ticket.reply|linebreaks }}
+      <div class="support-reply">{{ ticket.reply|urlize|linebreaks }}</div>
     {% elif ticket.closed %}
       <p>این گفت‌وگو بسته شده است.</p>
     {% else %}

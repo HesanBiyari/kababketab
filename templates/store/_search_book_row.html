@@ -38,7 +38,7 @@
       <div class="price">
         {% if book.discount_amount %}<del>{{ book.price|fa_num }} تومان</del>{% endif %}
         <strong>{% if selected_edition %}قیمت فعلی: {% endif %}{{ book.current_price|fa_num }} <small>تومان</small></strong>
-        {% if selected_edition and book.discount_amount %}<span class="search-book-availability">{{ book.discount_percent|fa_digits }}٪ تخفیف · {{ book.discount_amount|fa_num }} تومان</span>{% endif %}
+        {% if selected_edition and book.discount_percent %}<span class="search-book-availability">{{ book.discount_percent|fa_digits }}٪ تخفیف</span>{% endif %}
       </div>
       <form method="post" data-cart-add action="{% url 'cart_add' book.pk %}">
         {% csrf_token %}

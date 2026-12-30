@@ -4,6 +4,7 @@ import io
 import logging
 import os
 import re
+import time
 from collections import Counter
 from dataclasses import replace
 from urllib.parse import urljoin
@@ -14,11 +15,11 @@ from django.core.files.base import ContentFile
 from django.utils import timezone
 
 from scripts.catalog_bot.edition_filter import is_signed_edition
-from scripts.catalog_bot.scraper import BASE_URL, parse_book_page, fa_to_en_digits
+from scripts.catalog_bot.scraper import BASE_URL, parse_book_page
 from .book_csv_import import BookCSVImportError, import_books_csv
-from .book_cover_import import MAX_IMAGE_BYTES
-from .catalog_bot import normalize_title, valid_list_price
-from .iran_live import Fetcher, clean_cover, save_change
+from .catalog_bot import valid_list_price
+from .iran_engine import compute_backoff_delay
+from .iran_live import Fetcher, Mode, changes, matches_edition, save_change, source_code, source_value_hash
 from .models import Book, CatalogBotJob
 from .publisher_reports import approved_edition_publisher, record_publisher_names
 
@@ -32,15 +33,6 @@ def csv_file(row):
     writer.writeheader()
     writer.writerow(values)
     return ContentFile(data.getvalue().encode("utf-8"))
-
-
-def isbn(value):
-    return re.sub(r"[^0-9X]", "", fa_to_en_digits(value or "").upper())
-
-
-def match_edition(book, row):
-    left, right = isbn(book.isbn), isbn(row.isbn)
-    return bool(left and right and left == right or not (left and right) and normalize_title(book.title) == normalize_title(row.title))
 
 
 def run_live_import(job, delay=1, one_batch=False):
@@ -63,7 +55,7 @@ def run_live_import(job, delay=1, one_batch=False):
         s["errors" if error else "warnings"] += 1
         if len(s["issues"]) < 30:
             s["issues"].append(f"{code} · {message}")
-        log.warning("IranKetab import job=%s code=%s %s", job.pk, code, message)
+            log.warning("IranKetab import job=%s code=%s %s", job.pk, code, message)
 
     def save_summary():
         s["seen_codes"] = sorted(seen)
@@ -87,6 +79,7 @@ def run_live_import(job, delay=1, one_batch=False):
                     except (requests.Timeout, requests.ConnectionError):
                         if attempt or client.blocked.is_set():
                             raise
+                        time.sleep(compute_backoff_delay(attempt, base_seconds=0.35, max_seconds=2.0))
                 rows = parse_book_page(data.decode("utf-8"))
                 counts = Counter(row.code for row in rows)
                 if counts[code] != 1:
@@ -107,7 +100,7 @@ def run_live_import(job, delay=1, one_batch=False):
                 continue
             record_publisher_names(row for row in rows if counts[row.code] == 1)
             for row in rows:
-                if row.code in seen or counts[row.code] != 1 or not row.title or not row.publisher or is_signed_edition(row.title, row.code):
+                if row.code in seen or not source_code(row.code) or counts[row.code] != 1 or not row.title or not row.publisher or is_signed_edition(row.title, row.code):
                     s["skipped"] += 1
                     continue
                 seen.add(row.code)
@@ -117,14 +110,12 @@ def run_live_import(job, delay=1, one_batch=False):
                     continue
                 if existing:
                     book = existing[0]
-                    if not match_edition(book, row):
+                    if not matches_edition(book, row):
                         issue(row.code, "نسخهٔ موجود تطبیق نداشت", True)
                         continue
-                    values = {}
-                    if not book.description.strip() and row.description:
-                        values["description"] = row.description
-                    if row.source_work_code and book.source_work_code != row.source_work_code:
-                        values["source_work_code"] = row.source_work_code
+                    values, _ = changes(book, row, None, Mode.LIVE_DESC)
+                    links, _ = changes(book, row, None, Mode.LIVE_GROUP)
+                    values.update(links)
                     if not values:
                         s["unchanged"] += 1
                     elif job.preview or save_change(book, values, None):
@@ -165,10 +156,17 @@ def run_live_import(job, delay=1, one_batch=False):
                 s["updated"] += 1
                 s["descriptions"] += bool(row.description)
                 s["work_links"] += bool(row.source_work_code)
+                book = Book.objects.get(code=row.code)
+                owned = {
+                    field: source_value_hash(value)
+                    for field in ("description", "source_work_code")
+                    if (value := getattr(row, field)) and value == getattr(book, field)
+                }
+                if owned:
+                    Book.objects.filter(pk=book.pk, description=book.description, source_work_code=book.source_work_code).update(iranketab_owned_values=owned)
                 if row.image_url and not client.blocked.is_set():
                     try:
-                        image = clean_cover(client.get(urljoin(BASE_URL, row.image_url), MAX_IMAGE_BYTES, image=True))
-                        book = Book.objects.get(code=row.code)
+                        image = client.read_cover(urljoin(BASE_URL, row.image_url))
                         if not book.cover_url and save_change(book, {}, image):
                             s["covers"] += 1
                     except (ValueError, OSError, Image.DecompressionBombError, requests.RequestException):

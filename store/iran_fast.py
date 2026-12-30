@@ -17,7 +17,6 @@ from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
 
-from scripts.catalog_bot.edition_filter import is_signed_edition
 from scripts.catalog_bot.publisher_catalog import DEFAULT_PUBLISHERS, read_publishers
 from scripts.catalog_bot.scraper import (
     BASE_URL,
@@ -37,7 +36,7 @@ from .iran_engine import (
     apply_current_book_changes,
     log_event,
 )
-from .iran_live import FIELDS, Fetcher, Mode, changes, selection
+from .iran_live import FIELDS, Fetcher, Mode, changes, matches_edition, selection
 from .models import Book, CatalogBotJob, Publisher
 
 PUBLISHERS = DEFAULT_PUBLISHERS
@@ -195,9 +194,9 @@ def listing_rows(client, source, *, active=None):
 def _evaluate_book(book, row, summary, preview):
     """Compute diff without writing DB yet so unchanged rows are skipped and changed rows bulk-updated."""
     fields = {}
-    if row and not is_signed_edition(row.title, row.code) and publisher_key(row.title) == publisher_key(book.title):
+    if row and matches_edition(book, row):
         unknown = row.stock_status not in {"موجود", "ناموجود"}
-        fields, notes = changes(book, row, None, Mode.LIVE_PRICE if unknown else Mode.LIVE_BOTH)
+        fields, notes = changes(book, row, None, Mode.LIVE_PRICE if unknown else Mode.LIVE_BOTH, nightly=True)
         if unknown:
             notes.append("موجودی کارت نامشخص؛ نیازمند استعلام صفحه اثر")
     else:
@@ -228,9 +227,9 @@ def review_book(book, row, summary, preview):
     from .iran_live import save_change
 
     fields = {}
-    if row and not is_signed_edition(row.title, row.code) and publisher_key(row.title) == publisher_key(book.title):
+    if row and matches_edition(book, row):
         unknown = row.stock_status not in {"موجود", "ناموجود"}
-        fields, notes = changes(book, row, None, Mode.LIVE_PRICE if unknown else Mode.LIVE_BOTH)
+        fields, notes = changes(book, row, None, Mode.LIVE_PRICE if unknown else Mode.LIVE_BOTH, nightly=True)
         if unknown:
             notes.append("موجودی کارت نامشخص؛ نیازمند استعلام صفحه اثر")
     else:
@@ -346,7 +345,7 @@ def run_fast(job, delay, *, publisher_budget=None):
                             checkpoint["warnings"] += 1
                             continue
                         fields = _evaluate_book(book, row, checkpoint, job.preview)
-                        if row and row.price and not is_signed_edition(row.title, row.code) and publisher_key(row.title) == publisher_key(book.title):
+                        if row and row.price and matches_edition(book, row):
                             checkpoint["card_price_hits"] += 1
                         if fields and not job.preview:
                             pending.append(PendingBookChange(book=book, fields=fields))

@@ -1,6 +1,7 @@
 """Read one edition at a time. Network threads never hold DB connections or locks."""
 
-import hashlib
+from contextlib import nullcontext
+from hashlib import sha256
 import logging
 import os
 import re
@@ -11,11 +12,12 @@ from collections import Counter, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from io import BytesIO
+from tempfile import TemporaryFile
 from urllib.parse import urljoin, urlsplit
 
 import requests
-from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.utils import timezone
 from PIL import Image, ImageOps
@@ -24,18 +26,21 @@ from scripts.catalog_bot.scraper import BASE_URL, catalog_user_agent, parse_book
 from scripts.catalog_bot.edition_filter import is_signed_edition
 from .book_cover_import import MAX_IMAGE_BYTES
 from .catalog_bot import publisher_key
+from .iran_cover import FOLDER, attach_cover, prepare_cover
 from .models import Book, CatalogBotJob, IranKetabPage, OrderItem, Publisher
 from .iran_bulk import JobReadCache, MIN_PUBLISHER_BOOKS, fetch_publisher_prices, publisher_sources
 from .iran_engine import (
     AdaptiveConcurrencyController,
     AdaptiveRateLimiter,
     CircuitBreaker,
+    PendingBookChange,
+    RETRYABLE_STATUS_CODES,
+    apply_current_book_changes,
     validate_allowed_url,
     ResourceProfile,
     compute_backoff_delay,
     log_event,
 )
-from .templatetags.book_media import generate_thumbnail
 
 log = logging.getLogger(__name__)
 Mode = CatalogBotJob.Mode
@@ -52,6 +57,7 @@ NETWORK_MODES = LIVE | {Mode.FAST, Mode.REBUILD, Mode.LIVE_META, Mode.LIVE_COVER
 STOCK_WINDOW = 128
 UNKNOWN_LIMIT = STOCK_WINDOW // 4
 FIELDS = ("pk", "code", "title", "isbn", "price", "sale_price", "stock", "cover_url", "publisher_id", "source_work_code")
+SALE_FIELDS = {"price", "stock", "last_stock_status_reason"}
 _JOB_CACHES = OrderedDict()
 
 
@@ -64,19 +70,49 @@ def job_cache(job):
     return cache
 
 
+def source_code(value):
+    return bool(re.fullmatch(r"[0-9]{1,40}", value or ""))
+
+
 def validate_edition(book, row):
-    if not row.title or is_signed_edition(row.title, row.code):
+    if not source_code(row.code) or book.code != row.code or not row.title.strip() or is_signed_edition(row.title, row.code):
         raise ValueError("نسخه یکتا پیدا نشد")
 
     def isbn(value):
-        return re.sub(r"[^0-9X]", "", fa_to_en_digits(value).upper())
+        return re.sub(r"[^0-9X]", "", fa_to_en_digits(value or "").upper())
 
     book_isbn, row_isbn = isbn(book.isbn), isbn(row.isbn)
     if book_isbn and row_isbn:
         if book_isbn != row_isbn:
             raise ValueError("اختلاف شابک")
-    elif publisher_key(book.title) != publisher_key(row.title):
-        raise ValueError("اختلاف عنوان")
+
+
+def matches_edition(book, row):
+    try:
+        validate_edition(book, row)
+    except ValueError:
+        return False
+    return True
+
+
+def source_value_hash(value):
+    return sha256(str(value).encode("utf-8")).hexdigest()
+
+
+def owned_changes(book, proposed, *, new=False):
+    owned = dict(book.iranketab_owned_values)
+    values = {}
+    for field, value in proposed.items():
+        if isinstance(value, str):
+            value = value.strip()
+        current = getattr(book, field)
+        empty = not (current.strip() if isinstance(current, str) else current)
+        if value and (new or empty or source_value_hash(current) == owned.get(field)) and value != current:
+            values[field] = value
+            owned[field] = source_value_hash(value)
+    if values:
+        values["iranketab_owned_values"] = owned
+    return values
 
 
 def valid_book_path(code, path):
@@ -119,6 +155,7 @@ class Fetcher:
         self.rate_limiter = AdaptiveRateLimiter(base_delay=delay)
         self.breaker = CircuitBreaker(failure_threshold=failure_threshold, cooldown_seconds=cooldown_seconds)
         self.concurrency = AdaptiveConcurrencyController(initial=3, min_workers=1, max_workers=4)
+        self.include_description = True
 
     def close(self):
         for session in self.sessions:
@@ -194,12 +231,22 @@ class Fetcher:
                             if not re.fullmatch(re.escape(original_path) + r"(?:-[^/]+)?/?", urlsplit(url).path):
                                 raise ValueError("تغییر مسیر به صفحه‌ای دیگر با پاسخ 404")
                         raise ValueError(f"HTTP {status}")
-                    data = bytearray()
-                    for chunk in response.iter_content(65536):
-                        data.extend(chunk)
-                        if len(data) > limit:
-                            self.breaker.record_failure("response too large")
+                    with (TemporaryFile() if image else nullcontext(BytesIO())) as output:
+                        deadline = time.monotonic() + 30
+                        expected = response.headers.get("Content-Length", "")
+                        if expected.isdigit() and int(expected) > limit:
                             raise ValueError("حجم بیش از حد")
+                        for chunk in response.iter_content(65536):
+                            if time.monotonic() >= deadline:
+                                raise requests.Timeout("Response time limit")
+                            if output.tell() + len(chunk) > limit:
+                                self.breaker.record_failure("response too large")
+                                raise ValueError("حجم بیش از حد")
+                            output.write(chunk)
+                        if image and expected.isdigit() and response.headers.get("Content-Encoding", "identity") == "identity" and int(expected) != output.tell():
+                            raise ValueError("دانلود ناقص جلد")
+                        output.seek(0)
+                        data = output.read()
                     if b"Checking your browser before accessing" in data:
                         self.blocked.set()
                         self.breaker.record_failure("browser verification", force_open=True)
@@ -208,7 +255,7 @@ class Fetcher:
                     self.rate_limiter.record_success()
                     self.concurrency.on_success()
                     self.local.final_path = urlsplit(url).path
-                    return bytes(data)
+                    return data
             except requests.RequestException as exc:
                 self.breaker.record_failure(type(exc).__name__)
                 self.concurrency.on_error()
@@ -228,7 +275,7 @@ class Fetcher:
             # A stale slug cannot establish that an edition disappeared.
             self.local.page_kind = "retries"
             data = self.get(BASE_URL + "/book/" + code, 4_000_000)
-        rows = parse_book_page(data.decode("utf-8"))
+        rows = parse_book_page(data.decode("utf-8"), include_description=self.include_description)
         final = self.local.final_path
         if final != path and valid_book_path(code, final) and any(
             r.code == code or r.source_work_code == code for r in rows
@@ -278,7 +325,7 @@ class Fetcher:
         try:
             if mode == Mode.LIVE_PRICE:
                 card = self.cache.card(book.publisher_id, book.code)
-                if card and card.stock_status == "موجود" and publisher_key(book.title) == publisher_key(card.title):
+                if card and card.stock_status == "موجود" and matches_edition(book, card):
                     with self.counter_lock:
                         self.card_hits += 1
                     return card, None, ""
@@ -288,8 +335,7 @@ class Fetcher:
                 return row, None, ""
             if not row.image_url:
                 raise ValueError("جلد در منبع پیدا نشد")
-            raw = self.get(urljoin(BASE_URL, row.image_url), MAX_IMAGE_BYTES, image=True)
-            return row, clean_cover(raw), ""
+            return row, self.read_cover(urljoin(BASE_URL, row.image_url)), ""
         except (
             ValueError,
             OSError,
@@ -301,6 +347,20 @@ class Fetcher:
                 None,
                 str(exc) if type(exc) is ValueError else type(exc).__name__,
             )
+
+    def read_cover(self, url):
+        for attempt in range(2):
+            if attempt:
+                self.local.page_kind = "retries"
+            try:
+                return clean_cover(self.get(url, MAX_IMAGE_BYTES, image=True))
+            except (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
+                if attempt or self.blocked.is_set():
+                    raise
+            except ValueError as exc:
+                if attempt or self.blocked.is_set() or str(exc) not in {f"HTTP {status}" for status in RETRYABLE_STATUS_CODES}:
+                    raise
+            time.sleep(compute_backoff_delay(attempt, base_seconds=0.35, max_seconds=2.0))
 
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -337,17 +397,26 @@ def clean_cover(data):
     if len(data) > MAX_IMAGE_BYTES:
         raise ValueError("حجم بیش از حد")
     try:
-        return _encode_cover(data)
-    except ValueError as exc:
-        if not data.startswith(PNG_SIGNATURE) or str(exc) not in PNG_TEXT_LIMIT_ERRORS:
-            raise
-    return _encode_cover(_png_without_text(data))
+        try:
+            return _encode_cover(data)
+        except ValueError as exc:
+            if not data.startswith(PNG_SIGNATURE) or str(exc) not in PNG_TEXT_LIMIT_ERRORS:
+                raise
+        return _encode_cover(_png_without_text(data))
+    except SyntaxError as exc:
+        raise ValueError("ساختار جلد نامعتبر است") from exc
 
 
 def _encode_cover(data):
-    with Image.open(BytesIO(data), formats=["JPEG", "WEBP", "PNG"]) as im:
-        if im.width * im.height > 16_000_000 or min(im.size) < 40:
+    formats = ["JPEG", "WEBP", "PNG"]
+    with Image.open(BytesIO(data), formats=formats) as im:
+        if im.width * im.height > 16_000_000 or min(im.size) < 40 or getattr(im, "n_frames", 1) != 1:
             raise ValueError("ابعاد نامعتبر جلد")
+        if im.format == "JPEG" and not data.endswith(b"\xff\xd9"):
+            raise ValueError("دانلود ناقص جلد")
+        im.verify()
+    with Image.open(BytesIO(data), formats=formats) as im:
+        im.load()
         out = BytesIO()
         ImageOps.exif_transpose(im).convert("RGB").save(out, "JPEG", quality=91)
         if out.tell() > MAX_IMAGE_BYTES:
@@ -358,13 +427,15 @@ def _encode_cover(data):
 def changes(book, row, image, mode, *, nightly=False):
     values, warnings = {}, []
     if mode == Mode.REPAIR:
-        name = "book-covers/" + hashlib.sha256(image).hexdigest() + ".jpg"
-        return {"cover_url": default_storage.url(name)}, warnings
-    if mode in {Mode.LIVE_BOTH, Mode.LIVE_GROUP} and row.source_work_code and book.source_work_code != row.source_work_code:
-        if mode != Mode.LIVE_GROUP or not book.source_work_code:
-            values["source_work_code"] = row.source_work_code
-    if mode in {Mode.LIVE_BOTH, Mode.LIVE_DESC} and not book.description.strip() and row.description.strip():
-        values["description"] = row.description
+        return {"cover_url": ""} if image is not None else {}, warnings
+    proposed = {}
+    if not nightly and mode in {Mode.LIVE_BOTH, Mode.LIVE_GROUP} and source_code(row.source_work_code):
+        proposed["source_work_code"] = row.source_work_code
+    if not nightly and mode in {Mode.LIVE_BOTH, Mode.LIVE_DESC} and row.description.strip():
+        proposed["description"] = row.description
+    if proposed:
+        values.update(owned_changes(book, proposed))
+        values.pop("iranketab_owned_values", None)
     if mode == Mode.LIVE_DESC and not book.description.strip() and not row.description.strip():
         warnings.append("معرفی کتاب در صفحه اثر یافت نشد")
     if mode == Mode.LIVE_GROUP and not row.source_work_code:
@@ -379,7 +450,7 @@ def changes(book, row, image, mode, *, nightly=False):
             warnings.append("قیمت کمتر از تخفیف دستی")
         elif book.price != price:
             values["price"] = price
-    if nightly and warnings:
+    if warnings:
         # Do not relist an edition using a stale or conflicting price.
         return values, warnings
     if mode in {Mode.LIVE_STOCK, Mode.LIVE_BOTH}:
@@ -404,17 +475,28 @@ def changes(book, row, image, mode, *, nightly=False):
 
 def save_change(book, values, image):
     # Re-check all relevant values after the HTTP request, including checkout stock.
-    checked_fields = FIELDS + (("description",) if "description" in values else ())
+    if {"description", "source_work_code"} & values.keys():
+        owned = {key: source_value_hash(values[key]) for key in ("description", "source_work_code") if key in values}
+        values = {**values, "iranketab_owned_values": {**book.iranketab_owned_values, **owned}}
+    checked_fields = FIELDS + tuple(key for key in ("description", "iranketab_owned_values") if key in values)
     current = Book.objects.filter(**{k: getattr(book, k) for k in checked_fields})
-    if image is not None:
-        name = "book-covers/" + hashlib.sha256(image).hexdigest() + ".jpg"
-        if not default_storage.exists(name):
-            name = default_storage.save(name, ContentFile(image))
-        values["cover_url"] = default_storage.url(name)
-        generate_thumbnail(name)
     if {"price", "sale_price", "stock"} & values.keys():
         current = current.filter(bot_sync_locked=False)
         values = {**values, "last_iranketab_check_at": timezone.now()}
+    if image is not None:
+        cover = prepare_cover(book.cover_url, image)
+        if cover is None:
+            values.pop("cover_url", None)
+            return current.update(**values) == 1 if values else current.exists()
+        with transaction.atomic():
+            locked = current.select_for_update().first()
+            if not locked:
+                return False
+            url = attach_cover(locked, cover)
+            if url is None:
+                return False
+            values["cover_url"] = url
+            return current.update(**values) == 1
     return current.update(**values) == 1
 
 
@@ -435,15 +517,21 @@ def selection(job, summary):
             if publisher_key(name) == publisher_key(job.publisher)
         ]
         qs = qs.filter(publisher_id__in=ids)
-    if job.mode in {Mode.REPAIR, Mode.LIVE_COVERS}:
+    if job.mode == Mode.LIVE_COVERS:
+        managed_prefix = default_storage.url(FOLDER + "/")
+        qs = qs.filter(Q(cover_url="") | Q(cover_url__startswith=managed_prefix))
+    elif job.mode == Mode.REPAIR:
         qs = qs.filter(cover_url="")
     elif job.mode == Mode.LIVE_DESC:
-        qs = qs.filter(description="")
+        qs = qs.filter(Q(description="") | Q(iranketab_owned_values__has_key="description"))
     elif job.mode == Mode.LIVE_GROUP:
         qs = qs.filter(source_work_code="")
-    fields = (*FIELDS, "consecutive_missed_runs", "last_iranketab_404_on", "cover_download_attempts")
-    if job.mode in {Mode.LIVE_BOTH, Mode.LIVE_DESC}:
-        fields += ("description",)
+    fields = (*FIELDS, "consecutive_missed_runs", "last_iranketab_404_on", "cover_download_attempts",
+              "last_seen_on_iranketab_at", "last_stock_status_reason")
+    if job.mode in {Mode.LIVE_BOTH, Mode.LIVE_DESC} and not summary.get("nightly_started"):
+        fields += ("description", "iranketab_owned_values")
+    elif job.mode == Mode.LIVE_GROUP:
+        fields += ("iranketab_owned_values",)
     return qs.only(*fields).order_by("pk")
 
 
@@ -474,8 +562,8 @@ def _record_missed(book, *, mark_checked=False):
 
 
 def _record_cover_attempt(book, success):
-    Book.objects.filter(pk=book.pk).update(
-        cover_download_attempts=0 if success else book.cover_download_attempts + 1,
+    Book.objects.filter(pk=book.pk, code=book.code, cover_download_attempts=book.cover_download_attempts).update(
+        cover_download_attempts=0 if success else min(32767, book.cover_download_attempts + 1),
         last_cover_attempt_at=timezone.now(),
     )
 
@@ -555,7 +643,8 @@ def run_live(job, workers=3, delay=1, one_batch=False):
     s.setdefault("failed_codes", [])
     s.setdefault("error_counts", {})
     started = datetime.fromisoformat(s["nightly_started"]) if s.get("nightly_started") else None
-    qs = selection(job, {"codes": s.get("codes")} if started else s)
+    scope_summary = {"codes": s.get("codes"), "nightly_started": s["nightly_started"]} if started else s
+    qs = selection(job, scope_summary)
     if started:
         qs = nightly_selection(qs, started).exclude(pk__in=s.get("quarantined_ids", []))
     if "total" not in s:
@@ -569,6 +658,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
     window = s.get("stock_window", [])
     profile = ResourceProfile.from_summary(s, workers=workers, delay=delay)
     client = Fetcher(profile.request_delay, failure_threshold=profile.circuit_failure_threshold, cooldown_seconds=profile.circuit_cooldown_seconds)
+    client.include_description = not started and job.mode in {Mode.LIVE_BOTH, Mode.LIVE_DESC}
     client.cache = job_cache(job)
     bulk_price = job.mode == Mode.LIVE_PRICE and not started and not s.get("codes") and not s.get("limit")
     try:
@@ -692,18 +782,24 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                         s[key] = s.get(key, 0) + sum(
                             1 for row, _, error in results.values() if not error and row.stock_status == status
                         )
+                evaluated = {}
+                sales = {}
+                observed_at = timezone.now()
+                for book in books:
+                    row, image, error = results.get(book.pk, (None, None, "کد تکراری"))
+                    fields, notes = ({}, []) if error else changes(book, row, image, job.mode, nightly=bool(started))
+                    evaluated[book.pk] = (image, error, fields, notes)
+                    if fields and not job.preview and fields.keys() <= SALE_FIELDS:
+                        sales[book.pk] = PendingBookChange(book, {
+                            **fields, "last_seen_on_iranketab_at": observed_at, "consecutive_missed_runs": 0,
+                        })
+                applied_sales = apply_current_book_changes(Book, sales.values(), snapshot_fields=FIELDS)
                 before_changed, before_errors = s["changed"], s["errors"]
                 for book in books:
-                    row, image, error = (
-                        results[book.pk]
-                        if book.pk in results
-                        else (None, None, "کد تکراری")
-                    )
+                    image, error, fields, notes = evaluated[book.pk]
                     s["cursor"] = book.pk
                     s["checked"] += 1
-                    fields, notes = {}, []
                     if not error:
-                        fields, notes = changes(book, row, image, job.mode, nightly=bool(started))
                         if fields:
                             names = {"price": "قیمت", "stock": "موجودی"}
                             label = "، ".join(
@@ -717,13 +813,16 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                                 label = (label + "، " if label else "") + "نسخه به اثر مرتبط شد"
                             if "description" in fields:
                                 label = (label + "، " if label else "") + "معرفی کتاب تکمیل شد"
-                            if not job.preview:
+                            if book.pk in sales:
+                                if book.pk not in applied_sales:
+                                    error = "تغییر هم‌زمان کتاب"
+                            elif not job.preview:
                                 try:
                                     if not save_change(book, fields, image):
                                         error = "تغییر هم‌زمان کتاب"
                                 except OSError:
                                     error = "خطای ذخیره جلد"
-                            if not error:
+                            if not error and fields:
                                 s["changed"] += 1
                                 s["updated"] += int(not job.preview)
                                 for key, counter in (
@@ -741,7 +840,7 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                         elif not notes:
                             s["unchanged"] += 1
                     if not error and not job.preview:
-                        if job.mode != Mode.LIVE_DESC and (book.consecutive_missed_runs or fields):
+                        if job.mode != Mode.LIVE_DESC and book.pk not in applied_sales and (book.consecutive_missed_runs or fields):
                             _record_seen(book)
                         if job.mode == Mode.REPAIR and image is not None:
                             _record_cover_attempt(book, True)
@@ -758,10 +857,8 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                             if len(s["failed_codes"]) < 1000 and book.code not in s["failed_codes"]:
                                 s["failed_codes"].append(book.code)
                         s["skipped"] += int(bool(error) or not fields)
-                        log.warning(
-                            "IranKetab job=%s code=%s %s", job.pk, book.code, reason
-                        )
                         if len(s["issues"]) < 30:
+                            log.warning("IranKetab job=%s code=%s %s", job.pk, book.code, reason)
                             s["issues"].append(f"{book.code} · {reason}")
                 s["requests"] += client.request_count
                 client.request_count = 0

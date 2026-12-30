@@ -482,8 +482,6 @@ body :is(a[href], button, summary, select, input, textarea):not(:disabled):focus
   .catalog-group > summary::after { transition: none; }
 }
 
-/* Preserve the selected edition's card and following sections after removing its policy row. */
-[data-book-purchase] { padding-block-end: 3.7625rem; }
 [data-selected-edition] .search-book-purchase .addbtn { border-radius: 8px; }
 [data-selected-edition] .cover img { box-shadow: 0 3px 12px #291b191f; }
 

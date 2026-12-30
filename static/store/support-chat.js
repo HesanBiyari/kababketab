@@ -19,7 +19,28 @@ if (supportChat && typeof supportChat.showModal === "function") {
   const makeBubble = (text, customer = false) => {
     const bubble = document.createElement("p");
     bubble.className = customer ? "chat-bubble chat-bubble-user" : "chat-bubble";
-    bubble.textContent = text;
+    if (customer) {
+      bubble.textContent = text;
+      return bubble;
+    }
+    let cursor = 0;
+    for (const match of text.matchAll(/https?:\/\/[^\s<>"،؛؟]+/giu)) {
+      const address = match[0].replace(/[.,!?:;)\]]+$/u, "");
+      try {
+        const url = new URL(address);
+        if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) continue;
+        const link = document.createElement("a");
+        link.href = url.href;
+        link.textContent = address;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        bubble.append(text.slice(cursor, match.index), link);
+        cursor = match.index + address.length;
+      } catch {
+        continue;
+      }
+    }
+    bubble.append(text.slice(cursor));
     return bubble;
   };
   const refreshHistory = async () => {

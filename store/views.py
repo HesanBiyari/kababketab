@@ -266,21 +266,28 @@ def book_list(request):
             When(pk__in=Subquery(curated), then=Value(0)),
         ))
     order_by = SORT_OPTIONS.get(sort)
-    if query and not order_by:
-        books = books.order_by("search_rank", "-created_at", "-pk")
-    elif order_by:
-        books = books.order_by(*order_by)
-    elif not (category or publisher or any(people_filters.values()) or in_stock or needs_current_price):
+    requested_page = request.GET.get("page")
+    if not (query or order_by or category or publisher or any(people_filters.values()) or in_stock or needs_current_price):
         availability = Case(When(stock__gt=0, then=0), default=1)
-        books = books.alias(
+        ranked_ids = books.alias(
             publisher_slot=Window(
                 RowNumber(), partition_by=F("publisher_id"),
                 order_by=[availability.asc(), F("created_at").desc(), F("pk").desc()],
             )
-        ).order_by(availability, "publisher_slot", "-created_at", "-pk")
+        ).order_by(availability, "publisher_slot", "-created_at", "-pk").values_list("pk", flat=True)
+        # Rank a narrow set of columns before loading this page's books and related data.
+        page_obj = catalog_page(ranked_ids, 24, requested_page)
+        page_ids = list(page_obj.object_list)
+        page_books = books.order_by().in_bulk(page_ids)
+        page_obj.object_list = [page_books[pk] for pk in page_ids if pk in page_books]
     else:
-        books = available_first(books)
-    page_obj = catalog_page(books, 24, request.GET.get("page"))
+        if order_by:
+            books = books.order_by(*order_by)
+        elif query:
+            books = books.order_by("search_rank", "-created_at", "-pk")
+        else:
+            books = available_first(books)
+        page_obj = catalog_page(books, 24, requested_page)
     query_params = request.GET.copy()
     for parameter in ("page", "discounted"):
         query_params.pop(parameter, None)
@@ -643,6 +650,7 @@ def checkout(request):
     def render_checkout():
         return render(request, "store/checkout.html", {
             "form": form, "extras_form": extras_form, "lines": lines, "subtotal": subtotal,
+            "book_savings": sum(line["book"].discount_amount * line["quantity"] for line in lines),
             "checkout_key": request.session["checkout_key"],
             "wallet_balance": wallet.balance if wallet else 0,
             "saved_addresses": addresses, "selected_address": saved, "gateways": gateways,

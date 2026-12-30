@@ -2,17 +2,19 @@ import logging
 import os
 import subprocess
 import time
+from http.client import HTTPConnection, HTTPException
 from logging.handlers import WatchedFileHandler
 from datetime import timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import close_old_connections, connection, transaction
+from django.db import DatabaseError, close_old_connections, connection, transaction
 from django.utils import timezone
 
 from store.catalog_bot import catalog_worker_lock, run_job
 from store.catalog_source_state import source_blocked_today
+from store.iran_cover import cleanup_due_cover
 from store.iran_engine import log_event
 from store.iran_fast import run_fast
 from store.iran_rebuild import REBUILD_MODES, run_rebuild
@@ -20,6 +22,46 @@ from store.iran_live import NETWORK_MODES, run_live
 from store.models import CatalogBotJob as Job
 
 logger = logging.getLogger(__name__)
+
+
+class StorefrontPacer:
+    """Leave the queue untouched while the web app is slow to answer a cheap request."""
+
+    def __init__(self, port):
+        self.port = port
+        self.paused = False
+        self.healthy_samples = 0
+        self.next_probe = 0
+
+    def ready(self):
+        now = time.monotonic()
+        if now < self.next_probe:
+            return not self.paused
+
+        self.next_probe = now + 10
+        client = HTTPConnection("127.0.0.1", self.port, timeout=1)
+        try:
+            client.request("HEAD", "/robots.txt", headers={
+                "Host": "kababoketab.ir", "X-Forwarded-Proto": "https",
+            })
+            with client.getresponse() as response:
+                status = response.status
+        except (OSError, HTTPException):
+            status = None
+        finally:
+            client.close()
+
+        elapsed = time.monotonic() - now
+        if not self.paused and (status != 200 or elapsed >= 0.6):
+            self.paused = True
+            logger.info("Catalog pacing paused: storefront status=%s response_seconds=%.3f", status, elapsed)
+        elif self.paused:
+            self.healthy_samples = self.healthy_samples + 1 if status == 200 and elapsed <= 0.35 else 0
+            if self.healthy_samples >= 2:
+                self.paused = False
+                self.healthy_samples = 0
+                logger.info("Catalog pacing resumed: storefront response_seconds=%.3f", elapsed)
+        return not self.paused
 
 
 def backup_database(directory, job_id):
@@ -59,6 +101,7 @@ class Command(BaseCommand):
         parser.add_argument("--delay", type=float, default=os.getenv("KABAB_IRANKETAB_DELAY", "2"))
         parser.add_argument("--resume", type=int, help="شناسه اجرای زنده متوقف‌شده")
         parser.add_argument("--log-file", type=Path, default=None, help="مسیر فایل لاگ اجرای سرور")
+        parser.add_argument("--storefront-probe-port", type=int, default=os.getenv("KABAB_CATALOG_STOREFRONT_PORT", "0"))
 
     def handle(self, *args, **opts):
         if not 1 <= opts["workers"] <= 6 or not (0.25 <= opts["delay"] <= 5.0):
@@ -67,6 +110,8 @@ class Command(BaseCommand):
             )
         if opts.get("backup_dir") and connection.vendor != "postgresql":
             raise CommandError("--backup-dir requires PostgreSQL")
+        if not 0 <= opts["storefront_probe_port"] <= 65535:
+            raise CommandError("--storefront-probe-port must be between 0 and 65535")
         channels = {}
         if opts.get("log_file"):
             handler = WatchedFileHandler(opts["log_file"], encoding="utf-8")
@@ -86,13 +131,25 @@ class Command(BaseCommand):
                 handler.close()
 
     def run_worker(self, opts):
+        port = opts.get("storefront_probe_port")
+        pacer = StorefrontPacer(port) if opts["loop"] and port else None
+        next_cover_cleanup = 0
         while True:
             if not connection.in_atomic_block:
                 close_old_connections()
+            if pacer and not pacer.ready():
+                time.sleep(5)
+                continue
             postgres = connection.vendor == "postgresql"
             worked = False
             with catalog_worker_lock() as locked:
                 if locked:
+                    if opts["loop"] and time.monotonic() >= next_cover_cleanup:
+                        next_cover_cleanup = time.monotonic() + 60
+                        try:
+                            cleanup_due_cover()
+                        except DatabaseError:
+                            logger.warning("Catalog cover cleanup could not reach the database")
                     worked = self.process(opts, postgres)
                     opts["resume"] = None
                 elif opts["resume"]:

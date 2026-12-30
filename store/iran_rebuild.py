@@ -10,8 +10,6 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode, urljoin, quote
 
 import requests
-from django.core.files.base import ContentFile
-from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils import timezone
 from PIL import Image
@@ -19,17 +17,19 @@ from PIL import Image
 from scripts.catalog_bot.edition_filter import is_signed_edition
 from scripts.catalog_bot.publisher_catalog import read_publishers
 from scripts.catalog_bot.scraper import (
-    BASE_URL, fa_to_en_digits, make_soup, parse_book_page, parse_publisher_api_items, parse_publisher_cards, parse_last_page, to_int,
+    BASE_URL, make_soup, parse_book_page, parse_publisher_api_items, parse_publisher_cards, parse_last_page, to_int,
 )
-from .book_cover_import import MAX_IMAGE_BYTES
 from .book_csv_import import _named_object, _unique_slug
 from .catalog_bot import publisher_key
+from .iran_cover import attach_cover, managed_name, prepare_cover
 from .iran_fast import PUBLISHERS, parse_cards
-from .iran_live import quarantine_batch, Fetcher, Mode, clean_cover, job_cache, selection, save_book_paths
+from .iran_live import (
+    Fetcher, Mode, job_cache, matches_edition, owned_changes, quarantine_batch,
+    save_book_paths, selection, source_code,
+)
 from .iran_engine import ResourceProfile
 from .models import Author, Book, CatalogBotJob, Category, Publisher
-from .publisher_reports import approved_edition_publisher, configured_publisher_names, record_publisher_names
-from .templatetags.book_media import generate_thumbnail
+from .publisher_reports import approved_edition_publisher, record_publisher_names
 
 
 log = logging.getLogger(__name__)
@@ -116,7 +116,7 @@ def listing_page(client, publisher, page):
     return cards, dict(parse_cards(grid)), max(page, parse_last_page(soup))
 
 
-def read_edition(client, code, path, mode, listing_price=""):
+def read_edition(client, code, path, mode, listing_price="", include_cover=True):
     try:
         cached = client.cache.detail(code)
         if cached is not None:
@@ -129,7 +129,7 @@ def read_edition(client, code, path, mode, listing_price=""):
                 except (requests.Timeout, requests.ConnectionError):
                     if attempt or client.blocked.is_set():
                         raise
-            rows = parse_book_page(page, include_description=True)
+            rows = parse_book_page(page, include_description=mode in {Mode.REBUILD, Mode.LIVE_META})
             matches = [row for row in rows if row.code == code]
             if len(matches) == 1:
                 client.cache.remember_details(rows)
@@ -143,27 +143,19 @@ def read_edition(client, code, path, mode, listing_price=""):
         if listing_price and row.stock_status == "موجود" and not row.price:
             row.price = listing_price
         return row, "", None, ""
+    if not include_cover:
+        return row, "", None, ""
     if not row.image_url:
         return row, "", None, "جلد پیدا نشد"
     cover_source = urljoin(BASE_URL + "/", row.image_url)
     if len(cover_source) > 800:
         return row, "", None, "نشانی جلد بیش از اندازه بلند است"
     try:
-        image = clean_cover(client.get(cover_source, MAX_IMAGE_BYTES, image=True))
+        image = client.read_cover(cover_source)
     except FETCH_ERRORS as exc:
         reason = str(exc)[:120] if type(exc) is ValueError else type(exc).__name__
         return row, cover_source, None, f"خطای جلد ({reason})"
     return row, cover_source, image, ""
-
-
-def same_edition(book, row):
-    def isbn(value):
-        return re.sub(r"[^0-9X]", "", fa_to_en_digits(value).upper())
-
-    left, right = isbn(book.isbn), isbn(row.isbn)
-    if left and right:
-        return left == right
-    return publisher_key(book.title) == publisher_key(row.title)
 
 
 def positive(value, maximum):
@@ -171,20 +163,12 @@ def positive(value, maximum):
     return parsed if parsed is not None and 0 < parsed <= maximum else None
 
 
-def store_cover(image):
-    name = f"book-covers/{hashlib.sha256(image).hexdigest()}.jpg"
-    if not default_storage.exists(name):
-        name = default_storage.save(name, ContentFile(image))
-        generate_thumbnail(name)
-    return default_storage.url(name)
-
-
-def save_edition(code, row, image, job, *, allow_create, listing=None, before=None, observed_at=None):
-    if row.code != code:
+def save_edition(code, row, cover, job, *, allow_create, listing=None, before=None, observed_at=None):
+    if not source_code(code) or row.code != code:
         return None, (), "اختلاف کد نسخه"
     matches = list(Book.objects.select_for_update().filter(code=code).order_by("pk")[:2])
-    if len(matches) > 1 or (matches and not same_edition(matches[0], row)):
-        return None, (), "کد تکراری یا اختلاف شابک/عنوان"
+    if len(matches) > 1 or (matches and not matches_edition(matches[0], row)):
+        return None, (), "کد تکراری یا اختلاف نسخه"
     if matches and listing:
         return False, (), ""
     new = not matches
@@ -192,6 +176,8 @@ def save_edition(code, row, image, job, *, allow_create, listing=None, before=No
     if new:
         if not allow_create:
             return None, (), "کتاب از کاتالوگ فروشگاه حذف شده یا منطبق نیست"
+        if row.isbn and Book.objects.filter(code="", isbn=row.isbn).exists():
+            return None, (), "شابک بدون کد نسخه از قبل ثبت شده است"
         publisher_name = approved_edition_publisher(row, listing=listing)
         if not publisher_name:
             reason = "اختلاف ناشر نسخه" if listing else "نسخه یا ناشر خارج از فهرست مجاز است"
@@ -212,61 +198,52 @@ def save_edition(code, row, image, job, *, allow_create, listing=None, before=No
                     and book.last_iranketab_check_at > observed_at)):
             return None, (), "تغییر هم‌زمان کتاب"
 
-    values = {}
+    proposed = {}
     for model_field, (source_field, maximum) in (TEXT_FIELDS.items() if metadata else ()):
         text = getattr(row, source_field)
-        if text and not (model_field == "description" and not new and book.description.strip()):
-            values[model_field] = text[:maximum]
+        if text:
+            proposed[model_field] = text[:maximum]
     for model_field, (source_field, maximum) in (NUMBER_FIELDS.items() if metadata else ()):
         value = positive(getattr(row, source_field), maximum)
         if value is not None:
-            values[model_field] = value
+            proposed[model_field] = value
 
-    if row.source_work_code:
-        values["source_work_code"] = row.source_work_code
-    if row.description and not book.description.strip() and mode != Mode.LIVE_COVERS:
-        values["description"] = row.description
+    if metadata and source_code(row.source_work_code):
+        proposed["source_work_code"] = row.source_work_code
+    values = owned_changes(book, proposed, new=new)
     price = positive(row.price, 2_147_483_647) if new or row.stock_status == "موجود" else None
-    if sync_price and price is not None:
+    price_conflict = price is not None and price < (book.sale_price or 0)
+    if sync_price and price is not None and not price_conflict:
         values["price"] = price
-        if book.sale_price is not None and book.sale_price > price:
-            values["sale_price"] = None
     if sync_stock and row.stock_status == "ناموجود":
         values.update(stock=0, last_stock_status_reason="explicit")
     elif sync_stock and row.stock_status not in STOCKS:
         values.update(stock=0, last_stock_status_reason="unknown")
-    elif sync_stock and row.stock_status == "موجود" and (values.get("price", book.price) > 0):
+    elif sync_stock and row.stock_status == "موجود" and (values.get("price", book.price) > 0) and not (sync_price and (price_conflict or price is None)):
         values.update(stock=max(1, book.stock), last_stock_status_reason="explicit")
     values = {key: value for key, value in values.items() if getattr(book, key) != value}
-    diffs = set(values) - {"last_stock_status_reason"}
-    for model_field, model, name in (("author", Author, row.author), ("publisher", Publisher, publisher_name)):
-        if metadata and name:
-            name = name[:160]
-            current = getattr(book, model_field)
-            if model is Publisher and current and any(
-                configured_publisher_names().difference(number, observed)
-                for number, observed in row.publisher_links
-            ):
-                continue
-            if not current or current.name != name:
+    diffs = set(values) - {"last_stock_status_reason", "iranketab_owned_values"}
+    if metadata and new:
+        for model_field, model, name in (("author", Author, row.author), ("publisher", Publisher, publisher_name)):
+            if name.strip():
                 diffs.add(model_field)
                 if not preview:
-                    values[model_field] = _named_object(model, name)
+                    values[model_field] = _named_object(model, name.strip()[:160])
 
     categories = {name.strip()[:120] for name in re.split(r"[,،]", row.genres) if name.strip()} if metadata else set()
-    if categories and (new or set(book.categories.values_list("name", flat=True)) != categories):
+    if categories and new:
         diffs.add("categories")
-    if image is not None and not book.cover_url:
-        digest = hashlib.sha256(image).hexdigest()
-        cover_url = default_storage.url(f"book-covers/{digest}.jpg")
-        if book.cover_url != cover_url:
+    if cover:
+        cover_url = "preview" if preview and cover is True else attach_cover(book, cover)
+        if cover_url:
             diffs.add("cover_url")
-            if not preview:
-                values["cover_url"] = store_cover(image)
+            values["cover_url"] = cover_url
 
     notice = ""
     if sync_stock and row.stock_status not in STOCKS:
         notice = "موجودی نامشخص"
+    elif sync_price and price_conflict:
+        notice = "قیمت کمتر از تخفیف دستی"
     elif mode == Mode.LIVE_PRICE and price is None:
         notice = "قیمت پشت جلد نامشخص"
     elif row.stock_status == "موجود" and (
@@ -311,13 +288,13 @@ def process_editions(results, summary, job, *, allow_create=False, listing=None,
             summary["failed_codes"].append(code)
         summary["error_counts"][reason] = summary["error_counts"].get(reason, 0) + 1
         maybe_log_issue(summary, code, reason)
-    for code, (row, _cover_source, image, warning) in results:
+    for code, (row, _cover_source, cover, warning) in results:
         summary["checked"] += 1
         if not row:
             failure(code, warning or "نسخهٔ یکتا پیدا نشد")
             continue
         new, diffs, notice = save_edition(
-            code, row, image, job, allow_create=allow_create, listing=listing,
+            code, row, cover, job, allow_create=allow_create, listing=listing,
             before=(snapshots or {}).get(code), observed_at=observed_at,
         )
         if new is None:
@@ -348,6 +325,34 @@ def fetch_editions(client, workers, targets, mode):
     return list(zip((target[0] for target in targets), results))
 
 
+def prepare_editions(results, job, *, allow_create=False, listing=None, cover_snapshots=None):
+    codes = [code for code, (row, _, image, _) in results if row and image]
+    if not codes:
+        return results
+    existing = {}
+    for book in Book.objects.filter(code__in=codes).only("code", "title", "isbn", "cover_url"):
+        existing[book.code] = book if book.code not in existing else None
+    prepared = []
+    for code, (row, source, image, warning) in results:
+        book = existing.get(code)
+        snapshot = (cover_snapshots or {}).get(code)
+        if row and image and snapshot and (not book or snapshot != (book.pk, book.cover_url)):
+            prepared.append((code, (row, source, None, "جلد کتاب هم‌زمان تغییر کرد")))
+            continue
+        eligible = row and image and (
+            (code not in existing and allow_create and approved_edition_publisher(row, listing=listing)) or
+            (not listing and book and matches_edition(book, row) and (not book.cover_url or managed_name(book.cover_url)))
+        )
+        cover = None
+        if eligible:
+            try:
+                cover = prepare_cover(book.cover_url if book else "", image, preview=job.preview)
+            except OSError:
+                warning = "خطای ذخیرهٔ جلد"
+        prepared.append((code, (row, source, cover, warning)))
+    return prepared
+
+
 def run_rebuild(job, workers, delay, *, backup_verified=False):
     started = time.monotonic()
     summary = dict(job.summary)
@@ -372,18 +377,30 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
     try:
         results = []
         snapshots = {}
+        cover_snapshots = {}
         observed_at = timezone.now()
         publisher = None
         done = False
         if phase == "existing":
-            scope = selection(job, summary).only("pk", "code", "price", "sale_price", "stock")
+            fields = ["pk", "code", "price", "sale_price", "stock"]
+            updates_covers = job.mode in {Mode.REBUILD, Mode.LIVE_COVERS}
+            if updates_covers:
+                fields.append("cover_url")
+            scope = selection(job, summary).only(*fields)
             if "upper_pk" not in summary:
                 summary["upper_pk"] = scope.order_by("-pk").values_list("pk", flat=True).first() or 0
             remaining = BATCH_SIZE if not limit else min(BATCH_SIZE, limit - summary["checked"])
             batch = list(scope.filter(pk__lte=summary["upper_pk"])[:remaining])
             if batch:
                 snapshots = {b.code: (b.price, b.sale_price, b.stock) for b in batch}
-                targets = [(b.code, "/book/" + b.code) for b in batch]
+                targets = []
+                for book in batch:
+                    target = (book.code, "/book/" + book.code)
+                    if updates_covers and book.cover_url and not managed_name(book.cover_url):
+                        target = (*target, "", False)
+                    elif updates_covers:
+                        cover_snapshots[book.code] = (book.pk, book.cover_url)
+                    targets.append(target)
                 results = fetch_editions(client, workers, targets, job.mode)
                 summary["cursor"] = batch[-1].pk
             elif limit or summary.get("codes") or job.mode != Mode.REBUILD or summary.get("discovery_first"):
@@ -473,11 +490,15 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
                 return summary, False
         if results:
             summary["bad_streak"] = 0
+        allow_create = phase == "discovery" and not quick
+        results = prepare_editions(
+            results, job, allow_create=allow_create, listing=publisher, cover_snapshots=cover_snapshots,
+        )
         with transaction.atomic():
             if not active.select_for_update().first():
                 return saved, True
             process_editions(
-                results, summary, job, allow_create=phase == "discovery" and not quick,
+                results, summary, job, allow_create=allow_create,
                 listing=publisher if not quick else None,
                 snapshots=snapshots, observed_at=observed_at,
             )
