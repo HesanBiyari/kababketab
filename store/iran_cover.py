@@ -170,7 +170,9 @@ def files_reference(root, token):
     base = Path(settings.BASE_DIR)
     roots = {root, base / "templates", base / "static"}
     roots.update(Path(p) for template in settings.TEMPLATES for p in template.get("DIRS", []))
-    roots.update(Path(app.path) / "templates" for app in apps.get_app_configs())
+    # The interpreter may load installed apps through a release's venv symlink.
+    # Resolve the configured package location, and still reject linked template entries.
+    roots.update(Path(app.path).resolve() / "templates" for app in apps.get_app_configs())
     roots.update(Path(p[-1] if isinstance(p, (list, tuple)) else p) for p in settings.STATICFILES_DIRS)
     if getattr(settings, "STATIC_ROOT", None):
         roots.add(Path(settings.STATIC_ROOT))
