@@ -5,6 +5,14 @@
 <aside class="book-admin-toolbar" aria-label="مدیریت محصول">
   <strong>مدیریت محصول</strong>
   <a class="btn outline" href="{{ admin_edit_url }}">ویرایش اطلاعات این کتاب</a>
+  <form class="book-admin-sync" method="post" action="{{ admin_bot_sync_url }}">
+    {% csrf_token %}
+    <label for="book-bot-sync">
+      <input id="book-bot-sync" type="checkbox" name="bot_sync_locked"{% if book.bot_sync_locked %} checked{% endif %}>
+      توقف به‌روزرسانی قیمت و موجودی با بات
+    </label>
+    <button class="btn outline" type="submit">ذخیره تنظیم بات</button>
+  </form>
 </aside>
 {% endif %}
 <nav class="crumb"><a href="{% url 'home' %}">خانه</a> » <a href="{% url 'book_list' %}">فروشگاه</a>{% if book.publisher %} » <a href="{% url 'publisher_detail' book.publisher.slug %}">{{ book.publisher }}</a>{% endif %} » {{ book.title }}</nav>
@@ -14,21 +22,18 @@
 <section class="product-tabs" aria-label="مشخصات و معرفی نسخهٔ انتخاب‌شده">
   <details open>
     <summary>توضیحات تکمیلی</summary>
+    {% if has_description %}<div class="prose">{{ book.description|linebreaks }}</div>{% endif %}
+    {% if book.volume_count or book.publication_year_gregorian or book.weight_grams %}
     <div class="bookfacts" role="group" aria-label="اطلاعات تکمیلی">
       {% if book.volume_count %}<div><b>تعداد جلد</b><span>{{ book.volume_count|fa_num }}</span></div>{% endif %}
       {% if book.publication_year_gregorian %}<div><b>سال انتشار میلادی</b><span>{{ book.publication_year_gregorian|stringformat:"d"|fa_digits }}</span></div>{% endif %}
       {% if book.weight_grams %}<div><b>وزن</b><span>{{ book.weight_grams|fa_num }} گرم</span></div>{% endif %}
-      <div><b>گارانتی</b><span>گارانتی {{ return_window_days|fa_num }} روزه سلامت فیزیکی کتاب</span></div>
-      <div><b>اصالت کالا</b><span>اصل</span></div>
     </div>
+    {% endif %}
 <h3 class="simple-heading">موضوع کتاب</h3>
 <div class="chips productchips">{% for category in book.categories.all %}<a href="{% url 'book_list' %}?category={{ category.slug }}">{{ category.name }}</a>{% empty %}<span>موضوع ثبت نشده</span>{% endfor %}</div>
 
   </details>
-  {% if has_description %}<details open>
-    <summary>توضیحات کتاب</summary>
-    <div class="prose">{{ book.description|linebreaks }}</div>
-  </details>{% endif %}
 </section>
 {% if editions %}
 <section class="section" aria-labelledby="edition-list">

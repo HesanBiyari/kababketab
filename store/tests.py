@@ -156,20 +156,27 @@ class ProductAdminTests(TestCase):
 
 
 class LoginSessionTests(TestCase):
-    def test_session_expires_one_day_after_login_even_after_a_write(self):
+    def test_customer_session_expires_two_weeks_after_login_even_after_a_write(self):
         User.objects.create_user(username="session-user", password="test-session-password")
         login_time = timezone.now()
         with patch("django.utils.timezone.now", return_value=login_time):
             self.assertTrue(self.client.login(username="session-user", password="test-session-password"))
 
-        with patch("django.utils.timezone.now", return_value=login_time + timedelta(hours=12)):
+        with patch("django.utils.timezone.now", return_value=login_time + timedelta(days=13)):
             session = self.client.session
             session["cart"] = {"1": 1}
             session.save()
-            self.assertEqual(session.get_expiry_date(), login_time + timedelta(days=1))
+            self.assertEqual(session.get_expiry_date(), login_time + timedelta(days=14))
 
-        with patch("django.utils.timezone.now", return_value=login_time + timedelta(days=1)):
+        with patch("django.utils.timezone.now", return_value=login_time + timedelta(days=14)):
             self.assertRedirects(self.client.get(reverse("account")), reverse("login") + "?next=" + reverse("account"))
+
+    def test_staff_session_retains_the_one_day_expiry(self):
+        staff = User.objects.create_user(username="session-staff", is_staff=True)
+        login_time = timezone.now()
+        with patch("django.utils.timezone.now", return_value=login_time):
+            self.client.force_login(staff)
+            self.assertEqual(self.client.session.get_expiry_date(), login_time + timedelta(days=1))
 
 
 class SetupMixin:
@@ -325,7 +332,8 @@ class PublicPagesTests(SetupMixin, TestCase):
 
     def test_book_detail_elements(self):
         r = self.client.get(self.book.get_absolute_url())
-        self.assertContains(r, "گارانتی ۱۰ روزه")
+        self.assertNotContains(r, "<b>گارانتی</b>")
+        self.assertNotContains(r, "<b>اصالت کالا</b>")
         self.assertContains(r, "قیمت فعلی")
 
     def test_static_pages_ok(self):

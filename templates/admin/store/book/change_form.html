@@ -65,6 +65,7 @@
       <h2>انتشار</h2>
       <div class="kb-card-body kb-publish">
         {% if original %}<p>شناسه محصول <b>{{ original.pk }}</b></p>{% endif %}
+        {% include "admin/store/book/_field.html" with field=adminform.form.bot_sync_locked %}
         {% if has_add_permission or has_change_permission %}
           <button type="submit" name="_continue" class="kb-save-button">{% if add %}ثبت محصول{% else %}به‌روزرسانی{% endif %}</button>
         {% endif %}

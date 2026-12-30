@@ -113,6 +113,10 @@ class Book(models.Model):
     last_stock_status_reason = models.CharField("دلیل آخرین وضعیت موجودی", max_length=32, blank=True)
     cover_download_attempts = models.PositiveSmallIntegerField("تلاش‌های دانلود جلد", default=0)
     last_cover_attempt_at = models.DateTimeField("آخرین تلاش دانلود جلد", null=True, blank=True)
+    bot_sync_locked = models.BooleanField(
+        "توقف به‌روزرسانی قیمت و موجودی با بات", default=False, db_default=False,
+        help_text="با فعال کردن این گزینه، قیمت و موجودی این کتاب را می‌توانید دستی مدیریت کنید.",
+    )
     is_featured = models.BooleanField("پیشنهاد ویژه", default=False)
     diamonds_reward = models.PositiveSmallIntegerField("الماس خرید", default=0)
     created_at = models.DateTimeField(auto_now_add=True)

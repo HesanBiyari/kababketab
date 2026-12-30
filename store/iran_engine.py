@@ -308,7 +308,7 @@ def apply_current_book_changes(model_cls, pending, *, chunk_size=200, touch_chec
     pending = iter(pending)
     applied = set()
     while chunk := list(islice(pending, max(1, chunk_size))):
-        watched = set(BOOK_WRITE_SNAPSHOT_FIELDS)
+        watched = {*BOOK_WRITE_SNAPSHOT_FIELDS, "bot_sync_locked"}
         watched.update(field for item in chunk for field in item.fields)
         items = {item.book.pk: item for item in chunk if item.fields}
         with transaction.atomic():
@@ -317,6 +317,8 @@ def apply_current_book_changes(model_cls, pending, *, chunk_size=200, touch_chec
             grouped = defaultdict(list)
             for book in current:
                 item = items[book.pk]
+                if book.bot_sync_locked and {"price", "sale_price", "stock"} & item.fields.keys():
+                    continue
                 checks = BOOK_WRITE_SNAPSHOT_FIELDS | item.fields.keys()
                 if any(getattr(book, field) != getattr(item.book, field) for field in checks):
                     continue

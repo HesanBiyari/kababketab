@@ -222,7 +222,7 @@ class WorkGroupingAndModesTests(TestCase):
             source_work_code="1036",
         )
         desc_vals, _ = changes(self.book, row, None, Mode.LIVE_DESC)
-        self.assertEqual(desc_vals, {"source_work_code": "1036", "description": "معرفی کامل کتاب مرگ ایوان ایلیچ"})
+        self.assertEqual(desc_vals, {"description": "معرفی کامل کتاب مرگ ایوان ایلیچ"})
         self.assertNotIn("price", desc_vals)
         self.assertNotIn("stock", desc_vals)
 

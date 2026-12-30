@@ -62,7 +62,7 @@ class StorefrontPolishTests(TestCase):
                 response = self.client.get(route)
                 self.assertContains(response, f"{days} روز")
                 self.assertNotContains(response, "سیاست نهایی باید توسط فروشگاه تأیید")
-        self.assertContains(self.client.get(self.available.get_absolute_url()), f"{days} روزه")
+        self.assertNotContains(self.client.get(self.available.get_absolute_url()), "<b>گارانتی</b>")
 
     def test_static_metadata_and_canonical_contact(self):
         self.assertRedirects(self.client.get("/contactus/?source=menu"), "/contact/?source=menu", status_code=301)

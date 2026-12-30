@@ -20,7 +20,6 @@
     if (bar.dataset.header === next) return;
     bar.dataset.header = next;
     distance = 0;
-    if (next === "full") setSearch(false);
   }
   function position() {
     return Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight));

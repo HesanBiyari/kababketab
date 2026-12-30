@@ -348,7 +348,8 @@ def run_job(job, source):
                                                   price_stock_only=job.mode == job.Mode.PRICE,
                                                   existing_only=job.mode in {job.Mode.PRICE, job.Mode.DETAILS},
                                                   create_only=job.mode == job.Mode.NEW,
-                                                  unknown_as_unavailable=False, preserve_existing_description=True)
+                                                  unknown_as_unavailable=False, preserve_existing_description=True,
+                                                  automated=True)
                     except BookCSVImportError:
                         summary["failed_batches"] += 1
                         summary["skipped"] += len(records)

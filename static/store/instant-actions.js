@@ -39,7 +39,9 @@ document.addEventListener("submit", async (event) => {
       });
       if (result.added && cover) document.dispatchEvent(new CustomEvent("cart:added", {detail: {cover}}));
       document.querySelectorAll(".cart-badge,.catalog-count").forEach((badge) => {
-        badge.textContent = result.count;
+        badge.textContent = badge.id === "header-cart-count"
+          ? Number(result.count).toLocaleString("fa-IR", {useGrouping: false})
+          : result.count;
       });
     }
     cartNotice(result.message || "ثبت سبد خرید ممکن نشد.");

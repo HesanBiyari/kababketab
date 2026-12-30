@@ -2,7 +2,7 @@
 <article class="bookcard catalog-card">
 <a class="cover" data-book-link href="{{ book.get_absolute_url }}">
 {% if book.cover_url %}<img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" width="160" height="240" loading="lazy" decoding="async">{% else %}<span class="coverplaceholder">{% include 'store/_icon.html' with icon='book' only %}<small>{{ book.title }}</small></span>{% endif %}
-{% if book.stock and not request.catalog_mode and book.discount_percent %}<span class="discount">٪{{ book.discount_percent }}</span>{% endif %}
+{% if book.stock and not request.catalog_mode and book.discount_percent %}<span class="discount" dir="rtl">{{ book.discount_percent|fa_digits }}٪</span>{% endif %}
 </a>
 <div class="bookinfo">
 {% include "store/_book_stock.html" %}
@@ -13,7 +13,7 @@
 {% if not request.catalog_mode and book.stock %}
 <div class="price">
 {% if book.discount_amount %}<del>{{ book.price|fa_num }} تومان</del>{% endif %}
-<strong>{{ book.current_price|fa_num }} <small>تومان</small>{% if book.discount_percent %}<span class="offtag">٪{{ book.discount_percent }}</span>{% endif %}</strong>
+<strong>{{ book.current_price|fa_num }} <small>تومان</small>{% if book.discount_percent %}<span class="offtag" dir="rtl">{{ book.discount_percent|fa_digits }}٪</span>{% endif %}</strong>
 </div>
 {% endif %}
 </div>

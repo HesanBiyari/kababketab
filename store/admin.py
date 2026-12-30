@@ -111,6 +111,40 @@ class BookAdmin(JalaliModelAdmin):
     list_per_page = 40
     inlines = []
 
+    def get_urls(self):
+        return [
+            path("<int:object_id>/storefront/", self.admin_site.admin_view(self.storefront_view), name="store_book_storefront"),
+            path("<int:object_id>/bot-sync/", self.admin_site.admin_view(self.set_bot_sync), name="store_book_bot_sync"),
+        ] + super().get_urls()
+
+    def view_on_site(self, obj):
+        return reverse("admin:store_book_storefront", args=[obj.pk]) if not obj.is_signed else None
+
+    def storefront_view(self, request, object_id):
+        book = get_object_or_404(Book.objects.public(), pk=object_id)
+        if not self.has_view_or_change_permission(request, book):
+            raise PermissionDenied
+        # The admin wrapper has already checked the authenticated staff session and captcha.
+        if self.has_change_permission(request, book):
+            request.session[ADMIN_PANEL_SESSION_KEY] = str(request.user.pk)
+        return redirect(book.get_absolute_url())
+
+    @transaction.atomic
+    def set_bot_sync(self, request, object_id):
+        if request.method != "POST":
+            return HttpResponse(status=405, headers={"Allow": "POST"})
+        book = get_object_or_404(Book.objects.public(), pk=object_id)
+        # Match the access requirements of the storefront editing toolbar.
+        if (request.session.get(ADMIN_PANEL_SESSION_KEY) != str(request.user.pk)
+                or not self.has_change_permission(request, book)):
+            raise PermissionDenied
+        locked = request.POST.get("bot_sync_locked") == "on"
+        if Book.objects.filter(pk=book.pk).exclude(bot_sync_locked=locked).update(bot_sync_locked=locked):
+            book.bot_sync_locked = locked
+            label = str(Book._meta.get_field("bot_sync_locked").verbose_name)
+            self.log_change(request, book, [{"changed": {"fields": [label]}}])
+        return redirect(book.get_absolute_url())
+
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("categories")
 
@@ -1217,6 +1251,7 @@ class KababBookAdminSite(admin.AdminSite):
     def get_urls(self):
         custom_urls = [
             path("store/", self.admin_view(self.index), name="store-dashboard"),
+            path("storefront/", self.admin_view(self.storefront_home), name="storefront"),
             path("store/catalog-mode/", self.admin_view(self.catalog_mode_view), name="store-catalog-mode"),
             path("store/maintenance/", self.admin_view(self.maintenance_view), name="store-maintenance"),
             path("store/section/<slug:section>/", self.admin_view(self.section_view), name="store-section"),
@@ -1238,6 +1273,11 @@ class KababBookAdminSite(admin.AdminSite):
             path("store/books/import-csv/template/", self.admin_view(self.book_csv_template_view), name="store-book-csv-template"),
         ]
         return custom_urls + super().get_urls()
+
+    def storefront_home(self, request):
+        if request.user.has_perm("store.change_book"):
+            request.session[ADMIN_PANEL_SESSION_KEY] = str(request.user.pk)
+        return redirect("home")
 
     def catalog_mode_view(self, request):
         if not request.user.has_perm("store.change_storesetting"):

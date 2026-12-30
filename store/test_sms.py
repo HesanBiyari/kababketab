@@ -25,6 +25,7 @@ class SMSTests(TestCase):
         with patch("store.mobile_login.timezone.now", return_value=timezone.now()), patch("store.mobile_login.send_pattern") as send:
             response = self.client.post(route, {"phone": "\u200e۰۹۱۲-۳۴۵-۶۷۸۹\u200f"})
             self.assertContains(response, '<bdi dir="ltr">09123456789</bdi>', html=True)
+            self.assertContains(response, '<div class="phone-auth-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></div>', html=True)
             send.assert_called_once()
             pattern, recipient, params = send.call_args.args
             self.assertEqual((pattern, recipient), ("login", "+989123456789"))
@@ -32,7 +33,11 @@ class SMSTests(TestCase):
             self.assertContains(duplicate, 'data-otp-seconds="60"')
             send.assert_called_once()
 
-        self.assertRedirects(self.client.post(route, {"action": "verify", "code": params["code"]}), reverse("home"))
+        with patch("store.apps.timezone.now", return_value=timezone.now()) as now:
+            response = self.client.post(route, {"action": "verify", "code": params["code"]})
+            self.assertRedirects(response, reverse("home"))
+            self.assertEqual(self.client.session.get_expiry_date(), now.return_value + timedelta(days=14))
+            self.assertGreaterEqual(int(response.cookies["sessionid"]["max-age"]), 14 * 86400 - 1)
         self.assertEqual(VerifiedMobile.objects.get().phone, "+989123456789")
 
     @override_settings(IPPANEL_NAMED_LOGIN_PATTERN="named-login")

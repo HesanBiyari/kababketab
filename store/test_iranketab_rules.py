@@ -150,18 +150,23 @@ class LiveRulesTests(TestCase):
     def test_two_nights_price_and_stock(self):
         for code in range(901, 905):
             self.make_book(code)
-        for available, expected in [
+        first_night = timezone.now()
+        for day, (available, expected) in enumerate([
             ({"901", "902"}, [(5, 123000), (5, 123000), (0, 100000), (5, 100000)]),
             ({"902", "903"}, [(0, 123000), (5, 123000), (1, 123000), (5, 100000)]),
-        ]:
-            job = Job.objects.create(mode="live_both", preview=False,
-                                     summary={"nightly_started": timezone.now().isoformat()})
+        ]):
+            night = first_night + timedelta(days=day)
 
             def page(url, limit):
                 code = url.rsplit("/", 1)[1]
                 return html_for(code, "?" if code == "904" else "yes" if code in available else "no")
 
-            with patch.object(Fetcher, "get", side_effect=page):
+            with (
+                patch.object(timezone, "now", return_value=night),
+                patch.object(Fetcher, "get", side_effect=page),
+            ):
+                job = Job.objects.create(mode="live_both", preview=False,
+                                         summary={"nightly_started": night.isoformat()})
                 call_command("run_catalog_bot_job")
             job.refresh_from_db()
             self.assertEqual(job.status, "done")

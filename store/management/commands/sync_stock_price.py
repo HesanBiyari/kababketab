@@ -121,7 +121,7 @@ class Command(BaseCommand):
         self.bad_streak = 0
         self.examples = []
         self.client = Fetcher(options["delay"])
-        books = Book.objects.filter(code__regex=r"^[0-9]{1,40}$")
+        books = Book.objects.filter(code__regex=r"^[0-9]{1,40}$", bot_sync_locked=False)
         if options["codes"]:
             books = books.filter(code__in=options["codes"])
         try:
@@ -231,7 +231,7 @@ class Command(BaseCommand):
     def check_pages(self, batch):
         pks = [pk for selected in batch.values() for pk, _ in selected]
         # Snapshot before HTTP so a checkout or editor update wins over stale observations.
-        books = Book.objects.only(*BOOK_FIELDS).in_bulk(pks)
+        books = Book.objects.filter(bot_sync_locked=False).only(*BOOK_FIELDS).in_bulk(pks)
         duplicates = set(
             Book.objects.filter(code__in={book.code for book in books.values()}).order_by()
             .values("code").annotate(copies=Count("pk")).filter(copies__gt=1).values_list("code", flat=True)

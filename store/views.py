@@ -121,15 +121,14 @@ def homepage_showcase(store_settings, publishers):
 def home(request):
     store_settings = getattr(request, "maintenance_settings", None) or StoreSetting.load()
     request.maintenance_settings = store_settings
-    featured = featured_bestseller(store_settings)
+    publishers = Publisher.objects.filter(show_on_homepage=True).filter(
+        Exists(Book.objects.public().filter(publisher_id=OuterRef("pk")))
+    ).order_by(F("homepage_position").asc(nulls_last=True), "name", "pk")
+    featured = featured_bestseller(store_settings, lambda: homepage_showcase(store_settings, publishers))
     if request.GET.get("featured_bestseller") == "1":
         response = render(request, "store/_featured_bestseller.html", featured)
         response.headers["Cache-Control"] = "no-store"
         return response
-    publishers = Publisher.objects.filter(show_on_homepage=True).filter(
-        Exists(Book.objects.public().filter(publisher_id=OuterRef("pk")))
-    ).order_by(F("homepage_position").asc(nulls_last=True), "name", "pk")
-    showcase = [] if featured["featured_book"] else homepage_showcase(store_settings, publishers)
 
     publisher_rows = Paginator(publishers, 6).get_page(request.GET.get("publishers_page"))
     # A bounded index lookup for each visible publisher avoids a wide window
@@ -149,7 +148,6 @@ def home(request):
     )
     return render(request, "store/home.html", {
         "page_title": "کتاب فروشی کباب و کتاب | کتاب خوشمزه عین کباب",
-        "showcase": showcase,
         **featured,
         "promo_books": Book.objects.public().only("cover_url").filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
         "custom_shelves": custom_shelves,
@@ -408,6 +406,7 @@ def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_l
         "cover_absolute_url": request.build_absolute_uri(book.cover_url) if book.cover_url else "",
         "canonical_url": request.build_absolute_uri(book.get_absolute_url()),
         "admin_edit_url": admin_edit_url,
+        "admin_bot_sync_url": reverse("admin:store_book_bot_sync", args=[book.pk]) if admin_edit_url else "",
     })
 
 def _cart_lines(request):

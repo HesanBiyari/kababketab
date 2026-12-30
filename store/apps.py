@@ -6,8 +6,9 @@ from django.contrib.auth.signals import user_logged_in
 from django.utils import timezone
 
 
-def set_login_session_expiry(sender, request, **kwargs):
-    request.session.set_expiry(timezone.now() + timedelta(seconds=settings.SESSION_COOKIE_AGE))
+def set_login_session_expiry(sender, request, user, **kwargs):
+    lifetime = settings.SESSION_COOKIE_AGE if user.is_staff or user.is_superuser else settings.CUSTOMER_SESSION_AGE
+    request.session.set_expiry(timezone.now() + timedelta(seconds=lifetime))
 
 
 class StoreConfig(AppConfig):

@@ -39,7 +39,7 @@
     {% if not request.catalog_mode %}<a class="cartbutton" href="{% url 'cart' %}" aria-labelledby="header-cart-label header-cart-count">
       {% include 'store/_icon.html' with icon='bag' only %}
       <span class="header-button-text" id="header-cart-label">سبد خرید</span>
-      <span class="cart-badge" id="header-cart-count">{{ cart_count }}</span>
+      <span class="cart-badge" id="header-cart-count">{{ cart_count|fa_digits }}</span>
     </a>{% endif %}
     {% if user.is_authenticated %}
       <a class="headbutton header-user" href="{% url 'account' %}" aria-label="حساب من">{% include 'store/_icon.html' with icon='user' only %}<span class="header-button-text">حساب من</span></a>

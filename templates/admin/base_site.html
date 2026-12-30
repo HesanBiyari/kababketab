@@ -9,7 +9,7 @@
   </a>
   {% if has_permission %}
     <div class="kb-workspace-tools">
-      <a href="{% url 'home' %}">مشاهده فروشگاه</a>
+      <a href="{% url 'admin:storefront' %}">مشاهده فروشگاه</a>
       {% if user.has_usable_password %}<a href="{% url 'admin:password_change' %}">تغییر گذرواژه</a>{% endif %}
       <span class="kb-workspace-user"><span aria-hidden="true">●</span> {% firstof user.get_short_name user.get_username %}</span>
       <form method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button type="submit">خروج</button></form>

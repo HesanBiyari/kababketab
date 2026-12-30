@@ -1,19 +1,21 @@
 {% load book_media %}
-<figure class="featured-bestseller" data-featured-refresh="{{ featured_refresh_ms }}" data-featured-url="{% url 'home' %}?featured_bestseller=1">
-  {% if featured_book %}
-  <a class="featured-bestseller-cover" href="{{ featured_book.get_absolute_url }}" data-book-link>
-    <img src="{{ featured_book.cover_url|card_cover }}" alt="جلد {{ featured_book.title }}" width="160" height="240" decoding="async">
-  </a>
-  <figcaption>
-    <span>از پرفروش‌ها</span>
-    <a href="{{ featured_book.get_absolute_url }}">{{ featured_book.title }}</a>
-  </figcaption>
-  {% elif showcase %}
-  <a class="featured-bestseller-cover" href="{{ showcase.0.get_absolute_url }}" data-book-link>
-    <img src="{{ showcase.0.cover_url|card_cover }}" alt="جلد {{ showcase.0.title }}" width="160" height="240" fetchpriority="high">
-  </a>
-  <figcaption><a href="{{ showcase.0.get_absolute_url }}">{{ showcase.0.title }}</a></figcaption>
-  {% else %}
-  <figcaption><a href="{% url 'book_list' %}?sort=popular">دیدن پرفروش‌ها</a></figcaption>
+<section class="featured-bestseller" aria-labelledby="featured-bestseller-title"
+         data-featured-refresh="{{ featured_refresh_ms }}" data-featured-url="{% url 'home' %}?featured_bestseller=1">
+  <div class="featured-bestseller-heading">
+    <h2 id="featured-bestseller-title">{% if featured_has_bestsellers %}از پرفروش‌ها{% else %}پیشنهاد کباب و کتاب{% endif %}</h2>
+    <a href="{% url 'book_list' %}?sort=popular">همهٔ پرفروش‌ها <span aria-hidden="true">←</span></a>
+  </div>
+  {% if featured_books %}
+  <ul class="featured-bestseller-books">
+    {% for book in featured_books %}
+    <li>
+      <a href="{{ book.get_absolute_url }}" data-book-link>
+        <span class="featured-bestseller-cover">
+          <img src="{{ book.cover_url|card_cover }}" alt="{{ book.title }}" width="160" height="240" decoding="async">
+        </span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
   {% endif %}
-</figure>
+</section>

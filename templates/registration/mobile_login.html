@@ -36,7 +36,7 @@
           <label for="sms-code">کد چهاررقمی</label>
           <div class="phone-auth-field">
             <input id="sms-code" name="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="4" pattern="[0-9۰-۹٠-٩]{4}" placeholder="••••" required {% if error and action == 'verify' %}aria-invalid="true" aria-describedby="phone-auth-error"{% endif %}>
-            <div class="phone-auth-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="phone-auth-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
           </div>
           <button class="phone-auth-submit" type="submit" name="action" value="verify"{% if lock_seconds %} disabled data-otp-wait{% endif %}>تأیید و ورود <span aria-hidden="true">←</span></button>
         {% else %}

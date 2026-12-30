@@ -58,6 +58,24 @@ class CatalogDailyTests(TestCase):
         save_edition("124", row, None, job, allow_create=True)
         self.assertEqual(Book.objects.get(code="124").price, 150)
 
+    def test_locked_book_is_ignored_by_rebuild_and_bot_csv(self):
+        self.book.bot_sync_locked = True
+        self.book.save(update_fields=["bot_sync_locked"])
+        row = BookRow(code="123", title=self.book.title, price="150", stock_status="موجود")
+        job = Job.objects.create(mode=Job.Mode.REBUILD, preview=False)
+        self.assertEqual(save_edition("123", row, None, job, allow_create=True), (False, (), ""))
+
+        csv_data = SimpleUploadedFile("books.csv", b"code,price,stock\n123,150,0\n")
+        result = import_books_csv(csv_data, price_stock_only=True, automated=True)
+        self.assertEqual((result["updated"], result["skipped"]), (0, 1))
+        self.book.refresh_from_db()
+        self.assertEqual((self.book.price, self.book.stock), (100, 5))
+
+        csv_data.seek(0)
+        import_books_csv(csv_data, price_stock_only=True)
+        self.book.refresh_from_db()
+        self.assertEqual((self.book.price, self.book.stock), (150, 0))
+
     def test_bad_front_does_not_starve_next_nights(self):
         codes = [str(10000 + n) for n in range(450)]
         Book.objects.bulk_create([

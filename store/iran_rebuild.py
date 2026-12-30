@@ -203,6 +203,8 @@ def save_edition(code, row, image, job, *, allow_create, listing=None, before=No
     sync_price = mode in {Mode.REBUILD, Mode.FAST, Mode.LIVE_PRICE}
     book = matches[0] if matches else Book(code=code, price=0, stock=0)
 
+    if not new and book.bot_sync_locked and (sync_stock or sync_price):
+        return False, (), ""
     if not new and (sync_stock or sync_price):
         current = (book.price, book.sale_price, book.stock)
         if ((before is not None and current != before)

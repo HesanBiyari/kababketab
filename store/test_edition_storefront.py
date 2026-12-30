@@ -48,6 +48,7 @@ class EditionStorefrontTests(TestCase):
         self.assertContains(detail, '<article class="bookcard search-book" data-selected-edition')
         self.assertContains(detail, '<h1 id="selected-book-title">', count=1)
         html = detail.content.decode()
+        self.assertIn("معرفی نسخهٔ نیلوفر", html.split("<summary>توضیحات تکمیلی</summary>", 1)[1].split("</details>", 1)[0])
         positions = [html.index(marker) for marker in (
             "data-selected-edition", "توضیحات تکمیلی", "معرفی نسخهٔ نیلوفر", "نسخه‌های دیگر این کتاب",
         )]

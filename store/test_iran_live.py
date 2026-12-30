@@ -1,3 +1,4 @@
+from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,10 +8,12 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command, CommandError
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image
 
 from .models import Book, CatalogBotJob as Job
-from .iran_live import Fetcher
+from .iran_engine import PendingBookChange, apply_current_book_changes
+from .iran_live import Fetcher, _record_missed, save_change
 from .catalog_bot import CatalogBotForm
 
 
@@ -88,6 +91,31 @@ class IranTests(TestCase):
         self.perform("live_stock")
         self.perform("live_stock", html("yes", price="200000"))
         self.assertEqual((self.book.price, self.book.stock), (123000, 1))
+
+    def test_locked_book_stays_unavailable_until_unlocked(self):
+        self.book.stock = 0
+        self.book.bot_sync_locked = True
+        self.book.save(update_fields=["stock", "bot_sync_locked"])
+        night = timezone.now()
+        self.assertEqual(self.perform("live_both", html("yes"), nightly_started=night.isoformat())["checked"], 0)
+        self.assertEqual((self.book.price, self.book.stock, self.book.sale_price), (100000, 0, 80000))
+
+        self.book.bot_sync_locked = False
+        self.book.save(update_fields=["bot_sync_locked"])
+        next_night = night + timedelta(days=1)
+        with patch.object(timezone, "now", return_value=next_night):
+            self.perform("live_both", html("yes"), nightly_started=next_night.isoformat())
+        self.assertEqual((self.book.price, self.book.stock), (123000, 1))
+
+    def test_lock_saved_during_fetch_blocks_all_stock_write_paths(self):
+        self.book.consecutive_missed_runs = 2
+        self.book.save(update_fields=["consecutive_missed_runs"])
+        Book.objects.filter(pk=self.book.pk).update(bot_sync_locked=True)
+        self.assertFalse(save_change(self.book, {"price": 123000, "stock": 0}, None))
+        self.assertEqual(apply_current_book_changes(Book, [PendingBookChange(self.book, {"stock": 0})]), set())
+        self.assertFalse(_record_missed(self.book))
+        self.book.refresh_from_db()
+        self.assertEqual((self.book.price, self.book.stock, self.book.consecutive_missed_runs), (100000, 5, 2))
 
     def test_conflict(self):
         s = self.perform("live_both", html("yes", price="50000"))

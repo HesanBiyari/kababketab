@@ -9,29 +9,37 @@
   body:has(.adaptive) .topbar, body:has(.adaptive) .cart-scroll-shortcut { display: none; }
   body > .storefront-sticky.adaptive {
     --safe: env(safe-area-inset-top, 0px);
-    position: sticky; top: 0; z-index: 80; height: calc(112px + var(--safe));
-    padding-top: var(--safe); box-sizing: border-box; background: transparent;
+    position: sticky; top: 0; z-index: 80; height: calc(60px + var(--safe));
+    box-sizing: border-box; background: transparent;
     border: 0; box-shadow: none; pointer-events: none; transition: transform 220ms ease;
   }
   body > .adaptive[data-header="hidden"] { transform: translateY(max(-100%, var(--travel, -100%))); }
   body > .storefront-sticky.adaptive > header.header.wrap {
-    position: relative; display: flex; align-items: center; justify-content: space-between;
+    position: relative; display: flex; align-items: center;
     width: 100%; max-width: none; gap: 6px; margin: 0; box-sizing: border-box;
-    height: calc(60px + var(--safe)); min-height: 0; margin-top: calc(-1 * var(--safe));
-    padding: var(--safe) max(60px, calc(56px + env(safe-area-inset-right))) 0 max(8px, env(safe-area-inset-left));
+    height: calc(60px + var(--safe)); min-height: 0;
+    padding: var(--safe) max(58px, calc(50px + env(safe-area-inset-right))) 0 max(8px, env(safe-area-inset-left));
     background: #fffdfa; pointer-events: auto; box-shadow: 0 2px 8px #1534331a;
   }
-  body .adaptive .header .brand { order: -1; flex: 1; min-width: 0; max-width: 170px; justify-content: start; }
+  body .adaptive .header .brand { order: -1; flex: 1; min-width: 0; max-width: none; justify-content: center; }
   body .adaptive .header .brand-logo { width: min(100%, 148px); max-height: 44px; object-fit: contain; }
   body .adaptive .header .header-account { display: flex; flex: none; gap: 5px; width: auto; }
   .adaptive .header .header-button-text { display: none; }
   body .adaptive .header .header-account :is(.header-user,.cartbutton,.mobile-search) {
     position: relative; margin: 0; padding: 0; width: 44px; height: 44px;
-    min-width: 44px; align-items: center; justify-content: center; border-radius: 12px;
+    min-width: 44px; min-height: 44px; align-items: center; justify-content: center; border-radius: 11px;
   }
-  .adaptive .mobile-search { background: #e6f4f2; color: #135656; border: 0; }
-  .adaptive:not([data-header="full"]) .mobile-search { display: inline-flex; }
-  body .adaptive:not(.catalog-only):not([data-header="full"]) .header .header-user { display: none; }
+  body .adaptive :is(.header .header-account > *, .navlinks .catalog-trigger):is(:hover, :focus-visible) {
+    transform: none;
+  }
+  .adaptive .mobile-search { display: inline-flex; background: #e6f4f2; color: #135656; border: 0; }
+  .adaptive .mobile-search[aria-expanded="true"] { background: #cdeae5; }
+  .adaptive .header .header-account svg { width: 21px; height: 21px; }
+  .adaptive .header .cart-badge {
+    position: absolute; inset-block-start: 2px; inset-inline-end: 2px;
+    min-width: 15px; height: 15px; padding-inline: 2px; border-radius: 8px;
+    font-size: .62rem; line-height: 15px;
+  }
   body .adaptive .storefront-nav, body .adaptive .storefront-nav .navlinks { display: contents; }
   body .adaptive .navlinks > :is(a,.about-dropdown) { display: none; }
   body .adaptive .navlinks .catalog-trigger {
@@ -46,17 +54,13 @@
   .adaptive .catalog-content .topbar-phones a { color: inherit; }
   body .adaptive .header #header-search {
     position: absolute; display: flex; inset: calc(100% + 4px) 10px auto;
-    margin: 0; width: auto; max-width: none; height: 44px;
-    transition: transform 220ms ease, opacity 200ms ease;
+    margin: 0; width: calc(100% - 20px); max-width: none; height: 44px;
   }
-  body .adaptive .header #header-search input[type="search"] { font-size: 16px; }
-  body .adaptive:not([data-header="full"]):not(.search-open) #header-search {
-    transition: transform 220ms ease, opacity 200ms ease, visibility 0s 220ms;
-    visibility: hidden; opacity: 0; transform: translateY(-12px); pointer-events: none;
-  }
+  body .adaptive .header #header-search input[type="search"] { width: 100%; font-size: 16px; }
+  body .adaptive:not(.search-open) #header-search { display: none; }
   body .adaptive .header .brand img { min-width: 0; }
   .publisher-sort a { padding-inline: 10px; font-size: .85rem; }
   @media (prefers-reduced-motion: reduce) {
-    body > .storefront-sticky.adaptive, body .adaptive .header #header-search { transition: none; }
+    body > .storefront-sticky.adaptive { transition: none; }
   }
 }

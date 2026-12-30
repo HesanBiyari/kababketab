@@ -11,7 +11,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument(
             "--mode",
-            choices=["live_price", "live_stock", "live_both", "repair"],
+            choices=["live_price", "live_stock", "live_both", "live_desc", "repair"],
             default="live_both",
         )
         parser.add_argument("--publisher", default="")

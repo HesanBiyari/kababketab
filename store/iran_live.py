@@ -360,7 +360,7 @@ def changes(book, row, image, mode, *, nightly=False):
     if mode == Mode.REPAIR:
         name = "book-covers/" + hashlib.sha256(image).hexdigest() + ".jpg"
         return {"cover_url": default_storage.url(name)}, warnings
-    if mode in {Mode.LIVE_BOTH, Mode.LIVE_DESC, Mode.LIVE_GROUP} and row.source_work_code and book.source_work_code != row.source_work_code:
+    if mode in {Mode.LIVE_BOTH, Mode.LIVE_GROUP} and row.source_work_code and book.source_work_code != row.source_work_code:
         if mode != Mode.LIVE_GROUP or not book.source_work_code:
             values["source_work_code"] = row.source_work_code
     if mode in {Mode.LIVE_BOTH, Mode.LIVE_DESC} and not book.description.strip() and row.description.strip():
@@ -412,7 +412,8 @@ def save_change(book, values, image):
             name = default_storage.save(name, ContentFile(image))
         values["cover_url"] = default_storage.url(name)
         generate_thumbnail(name)
-    if {"price", "stock"} & values.keys():
+    if {"price", "sale_price", "stock"} & values.keys():
+        current = current.filter(bot_sync_locked=False)
         values = {**values, "last_iranketab_check_at": timezone.now()}
     return current.update(**values) == 1
 
@@ -421,6 +422,8 @@ def selection(job, summary):
     qs = Book.objects.filter(
         pk__gt=summary.get("cursor", 0), code__regex=r"^[0-9]{1,40}$"
     )
+    if job.mode in {Mode.LIVE_PRICE, Mode.LIVE_STOCK, Mode.LIVE_BOTH, Mode.FAST}:
+        qs = qs.filter(bot_sync_locked=False)
     if summary.get("codes"):
         qs = qs.filter(code__in=summary["codes"])
     if job.publisher:
@@ -463,7 +466,7 @@ def _record_missed(book, *, mark_checked=False):
     if missed >= 3:
         values.update(stock=0, last_stock_status_reason="not_seen_3_days")
     updated = Book.objects.filter(
-        pk=book.pk, code=book.code, stock=book.stock,
+        pk=book.pk, code=book.code, stock=book.stock, bot_sync_locked=False,
         consecutive_missed_runs=book.consecutive_missed_runs,
         last_iranketab_404_on=previous_day,
     ).update(**values)
@@ -738,11 +741,11 @@ def run_live(job, workers=3, delay=1, one_batch=False):
                         elif not notes:
                             s["unchanged"] += 1
                     if not error and not job.preview:
-                        if book.consecutive_missed_runs or fields:
+                        if job.mode != Mode.LIVE_DESC and (book.consecutive_missed_runs or fields):
                             _record_seen(book)
                         if job.mode == Mode.REPAIR and image is not None:
                             _record_cover_attempt(book, True)
-                    elif error == "HTTP 404" and not job.preview and job.mode != Mode.REPAIR:
+                    elif error == "HTTP 404" and not job.preview and job.mode not in {Mode.REPAIR, Mode.LIVE_DESC}:
                         if _record_missed(book):
                             s["missed_zeroed"] += 1
                     if error and job.mode == Mode.REPAIR and not job.preview:

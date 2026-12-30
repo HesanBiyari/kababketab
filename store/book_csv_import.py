@@ -162,7 +162,7 @@ def _find_book(row):
     return matches[0] if matches else None
 
 
-def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False, create_only=False, unknown_as_unavailable=False, preserve_existing_description=False, skip_invalid=False, approved_only=False):
+def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=False, create_only=False, unknown_as_unavailable=False, preserve_existing_description=False, skip_invalid=False, approved_only=False, automated=False):
     """Upsert books by ISBN/code/slug. Strict by default. Panel imports isolate invalid rows."""
     rows = _read_csv(uploaded_file)
     created = updated = skipped = 0
@@ -184,7 +184,7 @@ def import_books_csv(uploaded_file, *, price_stock_only=False, existing_only=Fal
                             "source_availability_reason",
                         ) if field in row}
                     book = _find_book(row)
-                    if book and book.is_signed:
+                    if book and (book.is_signed or (automated and book.bot_sync_locked)):
                         skipped += 1
                         continue
                     is_new = book is None

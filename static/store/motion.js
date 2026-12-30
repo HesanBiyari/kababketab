@@ -132,7 +132,7 @@
     const showProgress = () => {
       const value = authInput.value.replace(/[۰-۹٠-٩]/g, digit => plainDigits.indexOf(digit) % 10).replace(/[\s()\-]/g, "");
       const count = (value.match(/[0-9]/g) || []).length;
-      const ready = isCode ? /^[0-9]{6}$/.test(value) : /^(?:09|(?:0098|98|[+]98)9)[0-9]{9}$/.test(value) && authInput.validity.valid;
+      const ready = isCode ? count === authInput.maxLength && count === value.length : /^(?:09|(?:0098|98|[+]98)9)[0-9]{9}$/.test(value) && authInput.validity.valid;
       const progress = isCode ? count : Math.floor(count * marks.length / 11);
       marks.forEach((mark, index) => mark.classList.toggle("is-filled", index < progress));
       field.dataset.state = ready ? "ready" : "";

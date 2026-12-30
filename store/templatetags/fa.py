@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from django import template
 
@@ -10,11 +11,13 @@ register.filter(catalog_title)
 register.filter(publisher_display_name)
 
 _DIGIT_MAP = str.maketrans("0123456789,", "۰۱۲۳۴۵۶۷۸۹٬")
+_DECIMAL_DIGIT_MAP = str.maketrans("0123456789.", "۰۱۲۳۴۵۶۷۸۹٫")
 
 
 @register.filter
 def fa_digits(value):
-    return str(value).translate(str.maketrans("0123456789.", "۰۱۲۳۴۵۶۷۸۹٫"))
+    text = format(value, "f") if isinstance(value, Decimal) else str(value)
+    return text.translate(_DECIMAL_DIGIT_MAP)
 
 
 @register.filter(is_safe=True)
