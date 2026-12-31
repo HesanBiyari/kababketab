@@ -1,3 +1,5 @@
+from datetime import datetime, time, timedelta
+
 from django.core.cache import cache
 from django.db.models import Sum
 from django.utils import timezone
@@ -6,15 +8,25 @@ from .models import Book, OrderItem
 
 
 SALES_STATUSES = ("paid", "preparing", "ready", "shipped", "delivered")
-ROTATION_SECONDS = 4 * 60 * 60
+SHELF_DISPLAY_LIMIT = 12
+SHELF_POOL_LIMIT = 60
 BOOKS_PER_GROUP = 5
 MAX_BESTSELLERS = 20
 
 
-def featured_bestseller(store_settings, get_showcase):
-    timestamp = timezone.now().timestamp()
-    rotation, elapsed = divmod(timestamp, ROTATION_SECONDS)
-    remaining = ROTATION_SECONDS - elapsed
+def daily_window(candidates, size, day):
+    if not candidates:
+        return []
+    step = min(size, max(1, len(candidates) - size))
+    start = day * step % len(candidates)
+    ordered = candidates[start:] + candidates[:start]
+    return ordered[:size]
+
+
+def featured_bestseller(store_settings, get_showcase, now):
+    today = now.date()
+    next_midnight = datetime.combine(today + timedelta(days=1), time.min, tzinfo=now.tzinfo)
+    remaining = next_midnight.timestamp() - now.timestamp()
     available = Book.objects.public().filter(stock__gt=0).exclude(cover_url="")
 
     def ranked_ids():
@@ -42,10 +54,7 @@ def featured_bestseller(store_settings, get_showcase):
         candidates.extend(books.exclude(pk__in=[book.pk for book in candidates])
                           .order_by("-is_featured", "-pk")[:missing])
 
-    group_size = min(BOOKS_PER_GROUP, len(candidates))
-    step = BOOKS_PER_GROUP if len(candidates) > BOOKS_PER_GROUP else 1
-    start = int(rotation) * step
-    group = [candidates[(start + index) % len(candidates)] for index in range(group_size)]
+    group = daily_window(candidates, BOOKS_PER_GROUP, today.toordinal())
     return {
         "featured_books": group,
         "featured_has_bestsellers": bool(group) and all(book.pk in ranked for book in group),

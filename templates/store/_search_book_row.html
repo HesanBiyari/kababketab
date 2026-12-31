@@ -17,7 +17,7 @@
     {% if not selected_edition %}{% include "store/_book_stock.html" %}{% endif %}
     {% if book.title_latin %}<p class="book-latin-title" dir="ltr">{{ book.title_latin }}</p>{% endif %}
     {% if book.author %}<p>نویسنده <b>{{ book.author.name }}</b></p>{% endif %}
-    {% if selected_edition and book.publisher %}<p>ناشر <a href="{% url 'publisher_detail' book.publisher.slug %}">{{ book.publisher.name }}</a></p>{% endif %}
+    {% if book.publisher %}<p>ناشر <a href="{% url 'publisher_detail' book.publisher.slug %}">{{ book.publisher.name }}</a></p>{% endif %}
     {% if book.translator %}<p>مترجم <b>{{ book.translator }}</b></p>{% endif %}
     {% if selected_edition and rating_count %}
       <p><span class="stars" aria-label="امتیاز {{ rating_avg|floatformat:1|fa_digits }} از ۵">{% for _ in '12345' %}{% if forloop.counter <= rating_floor %}★{% else %}☆{% endif %}{% endfor %}</span> <b>{{ rating_avg|floatformat:1|fa_digits }}</b> از ۵ <span class="muted">({{ rating_count|fa_num }} دیدگاه)</span></p>
@@ -49,7 +49,7 @@
         {% else %}
           <input type="hidden" name="next" value="{{ request.get_full_path }}">
         {% endif %}
-        <button class="addbtn" aria-label="افزودن به سبد خرید، {{ book.title }}">افزودن به سبد خرید</button>
+        <button class="addbtn" aria-label="افزودن به سبد خرید، {{ book.title }}"><span class="standard-buy-label">افزودن به سبد خرید</span><span class="mobile-buy-label">خرید</span></button>
       </form>
     {% elif selected_edition %}
       {% if not request.catalog_mode %}<a class="btn outline" href="tel:02166410976" aria-label="استعلام تلفنی موجودی {{ book.title }}">استعلام تلفنی موجودی</a>{% endif %}
@@ -57,6 +57,7 @@
     {% else %}
       <a class="btn outline" href="{{ book_url }}">اطلاعات بیشتر<span class="sr-only"> دربارهٔ {{ book.title }}</span></a>
     {% endif %}
+    <button type="button" class="mobile-card-detail btn outline" data-book-details aria-haspopup="dialog">اطلاعات نسخه</button>
   </div>
 </article>
 {% endwith %}

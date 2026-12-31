@@ -34,6 +34,7 @@ from django.views.decorators.http import require_http_methods
 from .admin_auth import ADMIN_CAPTCHA_SESSION_KEY, ADMIN_PANEL_SESSION_KEY, CaptchaAdminAuthenticationForm
 from .admin_dates import DispatchDateFilter, JalaliAdminDates, JalaliDateFilter, JalaliModelAdmin
 from .local_dates import JalaliDateField, display_jalali, jalali_calendar_data, jalali_month_start, next_jalali_month
+from .models import BotExcludedEdition
 from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction
 from .wallet_services import adjust_wallet_balance, process_wallet_transaction, settle_order_discounts
 from .models import PostalDispatchMonth, PostalDispatchPage, SepPayment
@@ -144,6 +145,23 @@ class BookAdmin(JalaliModelAdmin):
             label = str(Book._meta.get_field("bot_sync_locked").verbose_name)
             self.log_change(request, book, [{"changed": {"fields": [label]}}])
         return redirect(book.get_absolute_url())
+
+    def _exclude_deleted_editions(self, books):
+        codes = books.filter(code__regex=r"^[0-9]{1,40}$").order_by().values_list("code", flat=True).distinct()
+        BotExcludedEdition.objects.using(books.db).bulk_create(
+            (BotExcludedEdition(code=code) for code in codes), ignore_conflicts=True,
+            batch_size=500,
+        )
+
+    @transaction.atomic
+    def delete_model(self, request, obj):
+        self._exclude_deleted_editions(Book.objects.filter(pk=obj.pk))
+        super().delete_model(request, obj)
+
+    @transaction.atomic
+    def delete_queryset(self, request, queryset):
+        self._exclude_deleted_editions(queryset)
+        super().delete_queryset(request, queryset)
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("categories")

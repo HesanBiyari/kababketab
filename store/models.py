@@ -74,7 +74,16 @@ def validate_book_cover_url(value):
         return
     URLValidator(schemes=("http", "https"))(value)
 
+class BotExcludedEdition(models.Model):
+    """Source edition codes deliberately removed by a store administrator."""
+
+    code = models.CharField(max_length=40, primary_key=True)
+
+
 class BookQuerySet(models.QuerySet):
+    def bot_candidates(self):
+        return self.exclude(code__in=BotExcludedEdition.objects.values("code"))
+
     def public(self):
         return self.filter(is_signed=False)
 

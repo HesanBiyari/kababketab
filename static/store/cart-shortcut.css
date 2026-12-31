@@ -79,6 +79,11 @@
   0%, 55%, 100% { opacity: .25; transform: scale(.65); }
   72% { opacity: 1; transform: scale(1.35); }
 }
+@media (max-width: 760px) {
+  body:has(.sticky-notice:not([hidden])) > .cart-scroll-shortcut {
+    bottom: max(62px, calc(env(safe-area-inset-bottom) + 52px));
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .cart-scroll-shortcut, .cart-art-book, .cart-art-wheel, .cart-art-spark {
     animation: none;

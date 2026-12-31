@@ -20,7 +20,7 @@ from .book_titles import catalog_title
 from .catalog_search import persian_field, ranked_books, search_text
 from .faq_content import faq_content
 from .admin_auth import ADMIN_PANEL_SESSION_KEY
-from .featured_bestseller import SALES_STATUSES, featured_bestseller
+from .featured_bestseller import SALES_STATUSES, SHELF_DISPLAY_LIMIT, SHELF_POOL_LIMIT, daily_window, featured_bestseller
 from .forms import AccountProfileForm, DeliveryAddressForm, CheckoutExtrasForm, CheckoutForm, ReturnRequestForm, ReviewForm, TicketForm, WalletTopUpForm
 from .models import Book, BookShelf, BookShelfItem, Category, DeliveryAddress, Order, OrderItem, Publisher, Review, StorePage, StoreSetting, SupportTicket, ReturnRequest, ShippingRate, SummaryTopic, WalletAccount, WalletTransaction, VerifiedMobile, current_book_price_expression
 from .utils import normalize_phone
@@ -124,7 +124,9 @@ def home(request):
     publishers = Publisher.objects.filter(show_on_homepage=True).filter(
         Exists(Book.objects.public().filter(publisher_id=OuterRef("pk")))
     ).order_by(F("homepage_position").asc(nulls_last=True), "name", "pk")
-    featured = featured_bestseller(store_settings, lambda: homepage_showcase(store_settings, publishers))
+    now = timezone.localtime()
+    day = now.date().toordinal()
+    featured = featured_bestseller(store_settings, lambda: homepage_showcase(store_settings, publishers), now)
     if request.GET.get("featured_bestseller") == "1":
         response = render(request, "store/_featured_bestseller.html", featured)
         response.headers["Cache-Control"] = "no-store"
@@ -135,7 +137,10 @@ def home(request):
     # sort across every book owned by those publishers.
     publisher_rows.object_list = list(publisher_rows.object_list)
     ids_by_publisher = {
-        publisher.pk: list(available_first(publisher.books.public()).values_list("pk", flat=True)[:12])
+        publisher.pk: daily_window(
+            list(available_first(publisher.books.public()).values_list("pk", flat=True)[:SHELF_POOL_LIMIT]),
+            SHELF_DISPLAY_LIMIT, day,
+        )
         for publisher in publisher_rows.object_list
     }
     # Fetch all visible cards together, preserving the per-publisher ranking.
@@ -146,10 +151,15 @@ def home(request):
     custom_shelves = BookShelf.objects.filter(is_active=True).prefetch_related(
         Prefetch("items", queryset=BookShelfItem.objects.filter(book__is_signed=False).select_related("book", "book__author", "book__publisher").order_by(Case(When(book__stock__gt=0, then=0), default=1), "position", "pk"))
     )
+    for shelf in custom_shelves:
+        shelf.daily_items = daily_window(list(shelf.items.all()), SHELF_DISPLAY_LIMIT, day)
+    promo_pool = list(Book.objects.public().only("cover_url").filter(
+        stock__gt=0,
+    ).exclude(cover_url="").order_by("-pk")[:SHELF_POOL_LIMIT])
     return render(request, "store/home.html", {
         "page_title": "کتاب فروشی کباب و کتاب | کتاب خوشمزه عین کباب",
         **featured,
-        "promo_books": Book.objects.public().only("cover_url").filter(stock__gt=0).exclude(cover_url="").order_by("-pk")[:2],
+        "promo_books": daily_window(promo_pool, 2, day),
         "custom_shelves": custom_shelves,
         "publisher_rows": publisher_rows,
         "ticker_items": [
@@ -342,7 +352,7 @@ def _edition_books(code):
             "pk", "title", "title_latin", "slug", "public_slug", "code", "source_work_code",
             "translator", "price", "sale_price", "stock", "cover_url", "isbn", "format_size",
             "pages", "publication_year", "cover_type", "edition_number",
-            "publisher__id", "publisher__name", "publisher__discount_percent",
+            "publisher__id", "publisher__name", "publisher__slug", "publisher__discount_percent",
             "author__id", "author__name",
         )
         .order_by("-stock", "pk")

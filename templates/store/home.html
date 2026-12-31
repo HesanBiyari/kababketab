@@ -97,7 +97,7 @@
     {% include 'store/_publisher_art.html' %}
   </a>
 </section>
-{% for shelf in custom_shelves %}{% if shelf.items.all %}<section class="section book-shelf-section" data-editorial-reveal><div class="sectionhead"><div>{% if shelf.kicker %}<span class="shelf-kicker">{{ shelf.kicker }}</span>{% endif %}<h2 id="home-shelf-{{ shelf.pk }}">{{ shelf.title }}</h2></div></div><div class="book-shelf" data-shelf tabindex="0" aria-labelledby="home-shelf-{{ shelf.pk }}">{% for item in shelf.items.all %}{% include 'store/_book_card.html' with book=item.book %}{% endfor %}</div></section>{% endif %}{% endfor %}
+{% for shelf in custom_shelves %}{% if shelf.daily_items %}<section class="section book-shelf-section" data-editorial-reveal><div class="sectionhead"><div>{% if shelf.kicker %}<span class="shelf-kicker">{{ shelf.kicker }}</span>{% endif %}<h2 id="home-shelf-{{ shelf.pk }}">{{ shelf.title }}</h2></div></div><div class="book-shelf" data-shelf tabindex="0" aria-labelledby="home-shelf-{{ shelf.pk }}">{% for item in shelf.daily_items %}{% include 'store/_book_card.html' with book=item.book %}{% endfor %}</div></section>{% endif %}{% endfor %}
 
 
 

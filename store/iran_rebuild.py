@@ -28,7 +28,7 @@ from .iran_live import (
     save_book_paths, selection, source_code,
 )
 from .iran_engine import ResourceProfile
-from .models import Author, Book, CatalogBotJob, Category, Publisher
+from .models import Author, Book, BotExcludedEdition, CatalogBotJob, Category, Publisher
 from .publisher_reports import approved_edition_publisher, record_publisher_names
 
 
@@ -167,6 +167,8 @@ def save_edition(code, row, cover, job, *, allow_create, listing=None, before=No
     if not source_code(code) or row.code != code:
         return None, (), "اختلاف کد نسخه"
     matches = list(Book.objects.select_for_update().filter(code=code).order_by("pk")[:2])
+    if BotExcludedEdition.objects.filter(pk=code).exists():
+        return False, (), ""
     if len(matches) > 1 or (matches and not matches_edition(matches[0], row)):
         return None, (), "کد تکراری یا اختلاف نسخه"
     if matches and listing:
@@ -457,12 +459,15 @@ def run_rebuild(job, workers, delay, *, backup_verified=False):
                     .only("code", "title", "isbn", "price", "sale_price", "stock")
                 }
                 snapshots = {code: (b.price, b.sale_price, b.stock) for code, b in existing.items()}
+                excluded_codes = set(BotExcludedEdition.objects.filter(
+                    pk__in=[card["code"] for card in cards],
+                ).values_list("pk", flat=True))
                 targets = []
                 for card in cards:
                     if limit and summary["checked"] + len(targets) + len(results) >= limit:
                         break
                     code = card["code"]
-                    if code not in existing:
+                    if code not in existing and code not in excluded_codes:
                         targets.append((code, card["url"]))
                 results.extend(fetch_editions(client, workers, targets, job.mode))
                 summary["page_fingerprint"] = fingerprint

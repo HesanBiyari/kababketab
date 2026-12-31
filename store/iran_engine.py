@@ -313,7 +313,7 @@ def apply_current_book_changes(model_cls, pending, *, chunk_size=200, touch_chec
         watched.update(field for item in chunk for field in item.fields)
         items = {item.book.pk: item for item in chunk if item.fields}
         with transaction.atomic():
-            current = model_cls.objects.select_for_update().filter(pk__in=items)
+            current = model_cls.objects.bot_candidates().select_for_update().filter(pk__in=items)
             current = current.order_by("pk").only(*watched)
             grouped = defaultdict(list)
             for book in current:

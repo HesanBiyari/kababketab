@@ -184,14 +184,20 @@
 
   const storefrontNav = document.querySelector(".storefront-nav");
   const cartShortcut = document.querySelector(".cart-scroll-shortcut");
+  const storefrontHeader = document.querySelector(".storefront-sticky > .header");
+  const mobileHeader = matchMedia("(max-width: 760px)");
   const updateCartShortcut = () => {
-    if (cartShortcut && storefrontNav) {
-      cartShortcut.hidden = storefrontNav.getBoundingClientRect().bottom > 0;
-    }
+    cartShortcut.hidden = mobileHeader.matches
+      ? window.scrollY < (storefrontHeader?.offsetHeight || 60)
+      : storefrontNav.getBoundingClientRect().bottom > 0;
   };
   if (cartShortcut && storefrontNav) {
     const observer = new IntersectionObserver(updateCartShortcut);
     observer.observe(storefrontNav);
+    window.addEventListener("scroll", () => {
+      if (mobileHeader.matches) updateCartShortcut();
+    }, {passive: true});
+    mobileHeader.addEventListener("change", updateCartShortcut);
     window.addEventListener("pageshow", updateCartShortcut);
     updateCartShortcut();
   }

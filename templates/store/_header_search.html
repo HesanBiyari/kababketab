@@ -1,5 +1,5 @@
 <form id="header-search" class="search {{ search_class }}" action="{% url 'book_list' %}" role="search" data-suggestions="{% url 'book_suggestions' %}">
   {% for key, value in search_filters.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
-  <input name="q" type="search" maxlength="240" value="{{ request.GET.q }}" placeholder="جست‌وجوی کتاب…" aria-label="جست‌وجو با نام کتاب، نویسنده، مترجم یا شابک">
+  <input name="q" type="search" maxlength="240" value="{{ request.GET.q }}" placeholder="اسم کتاب، نویسنده یا مترجم رو بنویس" aria-label="جست‌وجو با نام کتاب، نویسنده، مترجم یا شابک">
   <button type="submit" aria-label="جست‌وجو"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5" stroke-linecap="round"/></svg></button>
 </form>

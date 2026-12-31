@@ -1,6 +1,7 @@
 from copy import copy
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import urlsplit
 import re
 
 from django.conf import settings
@@ -15,9 +16,14 @@ ORDER_TEMPLATE = Path(__file__).with_name("export_templates") / "orders.xlsx"
 
 def cover_bytes(book):
     prefix = settings.MEDIA_URL.rstrip("/") + "/"
-    if not book or not book.cover_url.startswith(prefix):
+    if not book or not book.cover_url:
         return None
-    name = book.cover_url[len(prefix):]
+    url = urlsplit(book.cover_url)
+    if url.netloc and url.netloc.lower() not in {"kababoketab.ir", "www.kababoketab.ir"}:
+        return None
+    if not url.path.startswith(prefix):
+        return None
+    name = url.path[len(prefix):]
     if not re.fullmatch(r"book-covers/[a-f0-9]{64}(?:_[A-Za-z0-9]{7})?\.(?:jpg|webp)", name):
         return None
     try:
@@ -35,6 +41,7 @@ def cover_bytes(book):
 
 def insert_cover(sheet, row, book, cache):
     if not book or not book.cover_url:
+        sheet.cell(row, 3, "بدون جلد")
         return
     if book.cover_url not in cache:
         cache[book.cover_url] = cover_bytes(book)
@@ -46,6 +53,8 @@ def insert_cover(sheet, row, book, cache):
         cell = sheet.cell(row, 3, "مشاهدهٔ جلد")
         cell.hyperlink = book.cover_url
         cell.style = "Hyperlink"
+    else:
+        sheet.cell(row, 3, "جلد در دسترس نیست")
 
 
 def build_order_workbook(orders):
@@ -60,6 +69,7 @@ def build_order_workbook(orders):
         last_name = name_parts[1] if len(name_parts) > 1 else ""
         for item in list(order.items.all()) or [None]:
             row += 1
+            sheet.row_dimensions[row].height = 50
             for column, style in enumerate(row_styles, start=1):
                 sheet.cell(row, column)._style = style
             values = {

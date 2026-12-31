@@ -48,8 +48,8 @@ def tokens(query):
 def title_word_variants(word):
     if word.endswith("های") and len(word) > 3:
         word = word[:-3]
-    if word in {"داستایفسکی", "داستایوفسکی"}:
-        return ("داستایفسکی", "داستایوفسکی")
+    if word in {"داستایفسکی", "داستایوفسکی", "داستایوسکی"}:
+        return ("داستایفسکی", "داستایوفسکی", "داستایوسکی")
     return (word,)
 
 

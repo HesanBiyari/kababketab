@@ -8,6 +8,7 @@
 {% include "store/_book_stock.html" %}
 <a href="{{ book.get_absolute_url }}"><h3>{% include 'store/_book_title.html' %}</h3></a>
 {% if book.title_latin %}<p class="book-latin-title" dir="ltr">{{ book.title_latin }}</p>{% endif %}
+{% if book.publisher and not show_edition %}<p class="mobile-card-publisher">نشر {{ book.publisher.name }}</p>{% endif %}
 {% if query and book.author %}<p>{{ book.author }}</p>{% endif %}
 {% if show_edition %}{% if book.publisher %}<p>ناشر: {{ book.publisher }}</p>{% endif %}{% if book.translator %}<p>مترجم: {{ book.translator }}</p>{% endif %}{% endif %}
 {% if not request.catalog_mode and book.stock %}
@@ -24,4 +25,5 @@
 <button class="addbtn" {% if not book.stock %}disabled{% endif %}>{% if book.stock %}افزودن به سبد خرید{% else %}ناموجود · استعلام تلفنی{% endif %}</button>
 </form>
 {% endif %}
+{% if not request.catalog_mode %}<a class="mobile-card-detail btn outline" href="{{ book.get_absolute_url }}">اطلاعات نسخه<span class="sr-only">ٔ {{ book.title }}</span></a>{% endif %}
 </article>

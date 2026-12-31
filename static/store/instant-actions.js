@@ -1,4 +1,5 @@
-let cartRequestPending = false;
+let cartQueue = Promise.resolve();
+let cartRedirecting = false;
 let noticeTimer;
 function cartNotice(message) {
   let notice = document.querySelector("#cart-action-notice");
@@ -13,13 +14,12 @@ function cartNotice(message) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { notice.hidden = true; }, 3500);
 }
-document.addEventListener("submit", async (event) => {
+document.addEventListener("submit", event => {
   const form = event.target;
   if (!form.matches("form[data-cart-add]")) return;
   event.preventDefault();
-  if (cartRequestPending) return;
-  cartRequestPending = true;
-  const button = event.submitter || form.querySelector("button");
+  if (cartRedirecting) return;
+  const action = form.action;
   const body = new FormData(form);
   const image = form.closest(".bookcard")?.querySelector(".cover img")
     || (form.closest(".product-actions") && document.querySelector("[data-product-cover] img"));
@@ -28,11 +28,24 @@ document.addEventListener("submit", async (event) => {
     ...Object.fromEntries(["left", "top", "width", "height"].map(key => [key, image.getBoundingClientRect()[key]])),
     at: Date.now(),
   } : null;
-  if (button) button.disabled = true;
+  // The cart is stored in the session. Send each tap after the previous
+  // response so concurrent requests do not overwrite one another.
+  cartQueue = cartQueue.then(() => {
+    if (!cartRedirecting) return addToCart(action, body, cover);
+  });
+});
+
+window.addEventListener("pageshow", () => { cartRedirecting = false; });
+
+async function addToCart(action, body, cover) {
   try {
-    const response = await fetch(form.action, {method: "POST", headers: {Accept: "application/json"}, body});
+    const response = await fetch(action, {method: "POST", headers: {Accept: "application/json"}, body});
     const result = await response.json();
-    if (result.redirect) { window.location.assign(result.redirect); return; }
+    if (result.redirect) {
+      cartRedirecting = true;
+      window.location.assign(result.redirect);
+      return;
+    }
     if (response.ok) {
       document.querySelectorAll(".cart-scroll-shortcut").forEach(link => {
         link.setAttribute("aria-label", `سبد خرید، ${result.count} کالا`);
@@ -47,11 +60,8 @@ document.addEventListener("submit", async (event) => {
     cartNotice(result.message || "ثبت سبد خرید ممکن نشد.");
   } catch {
     cartNotice("ارتباط با فروشگاه برقرار نشد. سبد خرید را بررسی کنید.");
-  } finally {
-    cartRequestPending = false;
-    if (button) button.disabled = false;
   }
-});
+}
 
 document.querySelectorAll("form[data-suggestions]").forEach((form) => {
   const input = form.elements.q;

@@ -479,7 +479,7 @@ def save_change(book, values, image):
         owned = {key: source_value_hash(values[key]) for key in ("description", "source_work_code") if key in values}
         values = {**values, "iranketab_owned_values": {**book.iranketab_owned_values, **owned}}
     checked_fields = FIELDS + tuple(key for key in ("description", "iranketab_owned_values") if key in values)
-    current = Book.objects.filter(**{k: getattr(book, k) for k in checked_fields})
+    current = Book.objects.bot_candidates().filter(**{k: getattr(book, k) for k in checked_fields})
     if {"price", "sale_price", "stock"} & values.keys():
         current = current.filter(bot_sync_locked=False)
         values = {**values, "last_iranketab_check_at": timezone.now()}
@@ -501,7 +501,7 @@ def save_change(book, values, image):
 
 
 def selection(job, summary):
-    qs = Book.objects.filter(
+    qs = Book.objects.bot_candidates().filter(
         pk__gt=summary.get("cursor", 0), code__regex=r"^[0-9]{1,40}$"
     )
     if job.mode in {Mode.LIVE_PRICE, Mode.LIVE_STOCK, Mode.LIVE_BOTH, Mode.FAST}:
@@ -553,7 +553,7 @@ def _record_missed(book, *, mark_checked=False):
         values["last_iranketab_check_at"] = timezone.now()
     if missed >= 3:
         values.update(stock=0, last_stock_status_reason="not_seen_3_days")
-    updated = Book.objects.filter(
+    updated = Book.objects.bot_candidates().filter(
         pk=book.pk, code=book.code, stock=book.stock, bot_sync_locked=False,
         consecutive_missed_runs=book.consecutive_missed_runs,
         last_iranketab_404_on=previous_day,

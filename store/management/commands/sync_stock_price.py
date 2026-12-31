@@ -121,7 +121,7 @@ class Command(BaseCommand):
         self.bad_streak = 0
         self.examples = []
         self.client = Fetcher(options["delay"])
-        books = Book.objects.filter(code__regex=r"^[0-9]{1,40}$", bot_sync_locked=False)
+        books = Book.objects.bot_candidates().filter(code__regex=r"^[0-9]{1,40}$", bot_sync_locked=False)
         if options["codes"]:
             books = books.filter(code__in=options["codes"])
         try:
