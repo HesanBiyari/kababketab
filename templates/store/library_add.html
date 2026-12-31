@@ -1,0 +1,43 @@
+{% extends "store/account_layout.html" %}
+{% load fa book_media static %}
+{% block title %}افزودن به کتابخانه | کباب و کتاب{% endblock %}
+{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'store/library.css' %}">{% endblock %}
+{% block account_content %}
+<section class="personal-library">
+  <header class="library-heading">
+    <h1>افزودن به کتابخانه</h1>
+    <a class="btn outline" href="{% url 'personal_library' %}">کتابخانهٔ من</a>
+  </header>
+  <div class="library-pick-book">
+    {% if picked_book.cover_url %}<img src="{{ picked_book.cover_url|card_cover }}" width="56" height="84" alt="">{% endif %}
+    <a href="{{ picked_book.get_absolute_url }}">{{ picked_book|catalog_title }}</a>
+  </div>
+  {% if shelves %}
+    <ul class="library-picker">
+      {% for shelf in shelves %}
+        <li>
+          <form action="{% url 'library_add' picked_book.pk %}" method="post">
+            {% csrf_token %}
+            <div><strong>{{ shelf.name }}</strong><small>{{ shelf.remaining|fa_num }} جای خالی</small></div>
+            {% if shelf.contains_book %}
+              <span>در این قفسه است</span>
+            {% elif shelf.remaining %}
+              <button class="btn outline" name="shelf" value="{{ shelf.pk }}" aria-label="افزودن به قفسهٔ {{ shelf.name }}">افزودن</button>
+            {% else %}
+              <span>قفسه پر است</span>
+            {% endif %}
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if can_create %}
+    <form class="library-create library-form" action="{% url 'library_add' picked_book.pk %}" method="post">
+      {% csrf_token %}
+      <label for="new-shelf-name">نام قفسهٔ تازه</label>
+      <input id="new-shelf-name" name="name" maxlength="60" required placeholder="مثلاً خواندنی‌های بعدی">
+      <button class="btn" name="action" value="create">ساخت قفسه و افزودن</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

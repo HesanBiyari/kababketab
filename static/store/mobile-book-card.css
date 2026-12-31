@@ -115,8 +115,7 @@ body:has(.book-details-sheet[open]) { overflow: hidden; }
   .main .search-results .search-book .search-book-purchase > :not(form, .mobile-card-detail) { order: 0; }
   .main .search-results .search-book:not(.has-mobile-details) .search-book-purchase > form { grid-column: 1 / -1; }
   .main .search-results .search-book.has-mobile-details > .search-book-facts { display: none; }
-  .main .search-results .search-book.has-mobile-details [data-book-details],
-  .main .catalog-card > .mobile-card-detail {
+  .main .search-results .search-book.has-mobile-details [data-book-details] {
     display: grid;
     place-items: center;
     min-height: 44px;
@@ -129,8 +128,5 @@ body:has(.book-details-sheet[open]) { overflow: hidden; }
     background: #f4f7f2;
     font-size: .8rem;
   }
-  .main .catalog-card > form { grid-area: 2 / 2; margin: 0; }
-  .main .catalog-card > .mobile-card-detail { grid-area: 2 / 1; }
-  .main .catalog-card > .btn.outline:not(.mobile-card-detail) { grid-column: 1 / -1; }
   .main .search-book .addbtn, .main .catalog-card .addbtn { min-height: 44px; }
 }

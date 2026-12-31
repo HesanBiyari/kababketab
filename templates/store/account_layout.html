@@ -12,6 +12,7 @@
       <a href="{% url 'my_orders' %}"{% if route == 'my_orders' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='bag' only %} سفارش‌ها</a>
       <a href="{% url 'account_addresses' %}"{% if route == 'account_addresses' or route == 'account_address_add' or route == 'account_address_edit' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='pin' only %} آدرس‌ها</a>
       <a href="{% url 'wallet' %}"{% if route == 'wallet' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='wallet' only %} کیف پول</a>
+      <a href="{% url 'personal_library' %}"{% if route == 'personal_library' or route == 'library_add' %} aria-current="page"{% endif %}>{% include 'store/_icon.html' with icon='shelves' only %} کتابخانهٔ من</a>
       <a href="{% url 'account_profile' %}"{% if route == 'account_profile' %} aria-current="page"{% endif %}>ویرایش حساب</a>
       {% endwith %}
       <a href="{% url 'home' %}?chat=1" data-open-support>پشتیبانی</a>

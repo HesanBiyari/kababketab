@@ -169,7 +169,7 @@
     const link = event.target.closest("[data-book-link]");
     selectedCover = undefined;
     if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
-      selectedCover = link.querySelector("img");
+      selectedCover = link.querySelector("img") || link.closest("[data-clickable-book]")?.querySelector(".cover img");
     }
   });
   const nameCover = (transition, image) => {

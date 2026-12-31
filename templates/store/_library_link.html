@@ -1,0 +1,5 @@
+<a class="btn outline library-save{% if compact %} library-save-compact{% endif %}" href="{% url 'library_add' book.pk %}"
+   aria-label="{% if not user.is_authenticated %}ورود برای {% endif %}افزودن به کتابخانه، {{ book.title }}">
+  {% include 'store/_icon.html' with icon='shelves' only %}
+  <span>{% if compact %}کتابخانه{% else %}افزودن به کتابخانه{% endif %}</span>
+</a>

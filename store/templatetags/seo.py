@@ -73,7 +73,8 @@ def noindex(context):
     return name in {None, "account", "my_account", "my_orders", "register", "login",
                     "account_addresses", "account_address_add", "account_address_edit", "account_profile",
                     "verify_existing_account", "mobile_login", "order_lookup", "order_confirmation",
-                    "return_request", "wallet", "postal_tracking", "checkout", "cart"}
+                    "return_request", "wallet", "postal_tracking", "checkout", "cart",
+                    "personal_library", "library_add", "library_create_shelf", "library_shelf_action"}
 
 
 @register.simple_tag(takes_context=True)

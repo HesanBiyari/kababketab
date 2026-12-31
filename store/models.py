@@ -246,6 +246,47 @@ class BookShelfItem(models.Model):
 
     def __str__(self): return f"{self.shelf}: {self.book}"
 
+
+class PersonalShelf(models.Model):
+    CAPACITY = 3
+    NAME_LIMIT = 60
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, verbose_name="صاحب کتابخانه")
+    name = models.CharField("نام قفسه", max_length=NAME_LIMIT)
+    slot = models.PositiveSmallIntegerField(editable=False)
+
+    class Meta:
+        ordering = ["slot"]
+        verbose_name = "قفسهٔ شخصی"
+        verbose_name_plural = "کتابخانه‌های کاربران"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(slot__range=(1, 3)), name="personal_shelf_slot_range"),
+            models.UniqueConstraint(fields=["owner", "slot"], name="personal_shelf_owner_slot"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class PersonalShelfBook(models.Model):
+    CAPACITY = 10
+    shelf = models.ForeignKey(PersonalShelf, on_delete=models.CASCADE, related_name="entries", verbose_name="قفسه")
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, verbose_name="کتاب")
+    slot = models.PositiveSmallIntegerField(editable=False)
+
+    class Meta:
+        ordering = ["slot"]
+        verbose_name = "کتاب قفسهٔ شخصی"
+        verbose_name_plural = "کتاب‌های قفسهٔ شخصی"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(slot__range=(1, 10)), name="personal_book_slot_range"),
+            models.UniqueConstraint(fields=["shelf", "slot"], name="personal_book_shelf_slot"),
+            models.UniqueConstraint(fields=["shelf", "book"], name="personal_book_shelf_book"),
+        ]
+
+    def __str__(self):
+        return str(self.book)
+
+
 class SupplierSource(models.Model):
     """A supplier catalog exposed as an authorized JSON or CSV feed."""
     FORMAT_CHOICES = [("json", "JSON"), ("csv", "CSV"), ("qoqnoosp_xlsx", "فایل رسمی محصولات ققنوس (ZIP/XLSX)"), ("cheshmehdis_api", "API رسمی پخش چشمه"), ("gbook_html", "صفحات محصول کتاب گستر (gbook.ir)")]

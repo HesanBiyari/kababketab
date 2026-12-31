@@ -2,9 +2,13 @@ from . import mellat
 from django.urls import path
 from django.contrib.auth import views as auth_views
 from django.views.generic import RedirectView
-from . import sep, views
+from . import library_views, sep, views
 from .mobile_login import LegacyAccountLogin, mobile_login
 urlpatterns = [
+ path("accounts/library/", library_views.library, name="personal_library"),
+ path("accounts/library/add/<int:book_id>/", library_views.add_to_library, name="library_add"),
+ path("accounts/library/shelves/new/", library_views.create_shelf, name="library_create_shelf"),
+ path("accounts/library/shelves/<int:shelf_id>/", library_views.shelf_action, name="library_shelf_action"),
  path("t", RedirectView.as_view(pattern_name="postal_tracking", query_string=True)),
  path("t/", RedirectView.as_view(pattern_name="postal_tracking", query_string=True)),
  path("accounts/addresses/", views.account_addresses, name="account_addresses"),

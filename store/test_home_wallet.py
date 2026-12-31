@@ -1,3 +1,7 @@
+from datetime import datetime, timedelta
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
@@ -38,12 +42,19 @@ class StorefrontHeaderTests(TestCase):
                     publisher=publisher, title=str(j), slug=f"{i}-{j}", price=10,
                     stock=int(j < 13), cover_url="/cover.jpg", is_featured=j == 1,
                 )
-        response = self.client.get("/")
+        start = datetime(2026, 1, 4, 12, tzinfo=ZoneInfo("Asia/Tehran"))
+        with patch("store.views.timezone.now", return_value=start):
+            response = self.client.get("/")
         self.assertEqual([book.title for book in response.context["showcase"]], ["1", "1", "12"])
         rows = response.context["publisher_rows"].object_list
         self.assertEqual(len(rows), 2)
         for publisher in rows:
             self.assertEqual([b.title for b in publisher.homepage_books], list(map(str, range(12, 0, -1))))
+            self.assertTrue(all(b.publisher_id == publisher.pk for b in publisher.homepage_books))
+        with patch("store.views.timezone.now", return_value=start + timedelta(days=1)):
+            rotated = self.client.get("/").context["publisher_rows"].object_list
+        for publisher in rotated:
+            self.assertEqual([b.title for b in publisher.homepage_books], [*map(str, range(10, -1, -1)), "13"])
             self.assertTrue(all(b.publisher_id == publisher.pk for b in publisher.homepage_books))
 
     def test_featured_and_promo_use_available_thumbnail(self):

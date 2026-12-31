@@ -1,18 +1,18 @@
 {% load fa book_media %}
 {% with book_url=book.get_absolute_url %}
-<article class="bookcard search-book"{% if selected_edition %} data-selected-edition aria-labelledby="selected-book-title"{% endif %}>
-  <a class="cover" {% if selected_edition %}data-product-cover{% if book.cover_url %} href="{{ book.cover_url }}" target="_blank" rel="noopener"{% endif %}{% else %}data-book-link href="{{ book_url }}"{% endif %} aria-label="{% if selected_edition %}جلد {% endif %}{{ book.title }}">
+<article class="bookcard search-book"{% if selected_edition %} data-selected-edition aria-labelledby="selected-book-title"{% else %} data-clickable-book{% endif %}>
+  {% if selected_edition %}<a class="cover" data-product-cover{% if book.cover_url %} href="{{ book.cover_url }}" target="_blank" rel="noopener"{% endif %} aria-label="جلد {{ book.title }}">{% else %}<div class="cover">{% endif %}
     {% if book.cover_url %}
       <img src="{{ book.cover_url|card_cover }}" alt="جلد {{ book.title }}" width="160" height="240" {% if selected_edition %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
     {% else %}
       <span class="coverplaceholder">{% include 'store/_icon.html' with icon='book' only %}</span>
     {% endif %}
-  </a>
+  {% if selected_edition %}</a>{% else %}</div>{% endif %}
   <div class="bookinfo">
     {% if selected_edition %}
       <h1 id="selected-book-title">{% include "store/_book_title.html" %}</h1>
     {% else %}
-      <h3><a href="{{ book_url }}">{% include "store/_book_title.html" %}</a></h3>
+      <h3><a class="book-card-link" data-book-link href="{{ book_url }}">{% include "store/_book_title.html" %}</a></h3>
     {% endif %}
     {% if not selected_edition %}{% include "store/_book_stock.html" %}{% endif %}
     {% if book.title_latin %}<p class="book-latin-title" dir="ltr">{{ book.title_latin }}</p>{% endif %}
@@ -58,6 +58,7 @@
       <a class="btn outline" href="{{ book_url }}">اطلاعات بیشتر<span class="sr-only"> دربارهٔ {{ book.title }}</span></a>
     {% endif %}
     <button type="button" class="mobile-card-detail btn outline" data-book-details aria-haspopup="dialog">اطلاعات نسخه</button>
+    {% if selected_edition %}{% include "store/_library_link.html" %}{% else %}{% include "store/_library_link.html" with compact=True %}{% endif %}
   </div>
 </article>
 {% endwith %}

@@ -1,0 +1,118 @@
+{% extends "store/account_layout.html" %}
+{% load fa book_media static %}
+{% block title %}کتابخانهٔ من | کباب و کتاب{% endblock %}
+{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'store/library.css' %}">{% endblock %}
+{% block account_content %}
+<div class="personal-library">
+  <header class="library-heading">
+    <div>
+      <h1>کتابخانهٔ من</h1>
+      <p>{{ shelves|length|fa_num }} از ۳ قفسه · هر قفسه تا ۱۰ کتاب</p>
+    </div>
+    <a class="btn outline" href="{% url 'book_list' %}">مرور کتاب‌ها</a>
+  </header>
+  {% if remaining_shelves %}
+    <form class="library-create library-form" method="post" action="{% url 'library_create_shelf' %}">
+      {% csrf_token %}
+      <label for="new-shelf-name">نام قفسهٔ تازه</label>
+      <input id="new-shelf-name" name="name" maxlength="60" required placeholder="مثلاً خواندنی‌های بعدی">
+      <button class="btn" type="submit">ساخت قفسه</button>
+    </form>
+  {% endif %}
+
+  {% for shelf in shelves %}
+    {% url 'library_shelf_action' shelf.pk as shelf_url %}
+    <section class="library-shelf" id="shelf-{{ shelf.pk }}" aria-labelledby="name-{{ shelf.pk }}">
+      <header class="library-shelf-header">
+        <h2 id="name-{{ shelf.pk }}">{{ shelf.name }}</h2>
+        <p>{{ shelf.books_on_shelf|length|fa_num }} کتاب · {{ shelf.remaining|fa_num }} جای خالی</p>
+        {% if not request.catalog_mode %}<p>جمع کتاب‌های موجود <strong>{{ shelf.total|fa_num }} تومان</strong></p>{% endif %}
+        <details class="library-options">
+          <summary>مدیریت قفسه</summary>
+          <form class="library-form" method="post" action="{{ shelf_url }}">
+            {% csrf_token %}
+            <label for="rename-{{ shelf.pk }}">نام قفسه</label>
+            <input id="rename-{{ shelf.pk }}" name="name" value="{{ shelf.name }}" maxlength="60" required>
+            <button class="btn outline" name="action" value="rename">تغییر نام</button>
+          </form>
+          <details class="library-delete">
+            <summary>حذف قفسه</summary>
+            <form method="post" action="{{ shelf_url }}">
+              {% csrf_token %}
+              <p>با حذف «{{ shelf.name }}»، همهٔ کتاب‌های این قفسه از کتابخانه برداشته می‌شوند.</p>
+              <button class="btn outline library-danger" name="action" value="delete">تأیید حذف قفسه</button>
+            </form>
+          </details>
+        </details>
+      </header>
+      {% if shelf.has_available and not request.catalog_mode %}
+        <form id="buy-shelf-{{ shelf.pk }}" class="library-bulk" action="{{ shelf_url }}" method="post" aria-label="خرید کتاب‌های قفسهٔ {{ shelf.name }}">
+          {% csrf_token %}
+          <button class="btn" name="action" value="cart_all">افزودن همهٔ موجودها به سبد</button>
+          <button class="btn outline" name="action" value="cart_selected">افزودن انتخاب‌شده‌ها به سبد</button>
+        </form>
+      {% endif %}
+      <ul class="library-books">
+        {% for item in shelf.books_on_shelf %}
+          {% with book=item.book %}
+            <li class="library-book">
+              {% if not book.is_signed %}
+                <a class="library-cover" href="{{ book.get_absolute_url }}" aria-label="{{ book.title }}">
+                  {% if book.cover_url %}
+                    <img src="{{ book.cover_url|card_cover }}" alt="" width="96" height="144" loading="lazy" decoding="async">
+                  {% else %}
+                    {% include 'store/_icon.html' with icon='book' only %}
+                  {% endif %}
+                </a>
+                <div class="library-book-copy">
+                  <h3><a href="{{ book.get_absolute_url }}">{{ book|catalog_title }}</a></h3>
+                  {% include "store/_book_stock.html" %}
+                  {% if not request.catalog_mode %}<strong>{{ book.current_price|fa_num }} تومان</strong>{% endif %}
+                  {% if book.stock and not request.catalog_mode %}
+                    <label class="library-select">
+                      <input type="checkbox" form="buy-shelf-{{ shelf.pk }}" name="selected" value="{{ item.pk }}" aria-label="انتخاب {{ book.title }} برای خرید">
+                      انتخاب برای خرید
+                    </label>
+                  {% endif %}
+                </div>
+              {% else %}
+                <div class="library-book-copy"><h3>کتاب خارج از فهرست فروش</h3><p>فعلاً قابل خرید نیست.</p></div>
+              {% endif %}
+              <div class="library-book-actions">
+                {% if book.stock and not book.is_signed and not request.catalog_mode %}
+                  <form action="{{ shelf_url }}" method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="entry" value="{{ item.pk }}">
+                    <button class="btn outline" name="action" value="cart_one" aria-label="افزودن {{ book.title }} به سبد">افزودن به سبد</button>
+                  </form>
+                {% endif %}
+                <details class="library-options">
+                  <summary>جابه‌جایی و حذف</summary>
+                  <form class="library-form" action="{{ shelf_url }}" method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="entry" value="{{ item.pk }}">
+                    {% if shelves|length > 1 %}
+                      <label for="target-{{ item.pk }}">قفسهٔ مقصد</label>
+                      <select id="target-{{ item.pk }}" name="target">
+                        {% for other in shelves %}{% if other.pk != shelf.pk %}
+                          <option value="{{ other.pk }}"{% if not other.remaining %} disabled{% endif %}>{{ other.name }}{% if not other.remaining %} (پر){% endif %}</option>
+                        {% endif %}{% endfor %}
+                      </select>
+                      <button class="btn outline" name="action" value="move">انتقال</button>
+                    {% endif %}
+                    <button class="btn outline library-danger" name="action" value="remove">برداشتن از قفسه</button>
+                  </form>
+                </details>
+              </div>
+            </li>
+          {% endwith %}
+        {% empty %}
+          <li class="library-empty">این قفسه خالی است. از کارت یا صفحهٔ هر کتاب می‌توانید آن را به اینجا اضافه کنید.</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% empty %}
+    <p class="library-empty library-first-shelf">با ساخت اولین قفسه، کتاب‌های دلخواهتان را در کتابخانه نگه دارید.</p>
+  {% endfor %}
+</div>
+{% endblock %}

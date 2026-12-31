@@ -60,7 +60,7 @@
 {% if ticker_items %}{% include 'store/_homepage_ticker.html' %}{% endif %}
 <section class="home-promos home-feature-links" aria-label="پیشنهادهای فروشگاه">
   <a class="home-promo promo-selection" href="{% url 'book_list' %}?sort=newest" data-store-reveal>
-    <div><h2>کتاب‌های تازه‌رسیده</h2><span>دیدن تازه‌ها ←</span></div>
+    <h2>کتاب‌های تازه‌رسیده</h2>
     {% if promo_books %}
     <div class="promo-covers" aria-hidden="true">
       {% for book in promo_books %}<img src="{{ book.cover_url|card_cover }}" alt="" width="90" height="135" loading="lazy" decoding="async">{% endfor %}
@@ -70,11 +70,11 @@
     {% endif %}
   </a>
   <a class="home-promo promo-popular" href="{% url 'book_list' %}?sort=popular" data-store-reveal>
-    <div><h2>پرفروش‌ترین کتاب‌ها</h2><span>دیدن محبوب‌های خواننده‌ها ←</span></div>
+    <h2>پرفروش‌ترین کتاب‌ها</h2>
     <span class="promo-podium" aria-hidden="true"><i></i><i></i><i></i></span>
   </a>
   <a class="home-promo promo-support" href="{% url 'home' %}?chat=1" data-open-support aria-haspopup="dialog" data-store-reveal>
-    <div><h2>پشتیبانی کباب و کتاب</h2><span>شروع گفت‌وگو ←</span></div>
+    <h2>پشتیبانی کباب و کتاب</h2>
     <span class="promo-chat-art" aria-hidden="true">
       <svg viewBox="0 0 110 90" fill="none" xmlns="http://www.w3.org/2000/svg">
         <g class="promo-chat-back">
@@ -93,11 +93,11 @@
     </span>
   </a>
   <a class="home-promo promo-publishers" href="{% url 'publisher_list' %}" data-store-reveal>
-    <div><h2>انتشارات</h2><span>دیدن همهٔ ناشران <span aria-hidden="true">←</span></span></div>
+    <h2>انتشارات</h2>
     {% include 'store/_publisher_art.html' %}
   </a>
 </section>
-{% for shelf in custom_shelves %}{% if shelf.daily_items %}<section class="section book-shelf-section" data-editorial-reveal><div class="sectionhead"><div>{% if shelf.kicker %}<span class="shelf-kicker">{{ shelf.kicker }}</span>{% endif %}<h2 id="home-shelf-{{ shelf.pk }}">{{ shelf.title }}</h2></div></div><div class="book-shelf" data-shelf tabindex="0" aria-labelledby="home-shelf-{{ shelf.pk }}">{% for item in shelf.daily_items %}{% include 'store/_book_card.html' with book=item.book %}{% endfor %}</div></section>{% endif %}{% endfor %}
+{% for shelf in custom_shelves %}{% if shelf.daily_items %}<section class="section book-shelf-section" data-editorial-reveal><div class="sectionhead"><div>{% if shelf.kicker %}<span class="shelf-kicker">{{ shelf.kicker }}</span>{% endif %}<h2 id="home-shelf-{{ shelf.pk }}">{{ shelf.title }}</h2></div></div><div class="book-shelf" data-shelf tabindex="0" aria-labelledby="home-shelf-{{ shelf.pk }}">{% for item in shelf.daily_items %}{% include 'store/_book_card.html' with book=item.book slider_preview=True %}{% endfor %}</div></section>{% endif %}{% endfor %}
 
 
 
@@ -107,7 +107,7 @@
     <section class="section book-shelf-section" data-editorial-reveal>
       <div class="sectionhead"><h2 class="publisher-heading">{% if publisher.logo_url %}<img src="{{ publisher.logo_url }}" alt="" width="56" height="56" loading="lazy">{% endif %}{{ publisher.name }}</h2><a href="{% url 'publisher_detail' publisher.slug %}">تمام کتاب‌های این ناشر ←</a></div>
       <div class="book-shelf" data-shelf tabindex="0" aria-label="کتاب‌های {{ publisher.name }}">
-        {% for book in publisher.homepage_books %}{% include 'store/_book_card.html' with book=book %}{% endfor %}
+        {% for book in publisher.homepage_books %}{% include 'store/_book_card.html' with book=book slider_preview=True %}{% endfor %}
       </div>
     </section>
   {% endfor %}

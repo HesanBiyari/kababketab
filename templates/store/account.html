@@ -26,6 +26,10 @@
     {% endif %}
   </div>
   <div class="account-cards">
+    <a href="{% url 'personal_library' %}">
+      {% include 'store/_icon.html' with icon='shelves' only %}
+      <strong>کتابخانهٔ من</strong><span>قفسه‌ها و کتاب‌های ذخیره‌شده</span>
+    </a>
     <a href="{% url 'my_orders' %}">
       {% include 'store/_icon.html' with icon='bag' only %}
       <strong>سفارش‌ها</strong><span>{{ order_count|fa_num }} سفارش</span>

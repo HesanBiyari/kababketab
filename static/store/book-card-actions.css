@@ -1,0 +1,49 @@
+[data-clickable-book] { position: relative; isolation: isolate; }
+[data-clickable-book] .book-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: pointer;
+  border-radius: inherit;
+}
+[data-clickable-book] .book-card-link:focus-visible::after {
+  outline: 3px solid #17645b;
+  outline-offset: -4px;
+}
+[data-clickable-book] :is(button, a:not(.book-card-link)) { position: relative; z-index: 2; }
+/* A disabled purchase control leaves the surrounding card available. */
+[data-clickable-book] button:disabled { pointer-events: none; }
+.catalog-card-actions { display: grid; gap: 7px; }
+.catalog-card-actions > form { margin: 0; }
+.main .library-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-height: 44px;
+  margin: 0;
+  padding: .35rem .55rem;
+  border: 1px solid #bbd0c6;
+  color: #145a58;
+  background: #f4f7f2;
+  line-height: 1.55;
+  font-size: .85rem;
+  text-align: center;
+}
+.library-save svg { inline-size: 1.1rem; block-size: 1.1rem; flex: none; }
+.main .library-save:is(:hover, :focus-visible) { background: #e4eee7; }
+
+@media (max-width: 760px) {
+  .main .catalog-card-actions {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: stretch;
+  }
+  .main .catalog-card-actions > form { grid-column: 2; grid-row: 1; }
+  .main .catalog-card-actions > .library-save { grid-column: 1; grid-row: 1; }
+  .main .catalog-card-actions > .btn.outline:not(.library-save) { grid-column: 1 / -1; }
+  .main .catalog-card-actions > .mobile-card-detail { display: grid; place-items: center; min-height: 44px; margin: 0; }
+  .main .catalog-card-actions > form .addbtn { height: 100%; }
+  .main .search-results .search-book .search-book-purchase > .library-save { order: 3; }
+}

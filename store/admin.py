@@ -34,7 +34,7 @@ from django.views.decorators.http import require_http_methods
 from .admin_auth import ADMIN_CAPTCHA_SESSION_KEY, ADMIN_PANEL_SESSION_KEY, CaptchaAdminAuthenticationForm
 from .admin_dates import DispatchDateFilter, JalaliAdminDates, JalaliDateFilter, JalaliModelAdmin
 from .local_dates import JalaliDateField, display_jalali, jalali_calendar_data, jalali_month_start, next_jalali_month
-from .models import BotExcludedEdition
+from .models import BotExcludedEdition, PersonalShelf, PersonalShelfBook
 from .models import Article, Author, Book, BookShelf, BookShelfItem, Category, Order, OrderItem, PodcastEpisode, Publisher, ReturnRequest, Review, ShippingRate, StoreNavLink, StorePage, StoreSetting, SupportTicket, SummaryTopic, SupplierOffer, SupplierSource, WalletAccount, WalletTransaction
 from .wallet_services import adjust_wallet_balance, process_wallet_transaction, settle_order_discounts
 from .models import PostalDispatchMonth, PostalDispatchPage, SepPayment
@@ -1145,7 +1145,7 @@ class KababBookAdminSite(admin.AdminSite):
     sections = (
         ("orders", "سفارشات و محصولات", {"Order", "ReturnRequest", "Book"}),
         ("catalog", "کتاب‌ها و صفحهٔ اصلی", {"BookShelf", "Category", "Publisher", "Author", "StorePage"}),
-        ("customers", "مشتریان", {"WalletAccount", "WalletTransaction"}),
+        ("customers", "مشتریان", {"WalletAccount", "WalletTransaction", "PersonalShelf"}),
         ("content", "محتوا و پشتیبانی", {"Article", "PodcastEpisode", "SummaryTopic", "SupportTicket", "Review", "PostalDispatchMonth", "PostalDispatchPage"}),
         ("inventory", "انبار و تأمین‌کننده‌ها", {"SupplierSource", "SupplierOffer"}),
         ("settings", "تنظیمات فروشگاه", {"StoreSetting", "ShippingRate", "StoreNavLink"}),
@@ -1876,4 +1876,35 @@ class KababBookAdminSite(admin.AdminSite):
 
 admin.site.index_template = "admin/store_index.html"
 
+
+class PersonalShelfBookInline(admin.TabularInline):
+    model = PersonalShelfBook
+    fields = readonly_fields = ("book",)
+    extra = 0
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PersonalShelf)
+class PersonalShelfAdmin(admin.ModelAdmin):
+    list_display = ("name", "owner", "book_count")
+    list_select_related = ("owner",)
+    search_fields = ("name", "owner__username")
+    fields = ("owner", "name")
+    readonly_fields = ("owner",)
+    inlines = (PersonalShelfBookInline,)
+
+    def has_add_permission(self, request):
+        return False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(book_total=Count("entries"))
+
+    @admin.display(description="تعداد کتاب", ordering="book_total")
+    def book_count(self, obj):
+        return obj.book_total
+
+    def save_model(self, request, obj, form, change):
+        obj.save(update_fields=["name"])
 

@@ -1,5 +1,6 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -16,7 +17,7 @@ class FeaturedBestsellerTests(TestCase):
         cache.delete("store.featured-bestseller.ids.v2")
         self.addCleanup(cache.delete, "store.featured-bestseller.ids.v2")
 
-    def test_completed_sales_rank_and_rotate_at_four_hours(self):
+    def test_completed_sales_rank_and_rotate_at_tehran_midnight(self):
         bestsellers = [
             Book.objects.create(title=f"book {index}", slug=f"bestseller-{index}", price=100,
                                 stock=5, cover_url="/cover.webp")
@@ -32,7 +33,7 @@ class FeaturedBestsellerTests(TestCase):
         for order, book, quantity in [*sales, (paid, sold_out, 50), (paid, no_cover, 50),
                                       (paid, signed, 50), (pending, bestsellers[-1], 200)]:
             OrderItem.objects.create(order=order, book=book, quantity=quantity, title_snapshot=book.title, unit_price=100)
-        start = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(days=21000)
+        start = datetime(2026, 1, 4, 12, tzinfo=ZoneInfo("Asia/Tehran"))
         with patch("store.featured_bestseller.timezone.now", return_value=start):
             page = self.client.get(reverse("home"))
             self.assertEqual(page.context["featured_books"], bestsellers[:5])
@@ -40,6 +41,9 @@ class FeaturedBestsellerTests(TestCase):
             self.assertContains(page, bestsellers[0].get_absolute_url())
             self.assertNotContains(page, '<svg class="varaq ')
         with patch("store.featured_bestseller.timezone.now", return_value=start + timedelta(hours=4)):
+            same_day = self.client.get(reverse("home"), {"featured_bestseller": "1"})
+            self.assertEqual(same_day.context["featured_books"], bestsellers[:5])
+        with patch("store.featured_bestseller.timezone.now", return_value=start + timedelta(hours=12)):
             fragment = self.client.get(reverse("home"), {"featured_bestseller": "1"})
             self.assertEqual(fragment.context["featured_books"], bestsellers[5:])
             self.assertContains(fragment, 'class="featured-bestseller-cover"', count=5)
