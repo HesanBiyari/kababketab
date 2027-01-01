@@ -1,4 +1,4 @@
-{% load static seo fa %}{% canonical as canonical_link %}{% noindex as hide_from_search %}{% page_metadata as metadata %}{% structured_data canonical_link as schema_json %}
+{% load static seo fa %}{% canonical as canonical_link %}{% noindex as hide_from_search %}{% page_metadata as metadata %}{% structured_data canonical_link metadata as schema_json %}
 <!doctype html><html lang="fa" dir="rtl"><head><link rel="icon" type="image/svg+xml" href="{% static 'store/favicon.svg' %}?v=2"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}خرید آنلاین کتاب با تخفیف | کتابفروشی کباب و کتاب{% endblock %}</title><meta name="description" content="{{ metadata.description }}"><meta name="theme-color" content="#c32131">{% if not hide_from_search %}<link rel="canonical" href="{{ canonical_link }}">{% endif %}
 <meta property="og:url" content="{{ canonical_link }}">
 <meta property="og:title" content="{{ metadata.title }}">

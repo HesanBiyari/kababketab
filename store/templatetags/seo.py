@@ -1,12 +1,14 @@
 import json
+from html import unescape
 from urllib.parse import urlencode
 
 from django import template
 from django.templatetags.static import static
 from django.urls import reverse
+from django.utils.html import strip_tags
 from django.utils.safestring import mark_safe
+from django.utils.text import Truncator
 
-from store.book_titles import catalog_title
 from store.isbn import checked_isbn
 
 register = template.Library()
@@ -49,6 +51,8 @@ def route_name(request):
 
 @register.simple_tag(takes_context=True)
 def canonical(context):
+    if book_url := context.get("canonical_url"):
+        return book_url
     request = context["request"]
     name = route_name(request)
     params = {}
@@ -88,6 +92,29 @@ def noindex(context):
                     "support_messages", "support_ticket_detail"}
 
 
+def book_metadata(book):
+    title = " ".join(book.title.split())
+    label = title if title == "کتاب" or title.startswith("کتاب ") else f"کتاب {title}"
+    author = " ".join(book.author.name.split()) if book.author_id else ""
+    publisher = " ".join(book.publisher.name.split()) if book.publisher_id else ""
+    seo_title = " | ".join(part for part in (f"خرید {label}", author, publisher) if part)
+    if not author and not publisher:
+        seo_title = f"{seo_title} | {SITE_NAME}"
+
+    details = [f"معرفی {label}"]
+    if author:
+        details.append(f"اثر {author}")
+    if publisher:
+        details.append(f"از {publisher}")
+    if book.edition_number:
+        details.append(f"چاپ {book.edition_number}")
+    summary = " ".join(strip_tags(unescape(book.description[:800])).split())
+    if not summary:
+        summary = "مشخصات این نسخه و وضعیت موجودی را در کباب و کتاب ببینید."
+    description = Truncator(f"{'، '.join(details)}. {summary}").chars(165)
+    return seo_title, description
+
+
 @register.simple_tag(takes_context=True)
 def page_metadata(context):
     request = context["request"]
@@ -100,11 +127,11 @@ def page_metadata(context):
     image = static("store/kababoketab-logo.webp")
     kind = "website"
     if book := context.get("book"):
-        title = catalog_title(book)
-        author = f"، نوشتهٔ {book.author.name}" if book.author else ""
-        description = f"{title}{author}. مشخصات نسخه، شابک، ناشر، موجودی و دیدگاه خوانندگان را در کباب و کتاب ببینید."
-        image = book.cover_url or image
-        kind = "book"
+        title, description = book_metadata(book)
+        return {
+            "title": title, "description": description,
+            "image": request.build_absolute_uri(book.cover_url or image), "kind": "book",
+        }
     elif publisher := context.get("publisher"):
         title = publisher.name
         description = f"کتاب‌های {title} را با مشخصات چاپ، معرفی و وضعیت موجودی در کباب و کتاب ببینید و آثار این ناشر را به‌تفکیک نسخه و عنوان مرور کنید."
@@ -123,13 +150,20 @@ def page_metadata(context):
     }
 
 
-def product(context):
+def product(context, url, description):
     book, request = context["book"], context["request"]
-    data = {"@type": ["Product", "Book"], "name": book.title, "url": context["canonical_url"]}
+    data = {
+        "@type": ["Product", "Book"], "@id": f"{url}#book",
+        "name": book.title, "url": url, "description": description,
+    }
     if book.code:
         data["sku"] = book.code
     if isbn := checked_isbn(book.isbn):
         data["isbn"] = isbn
+        if len(isbn) == 13:
+            data["gtin13"] = isbn
+    if book.edition_number:
+        data["bookEdition"] = str(book.edition_number)
     if book.pages:
         data["numberOfPages"] = book.pages
     if book.cover_url:
@@ -140,7 +174,7 @@ def product(context):
         data["publisher"] = {"@type": "Organization", "name": book.publisher.name}
     availability = SCHEMA + ("InStock" if book.stock else "OutOfStock")
     if not request.catalog_mode and book.stock:
-        data["offers"] = {"@type": "Offer", "priceCurrency": "IRR",
+        data["offers"] = {"@type": "Offer", "url": url, "priceCurrency": "IRR",
                           "price": str(book.current_price * 10), "availability": availability}
     else:
         data["additionalProperty"] = {
@@ -178,7 +212,7 @@ def breadcrumbs(context, url):
 
 
 @register.simple_tag(takes_context=True)
-def structured_data(context, url):
+def structured_data(context, url, metadata):
     if context.get("seo_not_found"):
         return []
     request = context["request"]
@@ -206,7 +240,7 @@ def structured_data(context, url):
     if faq := context.get("faq_schema"):
         entries.append(faq)
     if context.get("book"):
-        entries.append(product(context))
+        entries.append(product(context, url, metadata["description"]))
     if crumbs := breadcrumbs(context, url):
         entries.append(crumbs)
     # JSON inside a script element must never contain a literal closing HTML tag.

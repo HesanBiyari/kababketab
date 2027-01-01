@@ -1,4 +1,4 @@
-{% extends "store/base.html" %}{% load fa book_media seo static %}{% block title %}{{ book|catalog_title }} | کباب و کتاب{% endblock %}
+{% extends "store/base.html" %}{% load fa book_media seo static %}{% block title %}{{ metadata.title }}{% endblock %}
 {% block extra_head %}{{ block.super }}{% if admin_edit_url %}<link rel="stylesheet" href="{% static 'store/featured-bestseller.css' %}">{% endif %}{% endblock %}
 {% block content %}
 {% if admin_edit_url %}
