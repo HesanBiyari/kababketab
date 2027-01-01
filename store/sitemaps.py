@@ -1,9 +1,10 @@
 from django.contrib.sitemaps import Sitemap
+from django.db.models import Exists, OuterRef
 from django.http import HttpResponse
 from django.urls import reverse
 
-from .models import Book, Publisher, StorePage
-from .public_topics import PUBLIC_TOPICS
+from .models import Book, Category, Publisher, StorePage
+from .public_topics import PUBLIC_TOPICS, topic_category_ids
 from .templatetags.seo import PUBLIC_PAGES
 
 
@@ -16,7 +17,9 @@ class BookSitemap(Sitemap):
 
 class PublisherSitemap(Sitemap):
     def items(self):
-        return Publisher.objects.order_by("pk").only("slug")
+        return Publisher.objects.filter(
+            Exists(Book.objects.public().filter(publisher_id=OuterRef("pk")))
+        ).order_by("pk").only("slug")
 
     def location(self, publisher):
         return reverse("publisher_detail", args=[publisher.slug])
@@ -36,8 +39,14 @@ class PageSitemap(Sitemap):
 
 class CatalogSitemap(Sitemap):
     def items(self):
+        categories = list(Category.objects.values_list("pk", "name", "parent_id"))
+        populated = set(Category.objects.filter(
+            Exists(Book.categories.through.objects.filter(category_id=OuterRef("pk"), book__is_signed=False))
+        ).values_list("pk", flat=True))
         return [reverse(name) for name in ("home", "book_list", "publisher_list")] + [
-            reverse("book_list", query={"category": slug}) for slug in PUBLIC_TOPICS
+            reverse("book_list", query={"category": slug})
+            for slug, topic in PUBLIC_TOPICS.items()
+            if populated.intersection(topic_category_ids(topic, categories))
         ]
 
     def location(self, path):
@@ -50,6 +59,7 @@ sitemaps = {"catalog": CatalogSitemap, "books": BookSitemap, "publishers": Publi
 def robots(request):
     sitemap = request.build_absolute_uri(reverse("store_sitemap"))
     return HttpResponse(
-        f"User-agent: *\nDisallow: /accounts/\nDisallow: /cart/\nDisallow: /checkout/\nSitemap: {sitemap}\n",
+        f"User-agent: *\nDisallow: /accounts/\nDisallow: /cart/\nDisallow: /checkout/\n"
+        f"Disallow: /payment/\nSitemap: {sitemap}\n",
         content_type="text/plain; charset=utf-8",
     )

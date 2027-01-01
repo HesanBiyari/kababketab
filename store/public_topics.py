@@ -37,11 +37,13 @@ def normalize_topic(name):
     return re.sub(r"[\s\u200c\-]+", "", name)
 
 
-def topic_category_ids(selected):
+def topic_category_ids(selected, rows=None):
     aliases = {normalize_topic(name) for name in selected["aliases"]}
     children = {}
     matching = set()
-    for pk, name, parent in Category.objects.values_list("pk", "name", "parent_id"):
+    if rows is None:
+        rows = Category.objects.values_list("pk", "name", "parent_id")
+    for pk, name, parent in rows:
         if normalize_topic(name) in aliases:
             matching.add(pk)
         children.setdefault(parent, []).append(pk)

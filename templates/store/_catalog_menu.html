@@ -25,8 +25,8 @@
     <details class="catalog-group">
       <summary>تازه‌ها و پیشنهادها</summary>
       <ul>
-        <li><a href="{% url 'book_list' %}?sort=newest">تازه‌ها</a></li>
-        <li><a href="{% url 'book_list' %}?sort=popular">پرفروش‌ها</a></li>
+        <li><a href="{% url 'book_list' %}?sort=newest" rel="nofollow">تازه‌ها</a></li>
+        <li><a href="{% url 'book_list' %}?sort=popular" rel="nofollow">پرفروش‌ها</a></li>
       </ul>
     </details>
     {% if user.is_authenticated %}

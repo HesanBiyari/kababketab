@@ -14,7 +14,7 @@
 <input type="hidden" name="q" value="{{ query }}">
 <input type="hidden" name="sort" value="{{ filter_sort }}">
 <input type="hidden" name="stock" value="{{ in_stock }}">
-<a class="catalog-stock-switch" href="{{ request.path }}{% if stock_query %}?{{ stock_query }}{% endif %}"{% if in_stock == '1' %} data-active{% endif %}>
+<a class="catalog-stock-switch" href="{{ request.path }}{% if stock_query %}?{{ stock_query }}{% endif %}" rel="nofollow"{% if in_stock == '1' %} data-active{% endif %}>
   {% if in_stock == '1' %}نمایش همهٔ وضعیت‌ها{% else %}فقط کتاب‌های موجود{% endif %}
 </a>
 <div class="catalog-filter-field">
@@ -42,16 +42,16 @@
 </fieldset>
 <div class="filter-actions">
   <button class="btn full" type="submit">اعمال فیلترها</button>
-  <a href="{{ request.path }}{% if clear_query %}?{{ clear_query }}{% endif %}">پاک کردن فیلترها</a>
+  <a href="{{ request.path }}{% if clear_query %}?{{ clear_query }}{% endif %}"{% if clear_query %} rel="nofollow"{% endif %}>پاک کردن فیلترها</a>
 </div>
 </form>
-{% if selected_category %}<a class="catalog-all-topics" href="{{ request.path }}{% if category_query %}?{{ category_query }}{% endif %}">همهٔ موضوع‌ها</a>{% endif %}
+{% if selected_category %}<a class="catalog-all-topics" href="{{ request.path }}{% if category_query %}?{{ category_query }}{% endif %}"{% if category_query %} rel="nofollow"{% endif %}>همهٔ موضوع‌ها</a>{% endif %}
 {% for group in topic_groups %}
 <details class="catalog-topic-group">
   <summary>{{ group.name }}</summary>
   <div class="sidelinks">
     {% for topic in group.topics %}
-    <a href="{{ request.path }}?{% if category_query %}{{ category_query }}&amp;{% endif %}category={{ topic.slug }}"{% if selected_category == topic.slug %} class="active" aria-current="page"{% endif %}>{{ topic.name }}</a>
+    <a href="{{ request.path }}?{% if category_query %}{{ category_query }}&amp;{% endif %}category={{ topic.slug }}"{% if category_query %} rel="nofollow"{% endif %}{% if selected_category == topic.slug %} class="active" aria-current="page"{% endif %}>{{ topic.name }}</a>
     {% endfor %}
   </div>
 </details>
@@ -62,11 +62,11 @@
 <div class="sortbar">
 <span>مرتب‌سازی:</span>
 <div class="sortlinks">
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=" {% if not filter_sort %}class="active" aria-current="true"{% endif %}>{% if query %}مرتبط‌ترین{% else %}موجودها اول{% endif %}</a>
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=newest" {% if selected_sort == 'newest' %}class="active" aria-current="true"{% endif %}>تازه‌ترین</a>
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=cheap" {% if selected_sort == 'cheap' %}class="active" aria-current="true"{% endif %}>ارزان‌ترین</a>
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=expensive" {% if selected_sort == 'expensive' %}class="active" aria-current="true"{% endif %}>گران‌ترین</a>
-<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=popular" {% if selected_sort == 'popular' %}class="active" aria-current="true"{% endif %}>پرفروش‌ترین</a>
+<a href="{{ request.path }}{% if sort_query %}?{{ sort_query }}{% endif %}"{% if sort_query and category_query %} rel="nofollow"{% endif %}{% if not filter_sort %} class="active" aria-current="true"{% endif %}>{% if query %}مرتبط‌ترین{% else %}موجودها اول{% endif %}</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=newest" rel="nofollow"{% if selected_sort == 'newest' %} class="active" aria-current="true"{% endif %}>تازه‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=cheap" rel="nofollow"{% if selected_sort == 'cheap' %} class="active" aria-current="true"{% endif %}>ارزان‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=expensive" rel="nofollow"{% if selected_sort == 'expensive' %} class="active" aria-current="true"{% endif %}>گران‌ترین</a>
+<a href="?{% if sort_query %}{{ sort_query }}&amp;{% endif %}sort=popular" rel="nofollow"{% if selected_sort == 'popular' %} class="active" aria-current="true"{% endif %}>پرفروش‌ترین</a>
 </div>
 <span class="count">{{ page_obj.paginator.count|fa_num }} کتاب · صفحهٔ {{ page_obj.number|fa_num }} از {{ page_obj.paginator.num_pages|fa_num }}</span>
 </div>

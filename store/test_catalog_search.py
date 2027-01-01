@@ -43,7 +43,7 @@ class CatalogSearchTests(TestCase):
 
     def test_invalid_page_and_stock_filter(self):
         for page in ("0", "-1", "abc", "999999"):
-            self.assertEqual(self.search(q="بوف", page=page).context["page_obj"].number, 1)
+            self.assertEqual(self.search(q="بوف", page=page).status_code, 404)
         self.assertEqual(list(self.search(q="بوف", stock="1").context["books"]), [self.book])
 
     def test_default_page_has_multiple_publishers_and_manual_bestseller_is_not_newest(self):

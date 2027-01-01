@@ -2,9 +2,11 @@ from datetime import date
 from decimal import Decimal
 
 from django import template
+from django.http import QueryDict
 
 from store.book_titles import catalog_title, publisher_display_name
 from store.local_dates import display_jalali
+from .seo import route_name
 
 register = template.Library()
 register.filter(catalog_title)
@@ -34,12 +36,29 @@ def fa_num(value):
 def numbered_pages(context, page, param="page", anchor=""):
     if not page or not page.has_other_pages():
         return {}
-    params = context["request"].GET.copy()
+    request = context["request"]
+    name = route_name(request)
+    if name == "book_list":
+        params = QueryDict(context["query_string"], mutable=True)
+    elif name in {"publisher_list", "publisher_detail", "store_page_detail", "home",
+                  "book_permalink", "book_permalink_pending"}:
+        params = QueryDict(mutable=True)
+        if name == "publisher_list" and context["query"]:
+            params["q"] = context["query"]
+        if name == "publisher_detail" and context["selected_sort"]:
+            params["sort"] = context["selected_sort"]
+    else:
+        params = request.GET.copy()
+    nofollow = bool(set(params) - {param, "category"}) or param == "editions"
     suffix = f"#{anchor}" if anchor else ""
 
     def link(number):
-        params[param] = number
-        return f"?{params.urlencode()}{suffix}"
+        if number == 1:
+            params.pop(param, None)
+        else:
+            params[param] = number
+        query = params.urlencode()
+        return f"?{query}{suffix}" if query else request.path + suffix
 
     options = [
         None if number == page.paginator.ELLIPSIS else (number, link(number))
@@ -49,6 +68,7 @@ def numbered_pages(context, page, param="page", anchor=""):
     ]
     return {
         "page": page,
+        "nofollow": nofollow,
         "options": options,
         "previous": link(page.previous_page_number()) if page.has_previous() else None,
         "following": link(page.next_page_number()) if page.has_next() else None,

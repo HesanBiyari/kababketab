@@ -1,6 +1,6 @@
 import re
 from datetime import timedelta
-from django.http import Http404
+from django.http import Http404, QueryDict
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Exists, OuterRef, F, Prefetch, Q, Subquery, Sum, Value, When, Window
@@ -37,6 +37,10 @@ from .local_dates import display_jalali_month, jalali_month_start, next_jalali_m
 
 MAX_CART_LINES = 40
 BESTSELLER_LIMIT = 2_000
+CATALOG_FILTERS = (
+    "q", "category", "publisher", "publisher_name", "author_name", "translator_name",
+    "min_price", "max_price", "stock", "sort",
+)
 
 SORT_OPTIONS = {
     "newest": ("-created_at", "-pk"),
@@ -51,10 +55,12 @@ def available_first(books):
 
 def catalog_page(objects, size, requested):
     paginator = Paginator(objects, size)
+    if len(requested) > 1 or (requested and not re.fullmatch(r"[0-9]{1,9}", requested[0])):
+        raise Http404
     try:
-        return paginator.page(requested or 1)
-    except (ValueError, InvalidPage):
-        return paginator.page(1)
+        return paginator.page(requested[0] if requested else 1)
+    except InvalidPage as exc:
+        raise Http404 from exc
 
 
 def publisher_list(request):
@@ -62,7 +68,7 @@ def publisher_list(request):
     publishers = Publisher.objects.all()
     if query:
         publishers = publishers.alias(_name=persian_field("name")).filter(_name__icontains=query)
-    page = catalog_page(publishers, 48, request.GET.get("page"))
+    page = catalog_page(publishers, 48, request.GET.getlist("page"))
     return render(request, "store/publisher_list.html", {"page_obj": page, "query": query})
 
 
@@ -79,7 +85,7 @@ def publisher_detail(request, slug):
     elif sort != "newest":
         sort = ""
     books = books.order_by(*SORT_OPTIONS[sort]) if sort else available_first(books)
-    page = catalog_page(books, 24, request.GET.get("page"))
+    page = catalog_page(books, 24, request.GET.getlist("page"))
     return render(request, "store/publisher_detail.html", {
         "publisher": publisher, "page_obj": page, "selected_sort": sort,
         "sort_choices": (("", "پیش‌فرض"), ("cheap", "ارزان‌ترین"), ("expensive", "گران‌ترین"),
@@ -130,9 +136,10 @@ def home(request):
     if request.GET.get("featured_bestseller") == "1":
         response = render(request, "store/_featured_bestseller.html", featured)
         response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Robots-Tag"] = "noindex"
         return response
 
-    publisher_rows = Paginator(publishers, 6).get_page(request.GET.get("publishers_page"))
+    publisher_rows = catalog_page(publishers, 6, request.GET.getlist("publishers_page"))
     # A bounded index lookup for each visible publisher avoids a wide window
     # sort across every book owned by those publishers.
     publisher_rows.object_list = list(publisher_rows.object_list)
@@ -171,7 +178,7 @@ def home(request):
 def store_page_detail(request, slug):
     page = get_object_or_404(StorePage, slug=slug, is_published=True)
     books = page.books.public().select_related("author", "publisher").filter(stock__gt=0).order_by("-created_at", "-pk")
-    results = catalog_page(books, 24, request.GET.get("page"))
+    results = catalog_page(books, 24, request.GET.getlist("page"))
     return render(request, "store/custom_page.html", {
         "store_page": page, "page_books": results.object_list, "page_obj": results,
     })
@@ -182,17 +189,18 @@ def _filter_number(value, max_digits=18):
     return None
 
 
+@require_safe
 def book_suggestions(request):
     query = search_text(request.GET.get("q", ""))
     if len(query) < 2:
-        return JsonResponse({"books": []})
+        return JsonResponse({"books": []}, headers={"X-Robots-Tag": "noindex"})
     books = Book.objects.public().select_related("publisher").only(
         "title", "slug", "public_slug", "code", "title_latin", "publisher__name",
     )
     books = ranked_books(books, query).order_by("search_rank", "-created_at", "-pk")[:8]
     return JsonResponse({"books": [
         {"title": catalog_title(book), "url": book.get_absolute_url()} for book in books
-    ]})
+    ]}, headers={"X-Robots-Tag": "noindex"})
 
 
 def book_list(request):
@@ -216,9 +224,10 @@ def book_list(request):
     elif category:
         category_id = _filter_number(category)
         selected_obj = Category.objects.filter(pk=category_id).first() if category_id is not None else Category.objects.filter(slug=category).first()
-        if selected_obj:
-            category_ids = [selected_obj.pk] + list(selected_obj.children.values_list("pk", flat=True))
-            books = books.filter(pk__in=Book.categories.through.objects.filter(category_id__in=category_ids).values("book_id"))
+        if selected_obj is None:
+            raise Http404
+        category_ids = [selected_obj.pk] + list(selected_obj.children.values_list("pk", flat=True))
+        books = books.filter(pk__in=Book.categories.through.objects.filter(category_id__in=category_ids).values("book_id"))
     if publisher and not request.GET.get("publisher_name", "").strip():
         publisher_id = _filter_number(publisher)
         books = books.filter(publisher_id=publisher_id) if publisher_id is not None else books.filter(publisher__slug=publisher)
@@ -276,7 +285,7 @@ def book_list(request):
             When(pk__in=Subquery(curated), then=Value(0)),
         ))
     order_by = SORT_OPTIONS.get(sort)
-    requested_page = request.GET.get("page")
+    requested_page = request.GET.getlist("page")
     if not (query or order_by or category or publisher or any(people_filters.values()) or in_stock or needs_current_price):
         availability = Case(When(stock__gt=0, then=0), default=1)
         ranked_ids = books.alias(
@@ -298,9 +307,8 @@ def book_list(request):
         else:
             books = available_first(books)
         page_obj = catalog_page(books, 24, requested_page)
-    query_params = request.GET.copy()
-    for parameter in ("page", "discounted"):
-        query_params.pop(parameter, None)
+    query_params = QueryDict(mutable=True)
+    query_params.update({key: value for key, value in request.GET.items() if key in CATALOG_FILTERS and value})
     if not sort:
         query_params.pop("sort", None)
     stock_params = query_params.copy()
@@ -320,6 +328,10 @@ def book_list(request):
         for key in ("category", "publisher", "publisher_name", "author_name", "translator_name", "min_price", "max_price", "stock", "sort")
         if query_params.get(key)
     }
+    empty_facet = not query and not page_obj.paginator.count and bool(
+        category or publisher or any(people_filters.values()) or in_stock == "1"
+        or min_amount is not None or max_amount is not None
+    )
     return render(request, "store/book_list.html", {
         "books": page_obj.object_list, "page_obj": page_obj,
         "query_string": query_params.urlencode(), "sort_query": sort_params.urlencode(),
@@ -330,7 +342,11 @@ def book_list(request):
         "selected_min_price": price_min, "selected_max_price": price_max, "in_stock": in_stock,
         "selected_sort": sort,
         "filter_sort": sort, "stock_query": stock_params.urlencode(), "clear_query": clear_params.urlencode(),
-    })
+    }, status=404 if empty_facet else 200)
+
+
+def page_not_found(request, exception):
+    return render(request, "404.html", {"seo_not_found": True}, status=404)
 
 
 EDITION_PAGE_SIZE = 24
@@ -405,8 +421,10 @@ def book_detail(request, slug=None, public_slug=None, edition_id=None, edition_l
     edition_page = None
     if book.source_work_code and _request_grouping_enabled(request):
         editions = _edition_books(book.source_work_code).exclude(pk=book.pk)
-        edition_page = Paginator(editions, EDITION_PAGE_SIZE).get_page(request.GET.get("editions"))
+        edition_page = catalog_page(editions, EDITION_PAGE_SIZE, request.GET.getlist("editions"))
         editions = edition_page.object_list
+    elif "editions" in request.GET:
+        raise Http404
     reviews = list(book.reviews.filter(approved=True))
     rating_count = len(reviews)
     rating_value = sum(review.rating for review in reviews) / rating_count if rating_count else 0

@@ -227,8 +227,8 @@ class PublicPagesTests(SetupMixin, TestCase):
         self.assertNotContains(self.client.get(reverse("home")), "data-home-ticker")
 
     def test_catalog_filters_keep_search_and_current_path(self):
-        shop = reverse("shop")
-        response = self.client.get(shop, {"q": "نمونه", "min_price": "100", "page": 2})
+        shop = reverse("book_list")
+        response = self.client.get(shop, {"q": "نمونه", "min_price": "100", "page": 1})
         self.assertContains(response, '<details class="shopsidebar filter-panel">')
         self.assertContains(response, f'<form method="get" action="{shop}">')
         self.assertContains(response, 'name="q" value="نمونه"')

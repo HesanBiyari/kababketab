@@ -51,8 +51,6 @@ def route_name(request):
 def canonical(context):
     request = context["request"]
     name = route_name(request)
-    aliases = {"shop": "book_list", "contactus": "contact"}
-    path = reverse(aliases[name]) if name in aliases else request.path
     params = {}
     if context.get("selected_category_obj"):
         params["category"] = context["selected_category"]
@@ -60,21 +58,34 @@ def canonical(context):
     page = context.get("publisher_rows" if name == "home" else "page_obj")
     if page and page.number > 1:
         params[param] = page.number
-    return request.build_absolute_uri(path + ("?" + urlencode(params) if params else ""))
+    return request.build_absolute_uri(request.path + ("?" + urlencode(params) if params else ""))
 
 
 @register.simple_tag(takes_context=True)
 def noindex(context):
     request = context["request"]
     name = route_name(request)
-    if name in {"book_list", "shop", "publisher_list"}:
-        return bool(set(request.GET) - {"page", "category"} or
-                    ("category" in request.GET and not context.get("selected_category_obj")))
+    if context.get("seo_not_found"):
+        return True
+    if name in {"book_list", "publisher_list", "publisher_detail"}:
+        allowed = {"page"}
+        if name == "book_list" and context.get("selected_category_obj"):
+            allowed.add("category")
+        return not context["page_obj"].paginator.count or any(
+            len(values) != 1 or (
+                key not in allowed and not key.startswith("utm_")
+                and key not in {"gclid", "fbclid", "msclkid"}
+            )
+            for key, values in request.GET.lists()
+        )
+    if name in {"book_detail", "book_permalink", "book_permalink_pending"}:
+        return "editions" in request.GET
     return name in {None, "account", "my_account", "my_orders", "register", "login",
                     "account_addresses", "account_address_add", "account_address_edit", "account_profile",
                     "verify_existing_account", "mobile_login", "order_lookup", "order_confirmation",
                     "return_request", "wallet", "postal_tracking", "checkout", "cart",
-                    "personal_library", "library_add", "library_create_shelf", "library_shelf_action"}
+                    "personal_library", "library_add", "library_create_shelf", "library_shelf_action",
+                    "support_messages", "support_ticket_detail"}
 
 
 @register.simple_tag(takes_context=True)
@@ -168,6 +179,8 @@ def breadcrumbs(context, url):
 
 @register.simple_tag(takes_context=True)
 def structured_data(context, url):
+    if context.get("seo_not_found"):
+        return []
     request = context["request"]
     name = route_name(request)
     home = request.build_absolute_uri(reverse("home"))

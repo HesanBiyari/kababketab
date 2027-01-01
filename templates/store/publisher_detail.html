@@ -9,7 +9,7 @@
   </header>
   <nav class="publisher-sort" aria-label="مرتب‌سازی کتاب‌های ناشر">
     {% for key, title in sort_choices %}
-      <a href="{% if key %}?sort={{ key }}{% else %}{{ request.path }}{% endif %}"{% if selected_sort == key %} aria-current="page"{% endif %}>{{ title }}</a>
+      <a href="{% if key %}?sort={{ key }}{% else %}{{ request.path }}{% endif %}"{% if key %} rel="nofollow"{% endif %}{% if selected_sort == key %} aria-current="page"{% endif %}>{{ title }}</a>
     {% endfor %}
   </nav>
   <div class="bookgrid">

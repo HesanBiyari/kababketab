@@ -14,7 +14,7 @@
     <p>از تازه‌های نشر تا پرفروش‌ها، کتاب بعدی‌ات رو پیدا کن.</p>
     <div class="hero-actions">
       <a class="btn" href="{% url 'book_list' %}">مرور کتاب‌ها <span aria-hidden="true">←</span></a>
-      <a class="hero-link" href="{% url 'book_list' %}?sort=popular">پرفروش‌ها</a>
+      <a class="hero-link" href="{% url 'book_list' %}?sort=popular" rel="nofollow">پرفروش‌ها</a>
     </div>
   </div>
   <div class="varaq-scene">
@@ -59,7 +59,7 @@
 
 {% if ticker_items %}{% include 'store/_homepage_ticker.html' %}{% endif %}
 <section class="home-promos home-feature-links" aria-label="پیشنهادهای فروشگاه">
-  <a class="home-promo promo-selection" href="{% url 'book_list' %}?sort=newest" data-store-reveal>
+  <a class="home-promo promo-selection" href="{% url 'book_list' %}?sort=newest" rel="nofollow" data-store-reveal>
     <h2>کتاب‌های تازه‌رسیده</h2>
     {% if promo_books %}
     <div class="promo-covers" aria-hidden="true">
@@ -69,7 +69,7 @@
     {% include 'store/_publisher_art.html' %}
     {% endif %}
   </a>
-  <a class="home-promo promo-popular" href="{% url 'book_list' %}?sort=popular" data-store-reveal>
+  <a class="home-promo promo-popular" href="{% url 'book_list' %}?sort=popular" rel="nofollow" data-store-reveal>
     <h2>پرفروش‌ترین کتاب‌ها</h2>
     <span class="promo-podium" aria-hidden="true"><i></i><i></i><i></i></span>
   </a>

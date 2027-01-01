@@ -3,7 +3,7 @@
          data-featured-refresh="{{ featured_refresh_ms }}" data-featured-url="{% url 'home' %}?featured_bestseller=1">
   <div class="featured-bestseller-heading">
     <h2 id="featured-bestseller-title">{% if featured_has_bestsellers %}از پرفروش‌ها{% else %}پیشنهاد کباب و کتاب{% endif %}</h2>
-    <a href="{% url 'book_list' %}?sort=popular">همهٔ پرفروش‌ها <span aria-hidden="true">←</span></a>
+    <a href="{% url 'book_list' %}?sort=popular" rel="nofollow">همهٔ پرفروش‌ها <span aria-hidden="true">←</span></a>
   </div>
   {% if featured_books %}
   <ul class="featured-bestseller-books">

@@ -7,6 +7,7 @@ from store.sitemaps import robots, sitemaps
 from django.urls import include, path
 from store.admin import KababBookAdminSite
 
+handler404 = "store.views.page_not_found"
 admin.site.__class__ = KababBookAdminSite
 urlpatterns = [
     path(settings.ADMIN_URL_PREFIX, admin.site.urls),
